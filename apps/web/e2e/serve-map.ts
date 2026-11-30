@@ -1,5 +1,6 @@
 // A self-contained synthetic map and empty feed for browser checks of the static export.
 // For private replays, supply the pinned local store directly to scripts/serve.ts.
+import { execFileSync } from "node:child_process";
 import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,6 +10,11 @@ import { serve } from "../scripts/serve.ts";
 
 const data = await mkdtemp(join(tmpdir(), "globalens-map-test-"));
 await cp(new URL("./fixtures/lens-feed/", import.meta.url), data, {recursive: true});
+// Both public routes consume bytes from the normal report command through the real local origin.
+execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.cost.report",
+  "--evidence", "tests/fixtures/cost/evidence.json", "--ledger", "tests/fixtures/cost/one-offs.json",
+  "--day", "2026-11-30", "--output", join(data, "cost.json")],
+  { cwd: fileURLToPath(new URL("../../../", import.meta.url)) });
 for (const pin of [PINS.basemap, PINS.geo]) {
   const destination = join(data, pin.key);
   await mkdir(dirname(destination), { recursive: true });

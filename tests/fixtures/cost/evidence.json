@@ -1,0 +1,7 @@
+{
+  "through": "2026-11-29",
+  "currency": "USD",
+  "charges_cents": {"node": 535, "domain": 0, "r2": null},
+  "usage": {"class_a": 800000, "class_b": 0, "storage_milli_gb_month": 1500},
+  "private_note": "private fixture detail never copied to the public report"
+}
