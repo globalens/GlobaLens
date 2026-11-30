@@ -26,7 +26,7 @@
   }
 
   .app[data-detent="full"] {
-    --gl-inset-bottom: min(92%, calc(100% - var(--layout-top-bar)));
+    --gl-inset-bottom: min(92%, calc(100% - var(--gl-inset-top)));
   }
 }
 

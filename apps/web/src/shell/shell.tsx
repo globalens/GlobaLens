@@ -3,7 +3,7 @@
 // The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
@@ -37,6 +37,31 @@ function useClock(data: { phase: string }): number {
 
 export function Shell({ children }: { children?: ReactNode }) {
   const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
+  const topBarRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  // Browser text scaling can grow the two clocks, place name, and credits independently.
+  useLayoutEffect(() => {
+    const bar = topBarRef.current, panel = panelRef.current, app = bar?.parentElement;
+    if (!app || !bar || !panel) return;
+    const heading = panel.querySelector(":scope > header");
+    const footer = panel.querySelector(":scope > footer");
+    const measure = () => {
+      app.style.setProperty("--gl-inset-top", bar.offsetHeight + "px");
+      // Keep the pinned controls on roomy screens. If they'd occupy most of the reader,
+      // scroll the entire drawer, including every credit, as one document.
+      panel.toggleAttribute("data-scroll-reader", !!(reading && heading && footer &&
+        heading.getBoundingClientRect().height + footer.getBoundingClientRect().height > panel.clientHeight / 2));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [bar, panel, heading, footer]) if (element) observer.observe(element);
+    return () => {
+      observer.disconnect();
+      app.style.removeProperty("--gl-inset-top");
+      panel.removeAttribute("data-scroll-reader");
+      panel.scrollTop = 0;
+    };
+  }, [reading]);
   const { data, retry } = feed;
   const cap = useMemo(() => {
     if ((webgl === "ready" || webgl === "lost") && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
@@ -56,10 +81,11 @@ export function Shell({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      <TopBar doc={displayed} nowMs={now} cached={cached}>
+      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached}>
         {!reading && <LanguageControls />}
       </TopBar>
       <Panel
+        ref={panelRef}
         label={strings.panel.label}
         className={styles.panel}
         header={

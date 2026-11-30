@@ -15,6 +15,17 @@
   text-decoration: none;
 }
 
+/* Preserve the visual headline spacing while extending its source-link hit area. */
+a.title { position: relative; }
+a.title::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: max(100%, var(--layout-target-min));
+  transform: translateY(-50%);
+}
+
 a.title:hover {
   text-decoration: underline;
   text-decoration-color: var(--color-lens-700);
