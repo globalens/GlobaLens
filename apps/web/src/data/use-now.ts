@@ -11,28 +11,36 @@ import { newer, parseNow, type NowDoc } from "./now";
 
 /** How often a visible page asks for now.json again. The publisher writes it every pass. */
 export const REFRESH_MS = 60_000;
+// now.json is a small pointer. At the end of the skeleton interval, offer Retry.
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export function useNowFeed(): { data: DataState; retry: () => void } {
   const [data, setData] = useState<DataState>(() => ({ phase: "loading", since: Date.now() }));
   const lastGood = useRef<NowDoc | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     if (inFlight.current) return;
-    inFlight.current = true;
+    const request = new AbortController();
+    inFlight.current = request;
+    const timeout = window.setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
     try {
       const base = dataPlaneBase(new URL(window.location.href), SITE_HOSTS);
       if (!base) throw new Error("no data plane is configured for this host");
-      const response = await fetch(new URL("now.json", base), { cache: "no-store", credentials: "omit" });
+      const response = await fetch(new URL("now.json", base), {
+        cache: "no-store", credentials: "omit", signal: request.signal,
+      });
       if (!response.ok) throw new Error(`now.json: HTTP ${response.status}`);
       const doc = parseNow(await response.json());
       if (!doc) throw new Error("now.json is not a version 1 document");
+      if (inFlight.current !== request) return;
       lastGood.current = newer(lastGood.current, doc);
       setData({ phase: "ready", now: lastGood.current });
     } catch {
-      setData({ phase: "failed", lastGood: lastGood.current });
+      if (inFlight.current === request) setData({ phase: "failed", lastGood: lastGood.current });
     } finally {
-      inFlight.current = false;
+      window.clearTimeout(timeout);
+      if (inFlight.current === request) inFlight.current = null;
     }
   }, []);
 
@@ -46,6 +54,8 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
+      inFlight.current?.abort();
+      inFlight.current = null;
     };
   }, [load]);
 

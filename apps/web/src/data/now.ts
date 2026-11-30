@@ -25,7 +25,10 @@ export interface NowDoc {
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 function time(value: unknown): number | null {
-  return typeof value === "string" && TIME.test(value) ? Date.parse(value) : null;
+  if (typeof value !== "string" || !TIME.test(value)) return null;
+  const ms = Date.parse(value);
+  // Date.parse can roll invalid dates into the next month. Match the publisher's UTC seconds.
+  return Number.isFinite(ms) && new Date(ms).toISOString().replace(".000Z", "Z") === value ? ms : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
