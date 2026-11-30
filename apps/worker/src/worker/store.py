@@ -1,8 +1,8 @@
 """The object store: PUT and GET of whole objects by key.
 
 The interface is the part of R2 the worker uses. `FolderStore` keeps the objects in a local
-folder and `MemoryStore` in a dict, for tests; the R2 client arrives with the accounts. A key's
-first segment is the bucket (`raw/…`, `lake/…`, `cdn/…`), as the design note writes its paths.
+folder, `MemoryStore` in a dict for tests, and `worker.r2.R2Store` in the configured buckets.
+The first key segment is the bucket (`raw/…`, `lake/…`, `cdn/…`).
 
 What the ledger relies on: a PUT is all or nothing, and a second PUT of the same bytes to the
 same key changes nothing. `exists` is a HEAD: the publisher asks it before it PUTs an object
@@ -21,9 +21,15 @@ import time
 from pathlib import Path
 from typing import Protocol
 
-__all__ = ["FolderStore", "LoggingStore", "MemoryStore", "ObjectStore"]
+__all__ = ["FolderStore", "LoggingStore", "MemoryStore", "ObjectStore", "valid_key"]
 
 _KEY = re.compile(r"[A-Za-z0-9._=-]+(/[A-Za-z0-9._=-]+)*")
+
+
+def valid_key(key: str) -> bool:
+    return _KEY.fullmatch(key) is not None and all(
+        part not in (".", "..") for part in key.split("/")
+    )
 
 
 class ObjectStore(Protocol):
@@ -47,7 +53,7 @@ class FolderStore:
         self._root = root
 
     def _path(self, key: str) -> Path:
-        if _KEY.fullmatch(key) is None or any(part in (".", "..") for part in key.split("/")):
+        if not valid_key(key):
             raise ValueError(f"not an object key: {key!r}")
         return self._root / key
 
@@ -92,7 +98,7 @@ class MemoryStore:
         self.objects: dict[str, bytes] = {}
 
     def put(self, key: str, data: bytes) -> None:
-        if _KEY.fullmatch(key) is None:
+        if not valid_key(key):
             raise ValueError(f"not an object key: {key!r}")
         self.objects[key] = data
 
