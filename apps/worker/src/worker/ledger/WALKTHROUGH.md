@@ -242,8 +242,8 @@ The publisher's (task 11):
    manifest, its hourly manifest and the live hourly title indexes. Check content hashes,
    sequence and exact ledger coverage. Reuse those references unchanged. Missing metadata,
    changed coverage, or an unknown layout stops the pass before pointer replacement. Existing
-   readers continue using v1 manifests. Reverting to the older writer can rewrite the window;
-   stop that writer if the old write envelope is unacceptable during a rollback.
+   readers continue using v1 manifests. Reverting to the older writer can rewrite the window.
+   During rollback, keep that writer stopped if the earlier write envelope is unacceptable.
 4. Write the new manifest and conditionally expose its pointer as usual. Only a successful
    fenced commit persists `layout=2` and the scheduled source hour in the pass's JSON receipt.
    A burned pass number records neither. A previously exposed unfinished pass recovers through
