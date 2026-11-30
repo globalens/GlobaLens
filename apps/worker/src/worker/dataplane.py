@@ -6,19 +6,14 @@ object names only objects before it, and then `now.json`. Everything follows fro
 
 - **Units.** A unit is one stamp and the streams published with it in one pass. Its point shard
   and title shards are built from the lake files of its intervals.
-- **The hourly cut.** Every hour, at CUT_AFTER past the hour, the hours that have ended are
-  closed. A closed hour is compacted: its point shard and title shards are built again from the
-  lake files of every interval of the hour published before the cut (strictly before: one
-  published at the cut's very instant waits for the next cut). Its rows keep their `iv`, so a
-  compaction is the hour's interval tables concatenated.
+- **The hourly cut.** At 15 past the hour, compact the source hour that just ended. Only units
+  whose pass was numbered before that cut enter its canonical compaction. Later units get
+  independent immutable entries in the hourly manifest. A missed cut retains the original indexed
+  units in the hourly manifest. Row identity is unchanged in all three representations.
 - **The window.** The 24 closed hours before the cut's hour, and everything after them.
-- **`open`**, in the pass manifest: the units in the window that no compaction covers: those of
-  the hours not closed yet, those published after the cut, and this pass's own.
-
-So the data plane is a function of the ledger, and a publisher that starts again writes the
-same keys: every object is stored under the hash of its bytes, and the same rows give the same
-bytes. `DataPlane` only remembers what it has built and which keys it has seen written, so that
-it does not build or PUT them again.
+- **Upgrade.** Reuse the preceding writer's last committed immutable entries for its active
+  intervals. New entries are reproducible from the ledger and lake files. The process caches
+  built bytes and already written keys until their intervals leave the window.
 
 The time is the database's; each pass passes it in. The pass and its commit are the ledger's
 (`worker.ledger.publish`); this module writes nothing.
@@ -46,6 +41,7 @@ from worker.manifest import (
     read_hour_manifest,
     read_now,
     read_pass_manifest,
+    read_title_index,
     title_index_bytes,
 )
 from worker.store import POINTER_KEY
@@ -78,14 +74,15 @@ hour's last stamp has had that long to be published."""
 NOW_KEY = POINTER_KEY
 """The one object that is written over: always last in a pass."""
 
-HOURLY_TITLE_SHARDS = 59
-"""At most this many cell title objects in an hour's compaction. The plan's ceiling for the
-hourly writes is 65 (master plan §7, R2 budgets), and a pass at the cut that compacts one hour
-also writes the hour's point compaction, its country-level titles, its title index, the hourly
-manifest, its own pass manifest and `now.json`: 59 + 6 = 65. An hour holds the cells of four
-intervals, so it can reach the unit limit of 60, which would make 66; past 59 the quietest cells
-share one object (the plan's coarsening step 2). A cut that compacts more than one hour (late
-data, or the first cut after an outage) writes more: see WALKTHROUGH.md, "Known limits"."""
+HOURLY_TITLE_SHARDS = 57
+"""A scheduled hour can write 57 cell title objects plus six other objects: its point shard,
+country titles, title index, hourly manifest, pass manifest and pointer. The two remaining
+writes below the design ceiling of 65 allow a bounded retry."""
+
+# A split stamp can have two separate passes. Each may need its own point, country,
+# index, hourly manifest, pass manifest and pointer.
+_SINGLE_STREAM_TITLE_SHARDS = 25
+_PAIRED_TITLE_SHARDS = 58
 
 _HOUR = timedelta(hours=1)
 _STREAMS = tuple(Stream)
@@ -154,6 +151,8 @@ class Interval:
     listed_at: datetime
     seq: int | None = None
     published_at: datetime | None = None
+    pass_started_at: datetime | None = None
+    compacted: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +185,65 @@ class _Built:
     keys: frozenset[str]
 
 
+class _LegacySnapshot:
+    """Immutable entries from the final committed pass before the layout change."""
+
+    def __init__(
+        self, seq: int, key: str, get: Callable[[str], bytes | None], since: datetime
+    ) -> None:
+        self.seq = seq
+        self.key = key
+        self.since = since
+        self.entries: list[tuple[frozenset[tuple[Stream, datetime]], _Built]] = []
+
+        def load(stored: str) -> bytes:
+            data = get(stored)
+            if data is None or not is_content_key(stored, data):
+                raise ValueError("legacy publisher manifest is missing or has a different hash")
+            return data
+
+        manifest = read_pass_manifest(load(key))
+        if manifest.seq != seq:
+            raise ValueError("legacy publisher manifest differs from the ledger pass")
+        blocks: list[Unit | Hour] = []
+        if manifest.hour:
+            blocks.extend(read_hour_manifest(load("cdn/" + manifest.hour)).hours)
+        blocks.extend(manifest.open)
+        for block in blocks:
+            if (block.hour if isinstance(block, Hour) else block.stamp) < since:
+                continue  # Its unneeded title index may already have aged out of storage.
+            names = {"cdn/" + block.points.ref.key}
+            if isinstance(block, Hour):
+                index_key = "cdn/" + block.titles.key
+                names.add(index_key)
+                hour, index = read_title_index(load(index_key))
+                if hour != block.hour:
+                    raise ValueError("legacy title index names another hour")
+                coverage = frozenset(
+                    (s, stamp) for s, stamps in block.stamps.items() for stamp in stamps
+                )
+            else:
+                index = block.titles
+                coverage = frozenset((s, block.stamp) for s in block.streams)
+            names.update("cdn/" + ref.key for ref in index.cells.values())
+            if index.country:
+                names.add("cdn/" + index.country.key)
+            self.entries.append((coverage, _Built(block, [], frozenset(names))))
+
+    def window(self, since: datetime, expected: set[tuple[Stream, datetime]]) -> list[_Built]:
+        entries: list[_Built] = []
+        found: set[tuple[Stream, datetime]] = set()
+        for covered, block in self.entries:
+            if covered and min(stamp for _, stamp in covered) >= since:
+                if found.intersection(covered):
+                    raise ValueError("overlapping coverage in the legacy publisher manifest")
+                entries.append(block)
+                found.update(covered)
+        if found != expected:
+            raise ValueError("legacy publisher coverage differs from the ledger")
+        return entries
+
+
 class DataPlane:
     """Builds the pass plans of one publisher, and remembers what it built."""
 
@@ -194,6 +252,16 @@ class DataPlane:
         self._built: dict[tuple[object, ...], _Built] = {}
         self._written: frozenset[str] = frozenset()
         self._last_cut: datetime | None = None
+        self._legacy: _LegacySnapshot | None = None
+
+    def use_legacy(
+        self, record: tuple[int, str] | None, get: Callable[[str], bytes | None], since: datetime
+    ) -> None:
+        """Keep pre-upgrade references until their source intervals expire."""
+        if record is None:
+            self._legacy = None
+        elif self._legacy is None or self._legacy.key != record[1] or since < self._legacy.since:
+            self._legacy = _LegacySnapshot(*record, get, since)
 
     def due(self, now: datetime, ready: Sequence[Interval], published: Sequence[Interval]) -> bool:
         """True when a pass has something to write: intervals are ready, or a cut has passed
@@ -225,33 +293,45 @@ class DataPlane:
         start = top - WINDOW
 
         units: dict[tuple[int, datetime], list[Interval]] = {}
+        existing: set[tuple[Stream, datetime]] = set()
         for interval in published:
             if interval.seq is None or interval.published_at is None:
                 raise ValueError(f"{interval.stream} {interval.stamp} is not published")
             if interval.stamp >= start:
-                units.setdefault((interval.seq, interval.stamp), []).append(interval)
-        compacted: dict[datetime, list[Interval]] = {}
-        opened: dict[tuple[datetime, int], list[Interval]] = {}
-        for (unit_seq, stamp), group in units.items():
-            published_at = group[0].published_at
-            assert published_at is not None
-            if floor_hour(stamp) < top and published_at < cut:
-                compacted.setdefault(floor_hour(stamp), []).extend(group)
-            else:
-                opened[(stamp, unit_seq)] = group
+                if self._legacy is not None and interval.seq <= self._legacy.seq:
+                    existing.add((interval.stream, interval.stamp))
+                else:
+                    units.setdefault((interval.seq, interval.stamp), []).append(interval)
         for interval in ready:
-            if interval.stamp >= start:  # an older one is published with no objects
-                opened.setdefault((interval.stamp, seq), []).append(interval)
-        # Stamp order, then publishing order: this pass's units carry its own number, as they
-        # will in the ledger once it commits, so the next pass lists them in the same place.
-        open_groups = [opened[unit] for unit in sorted(opened)]
+            if interval.stamp >= start:
+                units.setdefault((seq, interval.stamp), []).append(interval)
+
+        compacted: dict[datetime, list[Interval]] = {}
+        unmerged: list[list[Interval]] = []
+        new_unit = False
+        for (unit_seq, stamp), group in sorted(
+            units.items(), key=lambda item: (item[0][1], item[0][0])
+        ):
+            hour = floor_hour(stamp)
+            first = group[0]
+            began = first.pass_started_at or first.published_at or now
+            if (
+                hour < top
+                and began < hour + _HOUR + CUT_AFTER
+                and (hour == top - _HOUR or first.compacted)
+            ):
+                compacted.setdefault(hour, []).extend(group)
+            else:
+                # Use the same indexed entry from first publication until it seals or expires.
+                unmerged.append(group)
+                new_unit |= unit_seq == seq
 
         used: set[tuple[object, ...]] = set()
-        built: list[_Built] = []
+        built = self._legacy.window(start, existing) if self._legacy is not None else []
         for hour in sorted(compacted):
-            built.append(self._hour(hour, compacted[hour], used))
-        for group in open_groups:
-            built.append(self._unit(group, used))
+            built.append(self._indexed(hour, compacted[hour], used, compact=True))
+        for group in unmerged:
+            built.append(self._indexed(floor_hour(group[0].stamp), group, used, compact=False))
         for signature in list(self._built):
             if signature not in used:
                 del self._built[signature]
@@ -263,8 +343,18 @@ class DataPlane:
             for put in item.puts:
                 if put.key not in self._written:
                     puts.setdefault(put.key, put)
-        hours = tuple(item.entry for item in built if isinstance(item.entry, Hour))
-        unit_entries = tuple(item.entry for item in built if isinstance(item.entry, Unit))
+        hours = tuple(
+            sorted(
+                (item.entry for item in built if isinstance(item.entry, Hour)),
+                key=lambda item: item.hour,
+            )
+        )
+        unit_entries = tuple(
+            sorted(
+                (item.entry for item in built if isinstance(item.entry, Unit)),
+                key=lambda item: item.stamp,
+            )
+        )
 
         hour_key = None
         if hours:
@@ -272,7 +362,9 @@ class DataPlane:
             hour_key = object_key("manifest", cut, data, "json")
             named.add(hour_key)
             if hour_key not in self._written:
-                puts[hour_key] = Put(hour_key, data, "hour-manifest")
+                puts[hour_key] = Put(
+                    hour_key, data, "unit-manifest" if new_unit else "hour-manifest"
+                )
         manifest = PassManifest(
             seq=seq,
             written_at=now,
@@ -310,23 +402,27 @@ class DataPlane:
         return articles
 
     def _objects(
-        self, articles: list[shards.Article], day: datetime, *, hourly: bool
+        self,
+        articles: list[shards.Article],
+        day: datetime,
+        *,
+        compact: bool,
+        limit: int,
     ) -> tuple[Points, TitleIndex, list[Put]]:
-        prefix = "hour-" if hourly else ""
+        prefix = "hour-" if compact else ""
         point = shards.point_shard(articles)
-        points_key = object_key("hour" if hourly else "shards", day, point.data, "arrow")
+        points_key = object_key("hour", day, point.data, "arrow")
         puts = [Put(points_key, point.data, prefix + "points")]
         cells: dict[int, Ref] = {}
-        limit = HOURLY_TITLE_SHARDS if hourly else shards.MAX_TITLE_SHARDS
         title_cells, country = shards.title_shards(articles, limit=limit)
         for shard in title_cells:
-            key = object_key("hour" if hourly else "titles", day, shard.data, "arrow")
+            key = object_key("hour", day, shard.data, "arrow")
             puts.append(Put(key, shard.data, prefix + "titles"))
             for cell in shard.cells:
                 cells[cell] = Ref(_public(key), len(shard.data), shard.rows)
         country_ref = None
         if country is not None:
-            key = object_key("hour" if hourly else "titles", day, country.data, "arrow")
+            key = object_key("hour", day, country.data, "arrow")
             puts.append(Put(key, country.data, prefix + "country"))
             country_ref = Ref(_public(key), len(country.data), country.rows)
         points = Points(
@@ -336,38 +432,31 @@ class DataPlane:
         )
         return points, TitleIndex(cells=dict(sorted(cells.items())), country=country_ref), puts
 
-    def _unit(self, group: list[Interval], used: set[tuple[object, ...]]) -> _Built:
-        stamp = group[0].stamp
-        signature: tuple[object, ...] = (
-            "unit",
-            stamp,
-            frozenset((i.stream, i.parquet_key) for i in group),
-        )
-        used.add(signature)
-        cached = self._built.get(signature)
-        if cached is None:
-            points, titles, puts = self._objects(self._articles(group), stamp, hourly=False)
-            streams = tuple(sorted({i.stream for i in group}, key=_STREAMS.index))
-            entry = Unit(stamp=stamp, streams=streams, points=points, titles=titles)
-            cached = _Built(entry, puts, frozenset(put.key for put in puts))
-            self._built[signature] = cached
-        return cached
-
-    def _hour(
-        self, hour: datetime, intervals: list[Interval], used: set[tuple[object, ...]]
+    def _indexed(
+        self,
+        hour: datetime,
+        intervals: list[Interval],
+        used: set[tuple[object, ...]],
+        *,
+        compact: bool,
     ) -> _Built:
         signature: tuple[object, ...] = (
-            "hour",
+            "hour" if compact else "unit",
             hour,
             frozenset((i.stream, i.stamp, i.parquet_key) for i in intervals),
         )
         used.add(signature)
         cached = self._built.get(signature)
         if cached is None:
-            points, titles, puts = self._objects(self._articles(intervals), hour, hourly=True)
+            limit = HOURLY_TITLE_SHARDS
+            if not compact:
+                limit = _SINGLE_STREAM_TITLE_SHARDS if len(intervals) == 1 else _PAIRED_TITLE_SHARDS
+            points, titles, puts = self._objects(
+                self._articles(intervals), hour, compact=compact, limit=limit
+            )
             index = title_index_bytes(hour, titles)
             index_key = object_key("hour", hour, index, "json")
-            puts.append(Put(index_key, index, "hour-index"))
+            puts.append(Put(index_key, index, "hour-index" if compact else "index"))
             stamps: dict[Stream, tuple[datetime, ...]] = {
                 stream: tuple(sorted(i.stamp for i in intervals if i.stream is stream))
                 for stream in _STREAMS
@@ -422,7 +511,8 @@ def cold_start(get: Callable[[str], bytes | None]) -> ColdStart:
         hourly = read_hour_manifest(hourly_data)
         sizes["hourly"] = len(hourly_data)
         for hour in hourly.hours:
-            points.append((hour.hour, hour.points))
+            newest = max(stamp for stamps in hour.stamps.values() for stamp in stamps)
+            points.append((newest, hour.points))
             for stream, stamps in hour.stamps.items():
                 reached |= {(stream, stamp) for stamp in stamps}
     for unit in manifest.open:
