@@ -112,13 +112,15 @@ class Database:
         assert f"ERROR:  {sqlstate}:" in result.stderr, result.stderr
         return result.stderr
 
-    def dbmate(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def dbmate(
+        self, *args: str, migrations: Path = ROOT / "db/migrations"
+    ) -> subprocess.CompletedProcess[str]:
         """Run dbmate from the repository root as `migrator`, with a clean environment."""
         dbmate = shutil.which("dbmate")
         assert dbmate, "dbmate is not on PATH. Run these tests with `mise run test:db`."
         url = f"postgres://migrator@127.0.0.1:{self.server.port}/{self.name}?sslmode=disable"
         return subprocess.run(
-            [dbmate, "--url", url, "--migrations-dir", "db/migrations", "--no-dump-schema", *args],
+            [dbmate, "--url", url, "--migrations-dir", str(migrations), "--no-dump-schema", *args],
             cwd=ROOT,
             env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")},
             capture_output=True,
@@ -209,17 +211,83 @@ def test_the_server_is_postgresql_18(db: Database) -> None:
     assert 180000 <= version < 190000
 
 
-def test_up_applies_0001_and_dbmate_records_it(db: Database) -> None:
-    assert db.column("select version from public.schema_migrations") == ["0001"]
+def test_up_records_each_migration(db: Database) -> None:
+    assert db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
     status = db.dbmate("status")
     assert status.returncode == 0, status.stderr
     assert "[X] 0001_ingest.sql" in status.stdout
+    assert "[X] 0002_provenance_review.sql" in status.stdout
     assert "Pending: 0" in status.stdout
 
 
 def test_up_again_changes_nothing(db: Database) -> None:
     db.up()
-    assert db.column("select version from public.schema_migrations") == ["0001"]
+    assert db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
+
+
+@pytest.mark.parametrize("preview", [False, True], ids=["main", "basemap-preview"])
+def test_forward_review_upgrades_existing_databases(
+    empty_db: Database, db: Database, tmp_path: Path, preview: bool
+) -> None:
+    name = "0001_ingest.sql"
+    old = (ROOT / "db/migrations" / name).read_text(encoding="utf-8")
+    if preview:
+        assert old.count("date '2026-10-28'") == 4
+        old = old.replace("date '2026-10-28'", "date '2026-11-30'")
+    (tmp_path / name).write_text(old, encoding="utf-8")
+    applied = empty_db.dbmate("up", migrations=tmp_path)
+    assert applied.returncode == 0, applied.stderr
+    select = "select * from prov.source order by source_id"
+    before = empty_db.query(select, role="readonly")
+    assert len(before) == 4
+    assert {r["verified_on"] for r in before} == {"2026-11-30" if preview else "2026-10-28"}
+
+    empty_db.execute(
+        "insert into prov.source values"
+        " ('extra', 'synthetic', false, false, false, 'test credit', date '2026-11-30')",
+        role="migrator",
+    )
+    extra = empty_db.query("select * from prov.source where source_id = 'extra'")
+    for _ in range(2):
+        empty_db.up()
+        assert empty_db.query(select) == sorted(
+            db.query(select) + extra, key=lambda r: r["source_id"]
+        )
+
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    assert empty_db.query("select * from prov.source where source_id = 'extra'") == extra
+    canonical = [dict(r, verified_on="2026-10-28") for r in before]
+    assert empty_db.query(select) == sorted(canonical + extra, key=lambda r: r["source_id"])
+    empty_db.up()
+    assert empty_db.query(select) == sorted(db.query(select) + extra, key=lambda r: r["source_id"])
+
+
+def test_review_preserves_later_dates_and_different_licence_terms(empty_db: Database) -> None:
+    empty_db.up()
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    empty_db.execute(
+        "update prov.source set licence = 'changed' where source_id = 'natural-earth';"
+        "update prov.source set verified_on = date '2026-12-01' where source_id = 'openfreemap';",
+        role="migrator",
+    )
+    query = (
+        "select source_id, licence, verified_on from prov.source "
+        "where source_id in ('natural-earth','openfreemap') order by source_id"
+    )
+    before = empty_db.query(query)
+    empty_db.up()
+    assert empty_db.query(query) == before
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    assert empty_db.query(query) == before
 
 
 def test_everything_belongs_to_migrator_and_no_role_is_a_superuser(db: Database) -> None:
@@ -273,6 +341,8 @@ def test_roles_sql_refuses_the_maintenance_database(server: Server) -> None:
 def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str, Any]) -> None:
     empty_db.up()
 
+    undo_review = empty_db.dbmate("down")
+    assert undo_review.returncode == 0, undo_review.stderr
     down = empty_db.dbmate("down")
     assert down.returncode == 0, down.stdout + down.stderr
     assert empty_db.column("select version from public.schema_migrations") == []
@@ -292,7 +362,10 @@ def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str,
     assert len(roles) == 3
 
     empty_db.up()
-    assert empty_db.column("select version from public.schema_migrations") == ["0001"]
+    assert empty_db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
     gaps = empty_db.column("select count(*) from ingest.known_gap")
     sources = empty_db.column("select count(*) from prov.source")
     assert gaps == [len(expected_seed["ingest.known_gap"])]
