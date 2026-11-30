@@ -16,6 +16,8 @@ export interface StreamClock {
 }
 
 export interface NowDoc {
+  /** Delivered body bytes, present when the feed fetched the pointer. */
+  bytes?: number;
   seq: number;
   writtenAt: number;
   manifest: string;
