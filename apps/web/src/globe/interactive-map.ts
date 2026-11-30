@@ -9,6 +9,7 @@ import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import type { CoverageEntry } from "./coverage";
 import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
+import { readView, replaceView, withCamera } from "./view-state";
 import { createLights } from "./lights";
 
 export interface CameraSample {
@@ -38,8 +39,9 @@ setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
 export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
+  const initial = readView(new URL(location.href));
   const map = new LibreMap({
-    container, center, zoom: 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
+    container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
     dragRotate: false, touchPitch: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
@@ -61,16 +63,20 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let entries: readonly CoverageEntry[] = [];
   let washes: ReturnType<typeof createWashes> | undefined;
   let lights: ReturnType<typeof createLights> | undefined;
+  let language: number | null = initial.language;
+  let lastLanguage: number | null | undefined;
+  let moved = false;
   let lastCamera: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
 
   function drawLights(camera: CameraSample) {
     if (!lights || (lastCamera?.longitude === camera.longitude && lastCamera.latitude === camera.latitude &&
-        lastCamera.radiusKm === camera.radiusKm && lastEntries === entries)) return;
+        lastCamera.radiusKm === camera.radiusKm && lastEntries === entries && lastLanguage === language)) return;
     lastCamera = camera;
     lastEntries = entries;
     const cap = createLensCap(camera.longitude, camera.latitude, camera.radiusKm / EARTH_RADIUS_KM);
-    lights.draw(entries, cap);
+    lastLanguage = language;
+    lights.draw(entries, cap, language);
   }
 
 
@@ -112,6 +118,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     const camera = sample();
     drawLights(camera);
     onCamera(camera, false);
+    if (moved) {
+      moved = false;
+      replaceView(url => withCamera(url, camera));
+    }
     if (washes) {
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
@@ -128,6 +138,20 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     settle();
   }
 
+  function restore() {
+    if (!loaded) return;
+    const saved = readView(new URL(location.href));
+    adjusting = true;
+    moved = false;
+    map.stop();
+    map.resize();
+    map.jumpTo({center: saved.center ?? center, zoom: saved.zoom ?? 2});
+    if (saved.zoom === null) fitAperture(MAX_APERTURE_KM);
+    adjusting = false;
+    settle();
+  }
+
+  window.addEventListener("popstate", restore);
   const resize = new ResizeObserver(align);
   resize.observe(viewport);
   map.once("style.load", () => {
@@ -144,13 +168,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       paint: {"line-color":"#2C3742", "line-width":0.7,
         "line-opacity":["interpolate", ["linear"], ["zoom"], 0, 0.55, 3, 0.4, 5, 0]}});
     washes = createWashes(map);
-    washes.update(entries);
+    washes.update(entries, language);
     lights = createLights(map);
     loaded = true;
-    align();
-    adjusting = true;
-    fitAperture(MAX_APERTURE_KM);
-    adjusting = false;
+    restore();
     watch = watchBasemap(map, { onModeChange(mode) { onMode(mode); onReady(mode !== "none"); } });
     settle();
   });
@@ -159,6 +180,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   map.on("move", () => {
     if (!loaded || adjusting) return;
+    moved = true;
     const camera = sample();
     drawLights(camera);
     onCamera(camera, true);
@@ -172,15 +194,17 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     map.setZoom(map.getZoom() + (event.key === "[" ? 0.5 : -0.5));
   };
   map.getCanvas().addEventListener("keydown", keyboard);
-  return { setEntries(next: readonly CoverageEntry[]) {
+  return { setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
+    language = selectedLanguage;
     entries = next;
     if (loaded) {
-      washes?.update(entries);
+      washes?.update(entries, language);
       drawLights(sample());
       if (!map.isMoving()) settle();
     }
   }, destroy() {
     resize.disconnect();
+    window.removeEventListener("popstate", restore);
     watch?.stop();
     lights?.destroy();
     map.getCanvas().removeEventListener("keydown", keyboard);

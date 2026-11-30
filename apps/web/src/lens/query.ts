@@ -9,7 +9,7 @@ import { areaCount, type AreaCode } from "./areas";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 
 export interface TitleEntry {
-  data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell">; areas?: DecodedPointShard["areas"] };
+  data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell" | "lang">; areas?: DecodedPointShard["areas"] };
   titles: WindowTitles;
 }
 interface Ref { key: string; bytes: number; rows: number }
@@ -59,26 +59,28 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #hits = new Map<string, { row: CityTitle; outlets: Set<string>; count: number }>();
   readonly #identities = new Set<string>();
   readonly #base: string;
+  readonly #language: number | null;
   readonly #fetch: typeof fetch;
   #group = 0;
   #visible = 0;
   #busy = false;
 
   constructor(base: string, entries: readonly T[], cap: LensCap,
-    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode) {
+    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null) {
     this.#base = base;
+    this.#language = language;
     this.#fetch = fetcher;
     for (const entry of entries) {
       if (area) {
-        if (areaCount(entry.data.areas, area)) this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
+        if (areaCount(entry.data.areas, area, language)) this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
         continue;
       }
-      const { iv, key, cell } = entry.data.points;
+      const { iv, key, cell, lang } = entry.data.points;
       const vectors = vectorsFor(entry);
       const hits = new Set<string>();
       const latestByCell = new Map<number, number>();
       for (let i = 0; i < key.length; i++) {
-        if (containsRow(cap, vectors, i)) {
+        if ((language === null || lang[i] === language) && containsRow(cap, vectors, i)) {
           hits.add(`${iv[i]}/${key[i]}`);
           const cellId = cell[i] as number;
           const interval = iv[i] as number;
@@ -105,6 +107,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
 
   #add(rows: CityTitle[]): void {
     for (const row of rows) {
+      if (this.#language !== null && row.lang !== this.#language) continue;
       const identity = `${row.iv}/${row.key}`;
       if (this.#identities.has(identity)) continue;
       this.#identities.add(identity);

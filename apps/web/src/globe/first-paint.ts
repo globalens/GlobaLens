@@ -5,6 +5,8 @@
 // Natural Earth). An inline script in the page picks one before React loads, so the land paints
 // as soon as the HTML and one small SVG have arrived.
 
+import { sharedCenter } from "./shared-center.ts";
+
 /** The longitudes the build draws: 180° W to 165° E, every 15°. */
 export const GLOBE_LONGITUDES: readonly number[] = Array.from({ length: 24 }, (_, i) => -180 + i * 15);
 
@@ -52,8 +54,9 @@ export function firstPaint(
   offsetMinutes: number,
   base: string,
   pick: (offset: number) => { lon: number; name: string },
+  center?: [number, number] | null,
 ): void {
-  const globe = pick(offsetMinutes);
+  const globe = pick(center ? -4 * center[0] : offsetMinutes);
   doc.documentElement.dataset["globeLon"] = String(globe.lon);
   const img = doc.getElementById("gl-first-paint") as { src: string } | null;
   if (img) img.src = base + globe.name + ".svg";
@@ -61,5 +64,5 @@ export function firstPaint(
 
 /** The inline script's source: both functions above, run on the real document and clock. */
 export function firstPaintScript(base: string = GLOBE_BASE): string {
-  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()})`;
+  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()},(${sharedCenter.toString()})(typeof location==="undefined"?null:new URLSearchParams(location.search).get("ll")))`;
 }
