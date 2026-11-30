@@ -68,9 +68,48 @@ input, no network, two writable tmpfs mounts and all Linux capabilities dropped.
 and token bytes, token permissions and cleanup, guest failure, and a repeated invocation.
 The existing firstboot suite separately exercises the real guest program and nftables.
 
-The journal uses one shared private directory per rehearsal. A disposable CI runner needs a
-durable, access-controlled coordination mechanism across runs before this design can submit jobs.
-The production trust path, secret issue/revocation, transport, protections against simultaneous
-active drills, guest attestation, restore sequencing and rollback remain CI work. This proposal
-adds no provider client, workflow or executable rebuild command. The owner must qualify the US
-account, image and real provider behavior and authorize any eventual protected drill.
+## Durable records across runner replacements
+
+Keep the directory-backed journal for a single shared, private rehearsal filesystem. Its existing
+file names and record format remain readable. On separate Actions runners, use the existing
+`Journal` methods with an injected private exports client. The protected caller must already
+have the release it approved and the checkpoint key returned after the disposable restore
+described in ADR-0026. The key hashes the receipt that identifies the archive and exact retained
+origin pointer. Constructing a `Checkpoint` validates reference syntax. Authenticating that
+input, draining existing writers and checking the current origin are the caller's duties.
+
+```python
+binding = Checkpoint(release=approved_commit, key=verified_checkpoint_key)
+journal = Journal(ExportsReceipts(exports_client), intent, checkpoint=binding)
+```
+
+The three private objects under `globalens-exports/p1/rebuild/` share a service-derived prefix.
+The protected caller supplies the same canonical service identifier to every dispatch, so
+independent dispatch IDs contend for the same slot. The intent binds the operation, service,
+approved release, checkpoint, request digest and deadline. Each object uses a conditional
+create and bounded reads. A successful conditional create followed by matching intent readback
+gives that runner the one submission opportunity. An existing claim, even with identical bytes,
+gives no permit. A lost or malformed reply fails closed. If the store has no claim, a fresh
+runner can still win a confirmed create. The origin is strongly consistent and its native
+conditional PUT rejects a second creation while the key exists. [R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/) · [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/)
+
+After possible submission, a replacement with the matching intent may reconcile the original
+response or a separately authenticated submission receipt. A known task ID permits polling
+only. Terminal observations are write-once. A successful provider task leads to guest
+verification, restore and publication continuity checks. An unknown outcome or expired deadline
+never frees the slot. This P1 protocol covers one in-place drill per service. A successor drill
+needs an approved handoff that preserves the previous completion and prevents reuse of stale
+authority. Deleting a claim to retry defeats the fence.
+
+Checkpoint objects and rebuild receipts share the private exports bucket's existing access
+model. Bucket-level write access is a trust boundary. A privileged deletion can defeat this
+cooperative fence. Runners must keep the service, task ID, credentials, request body and
+checkpoint material out of public artifacts and logs. Actions environments and concurrency can
+govern live jobs. Cancellation can terminate a runner before cleanup, and people with repository
+read access can download artifacts. [Actions cancellation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation) · [Artifact access](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+`deploy/tests/unit/test_rebuild_receipts.py` exercises two fresh processes, distinct working
+directories, independent dispatches, ignored private task fields, lost replies, conflicting
+terminal results and storage failures against an offline exports double. Protected credential
+issuance, obtaining an authenticated task receipt, guest attestation, safe restore ordering
+and a real owner-approved drill remain open. This change adds no workflow or provider caller.
