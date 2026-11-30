@@ -1,6 +1,7 @@
 """Minimal HTTPS object store for the isolated capacity network; logs no object names or data."""
 
 import json
+import os
 import re
 import ssl
 import threading
@@ -8,10 +9,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from s3_conditions import can_replace_pointer, pointer_etag
 from transfer import SCOPES
 from worker.store import FolderStore
 
 STORE = FolderStore(Path("/data/store"))
+REQUIRE_POINTER_CONDITION = os.environ.get("GL_TEST_REQUIRE_POINTER_CAS") == "1"
 TRACE = Path("/state/transfers.jsonl")
 WRITE_LOCK = threading.Lock()
 SIGNER = re.compile(r"^AWS4-HMAC-SHA256 Credential=bench-(work|publish)-(raw|lake|cdn)/")
@@ -38,6 +41,8 @@ class Storage(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         key = f"{bucket}/{key}"
+        pointer = key == "cdn/now.json"
+        etag = None
         method = self.command
         status = 200
         body = b""
@@ -50,7 +55,17 @@ class Storage(BaseHTTPRequestHandler):
             data = self.rfile.read(int(self.headers["Content-Length"]))
             count = len(data)
             with WRITE_LOCK:
-                if self.headers.get("If-None-Match") == "*" and STORE.exists(key):
+                create = self.headers.get("If-None-Match")
+                if pointer:
+                    allowed = can_replace_pointer(
+                        STORE.get(key),
+                        self.headers.get("If-Match"),
+                        create,
+                        require_condition=REQUIRE_POINTER_CONDITION,
+                    )
+                else:
+                    allowed = create != "*" or not STORE.exists(key)
+                if not allowed:
                     status, body = 412, b"<Error><Code>PreconditionFailed</Code></Error>"
                 else:
                     STORE.put(key, data)
@@ -62,10 +77,14 @@ class Storage(BaseHTTPRequestHandler):
                 status, body = 404, b"<Error><Code>NoSuchKey</Code></Error>"
             else:
                 body, count = data, len(data)
+                if pointer:
+                    etag = pointer_etag(data)
         with WRITE_LOCK, TRACE.open("a") as log:
             print(json.dumps([signer[1], bucket, method, status, count]), file=log)
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
+        if etag is not None:
+            self.send_header("ETag", etag)
         self.end_headers()
         if body and method != "HEAD":
             self.wfile.write(body)

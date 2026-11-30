@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import re
 import ssl
 import zipfile
@@ -11,7 +12,10 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import unquote, urlsplit
 
+from bench.capacity.s3_conditions import can_replace_pointer, pointer_etag
+
 FOLDER = Path("/fixture")
+REQUIRE_POINTER_CONDITION = os.environ.get("GL_TEST_REQUIRE_POINTER_CAS") == "1"
 R2 = "0" * 32 + ".r2.cloudflarestorage.com"
 objects: dict[str, bytes] = {}
 feeds: dict[str, bytes] = {}
@@ -55,15 +59,18 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
 
-    def reply(self, code: int, body: bytes = b"") -> None:
+    def reply(self, code: int, body: bytes = b"", *, etag: str | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
+        if etag is not None:
+            self.send_header("ETag", etag)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
     def handle_object(self) -> None:
         path = unquote(urlsplit(self.path).path)
+        pointer = path == "/globalens-cdn/now.json"
         bucket = path.split("/", 2)[1]
         auth = self.headers.get("Authorization", "")
         match = re.match(r"AWS4-HMAC-SHA256 Credential=([a-z_]+)/", auth)
@@ -81,17 +88,28 @@ class Fixture(BaseHTTPRequestHandler):
         if self.command == "PUT":
             value = self.rfile.read(int(self.headers["Content-Length"]))
             with lock:
-                if self.headers.get("If-None-Match") == "*" and path in objects:
+                create = self.headers.get("If-None-Match")
+                if pointer:
+                    allowed_write = can_replace_pointer(
+                        objects.get(path),
+                        self.headers.get("If-Match"),
+                        create,
+                        require_condition=REQUIRE_POINTER_CONDITION,
+                    )
+                else:
+                    allowed_write = create != "*" or path not in objects
+                if not allowed_write:
                     self.reply(412, b"<Error><Code>PreconditionFailed</Code></Error>")
                     return
                 objects[path] = value
             self.reply(200)
         else:
-            value = objects.get(path)
+            with lock:
+                value = objects.get(path)
             if value is None:
                 self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
             else:
-                self.reply(200, value)
+                self.reply(200, value, etag=pointer_etag(value) if pointer else None)
 
     def do_GET(self) -> None:
         global pings
