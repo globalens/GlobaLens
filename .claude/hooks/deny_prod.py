@@ -60,7 +60,7 @@ FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 
 WHY = (
     "Production is reached only through CI: open a pull request and the owner merges it "
-    "(CLAUDE.md, Rules). Refused by .claude/hooks/deny_prod.py."
+    "(AGENTS.md, Rules). Refused by .claude/hooks/deny_prod.py."
 )
 
 
