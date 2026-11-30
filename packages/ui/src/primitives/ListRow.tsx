@@ -29,15 +29,16 @@ function httpUrl(href: string): string | null {
 export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies }: ListRowProps) {
   const dir = directionOf(lang);
   const link = httpUrl(href);
+  const original = dir === "auto" ? <bdi>{title}</bdi> : title;
   return (
     <li className={styles.row}>
       {link ? (
         <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
-          {title}
+          {original}
         </a>
       ) : (
         <span className={styles.title} lang={lang} dir={dir}>
-          {title}
+          {original}
         </span>
       )}
       <div className={styles.meta}>

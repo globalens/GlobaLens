@@ -236,3 +236,42 @@
   [data-detent="peek"] .place { display: inline; margin: 0 72px 0 8px; font: var(--type-caption); }
   [data-detent="peek"] .eyebrow { display: inline; }
 }
+
+.languages {
+  display: flex; align-items: center; gap: 4px; margin-inline-start: auto;
+  min-width: 0; overflow-x: auto; scrollbar-width: thin;
+}
+.languages > * { flex: none; }
+.languages abbr { text-decoration: none; }
+.languages select {
+  max-width: 110px; height: 32px; border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-text-2);
+  font: var(--type-caption);
+}
+.clocks { flex: none; }
+.lag { margin-inline-start: 7px; padding-inline-start: 7px; border-inline-start: 1px solid var(--color-border-strong); }
+@media (max-width: 1050px) {
+  .languages {
+    position: fixed; inset-inline: calc(var(--gl-inset-left) + 10px) 10px;
+    inset-block-start: calc(var(--layout-top-bar) + 6px);
+    width: max-content; max-width: calc(100% - var(--gl-inset-left) - 20px);
+    padding: 3px; background: rgb(7 10 16 / 92%); border-radius: 6px;
+  }
+  .clocks { margin-inline-start: auto; }
+}
+@media (max-width: 767px) {
+  .clocks .lag { display:block; border:0; margin:0; padding:0; color:var(--color-text-3); }
+  .clocks summary > span { height:auto; min-height:32px; line-height:1.25; }
+}
+
+.clocks { position: relative; }
+.clocks summary { list-style: none; cursor: pointer; border-radius: var(--radius-control); }
+.clocks summary::-webkit-details-marker { display:none; }
+.clockDetail {
+  position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 7px);
+  z-index: 6; width: min(310px, calc(100vw - 24px)); padding: 10px 14px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-control);
+  background: var(--color-surface-1); color: var(--color-text-2); font: var(--type-caption);
+}
+.clockDetail p { margin: 0; }
+.clockDetail p + p { margin-block-start: 6px; }

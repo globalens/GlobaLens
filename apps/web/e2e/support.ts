@@ -65,3 +65,22 @@ export async function recordViolations(page: Page) {
 export async function violations(page: Page) {
   return page.evaluate(() => (window as unknown as { __violations: { directive: string; blocked: string; disposition: string; sample: string }[] }).__violations ?? []);
 }
+
+/** Inspect an actual rendered disc in CSS pixels. Use only with synthetic news fixtures. */
+export async function warmPixelsAt(page: Page, x: number, y: number): Promise<number> {
+  const png = await page.screenshot({clip:{x:x-9,y:y-9,width:18,height:18},scale:"css"});
+  return page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("2D context missing");
+    ctx.drawImage(bitmap,0,0);
+    const pixels = ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
+    let warm = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i] as number, g = pixels[i+1] as number, b = pixels[i+2] as number;
+      if (r > 110 && r >= g && g >= b && r > 1.35 * b) warm++;
+    }
+    return warm;
+  }, Array.from(png));
+}

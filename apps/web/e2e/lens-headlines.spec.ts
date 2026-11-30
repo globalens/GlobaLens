@@ -35,3 +35,31 @@ test("settling shows linked city titles and leaves country titles behind their g
   await title.click();
   await expect.poll(()=>opened).toBe(true);
 });
+
+for (const reduced of [false, true]) {
+  test(`a settled city row leaves with ${reduced ? "an immediate cut" : "a fade"}`, async ({page}) => {
+    await page.emulateMedia({reducedMotion:reduced ? "reduce" : "no-preference"});
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function(frames, options) {
+        if (this.tagName === "LI" && Array.isArray(frames) && frames[0]?.opacity === 1 && frames[1]?.opacity === 0) {
+          document.documentElement.dataset["headlineExit"] = "seen";
+        }
+        return animate.call(this, frames, options);
+      };
+    });
+    await page.goto("/");
+    const original = page.getByRole("link", {name:"Synthetic city dispatch"});
+    await expect(original).toHaveCount(1);
+    const globe = page.getByRole("region",{name:"Interactive globe"});
+    await globe.focus();
+    for (let n = 0; n < 7 && await original.count(); n++) {
+      const position = page.getByLabel("Lens centre");
+      const before = await position.textContent();
+      await globe.press("ArrowRight");
+      await expect(position).not.toHaveText(before ?? "");
+    }
+    await expect(original).toHaveCount(0);
+    expect(await page.locator("html").getAttribute("data-headline-exit")).toBe(reduced ? null : "seen");
+  });
+}

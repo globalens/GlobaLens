@@ -14,8 +14,7 @@ export const strings = {
     failed: "Couldn’t load headlines for this view.",
     empty: "No city headlines in this view.",
     limitedEmpty: "No city headlines in the loaded intervals.",
-    continue: "More headline data is available.",
-    previous: "Showing the previous view until more headlines load.",
+    continue: "No matching headlines in this batch. Load older to continue.",
     updating: "Updating headlines…",
     failedShowing: "Couldn’t update headlines. Showing the last loaded view.",
   },
@@ -45,8 +44,24 @@ export const strings = {
     area: "Country or region · a wash over the area",
     unlocated: "Unlocated · counted, not drawn",
     scanning: "Scanning…",
+    staticLens: "Showing headlines within 3,000 km of the shared coordinates.",
     mapFailed: "Map unavailable. Showing the first-paint globe.",
     coarse: "Showing the low-detail map.",
+  },
+  controls: {
+    languages: "Source language",
+    all: "All",
+    more: "More languages",
+    through: "Published interval",
+    ageMissing: "No interval yet",
+    clockMissing: "Data age unavailable",
+    seconds: "Data under 1 min old",
+    typical: "Typical crawl lag",
+    lagAll: "≈ 1–2 h",
+    lagEnglish: "≈ 2 h",
+    lagTranslated: "≈ 80 min",
+    clockHelp: "Data age uses the latest published interval in the selected GDELT stream. Typical crawl lag is a historical estimate of the time between article publication and GDELT observing it.",
+    cached: "Cached",
   },
   panel: {
     label: "In the Lens",
@@ -114,4 +129,13 @@ export function interpolate<T>(template: string, values: Record<string, T>): (st
   }
   if (last < template.length) out.push(template.slice(last));
   return out;
+}
+
+
+export function dataAgeLabel(minutes: number): string {
+  const n = Math.max(0, Math.floor(minutes));
+  if (n === 0) return strings.controls.seconds;
+  if (n < 60) return `Data ${n} min old`;
+  if (n < 1440) return `Data ${Math.floor(n / 60)} h old`;
+  return `Data ${Math.floor(n / 1440)} d old`;
 }

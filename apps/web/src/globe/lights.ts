@@ -8,29 +8,34 @@ import { type CoverageEntry, vectorsFor } from "./coverage";
 
 const shader = {
   name: "lensCap",
-  vs: "layout(std140) uniform lensCapUniforms { vec4 centerAndChord; } lensCap;",
-  uniformTypes: { centerAndChord: "vec4<f32>" },
+  vs: `layout(std140) uniform lensCapUniforms {
+    vec4 centerAndChord;
+    float language;
+  } lensCap;`,
+  uniformTypes: { centerAndChord: "vec4<f32>", language: "f32" },
 } as const;
 
 class LensLights extends LayerExtension {
   static override extensionName = "LensLights";
 
   override initializeState(this: Layer) {
-    this.getAttributeManager()?.addInstanced({ unitVector: { size: 3, noAlloc: true } });
+    this.getAttributeManager()?.addInstanced({ unitVector: { size: 3, noAlloc: true }, pointLanguage: { size: 1, noAlloc: true } });
   }
 
   override getShaders() {
     return {
       modules: [shader],
       inject: {
-        "vs:#decl": "in vec3 unitVector;",
+        "vs:#decl": "in vec3 unitVector; in float pointLanguage;",
         "vs:DECKGL_FILTER_COLOR": `
           vec3 d = unitVector - lensCap.centerAndChord.xyz;
           if (dot(d, d) > lensCap.centerAndChord.w) color.a *= 0.22;
         `,
         // Same horizon rejection as the measured interleaved spike, for drawing and picking.
         "vs:DECKGL_FILTER_GL_POSITION": `
-          if (project.projectionMode == PROJECTION_MODE_GLOBE) {
+          if (lensCap.language >= 0.0 && pointLanguage != lensCap.language) {
+            position = vec4(2.0, 2.0, 2.0, 1.0);
+          } else if (project.projectionMode == PROJECTION_MODE_GLOBE) {
             vec3 surface = project_globe_(vec3(geometry.worldPosition.xy, 0.0));
             if (dot(surface, project.cameraPosition) < GLOBE_RADIUS * GLOBE_RADIUS)
               position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -41,9 +46,10 @@ class LensLights extends LayerExtension {
   }
 
   override draw(this: Layer) {
-    const { center, chordSquared } = (this.props as unknown as {cap: LensCap}).cap;
+    const {cap, language} = this.props as unknown as {cap: LensCap; language: number | null};
+    const { center, chordSquared } = cap;
     const centerAndChord = [...center, chordSquared];
-    this.setShaderModuleProps({lensCap: { centerAndChord }});
+    this.setShaderModuleProps({lensCap: { centerAndChord, language: language ?? -1 }});
   }
 }
 
@@ -60,7 +66,8 @@ function buffers(entry: CoverageEntry) {
     positions[2 * row] = Math.atan2(y, x) * degrees;
     positions[2 * row + 1] = Math.atan2(z, Math.hypot(x, y)) * degrees;
   }
-  return { length, attributes: { getPosition: {value: positions, size: 2}, unitVector: { value: vectors, size: 3 } } };
+  return { length, attributes: { getPosition: {value: positions, size: 2}, unitVector: { value: vectors, size: 3 },
+    pointLanguage: { value: Float32Array.from(entry.data.points.lang), size: 1 } } };
 }
 
 export function createLights(map: LibreMap) {
@@ -68,15 +75,15 @@ export function createLights(map: LibreMap) {
   map.addControl(overlay);
   const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
   return {
-    draw(entries: readonly CoverageEntry[], cap: LensCap) {
+    draw(entries: readonly CoverageEntry[], cap: LensCap, language: number | null) {
       const layers = entries.filter(entry => entry.ref.rows > 0).map(entry => {
         let data = cache.get(entry.data);
         if (!data) {
           data = buffers(entry);
           cache.set(entry.data, data);
         }
-        return new ScatterplotLayer<unknown, {cap: LensCap}>({
-          id: "city-" + entry.ref.key, data, extensions, cap,
+        return new ScatterplotLayer<unknown, {cap: LensCap; language: number | null}>({
+          id: "city-" + entry.ref.key, data, extensions, cap, language,
           getRadius: 2, radiusUnits: "pixels", getFillColor: [249, 190, 120, 210],
           pickable: false, billboard: false,
           parameters: {

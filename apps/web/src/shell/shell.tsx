@@ -36,15 +36,18 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children }: { children?: ReactNode }) {
-  const { webgl, detent, setDetent, feed, coverage, view, settled, moving, areaCodes, place } = useGlobeStage();
+  const { webgl, detent, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
   const { data, retry } = feed;
   const cap = useMemo(() => {
-    if (webgl === "ready" && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
-    if (webgl === "unavailable" || webgl === "lost") return createLensCap(view.lon, view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    if ((webgl === "ready" || webgl === "lost") && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
+    if (webgl === "unavailable" || webgl === "lost") return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
     return null;
-  }, [webgl, settled, view.lat, view.lon]);
+  }, [webgl, settled, view.lat, view.lon, shared]);
   const windowData = coverage.windowData;
   const now = useClock(data);
+  const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
+  const displayed = coverage.shownNow ?? pointer;
+  const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
   const blocks = panelBlocks({
     data,
     nowMs: now,
@@ -53,7 +56,7 @@ export function Shell({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      <TopBar />
+      <TopBar doc={displayed} nowMs={now} cached={cached} />
       <Panel
         label={strings.panel.label}
         className={styles.panel}
@@ -81,13 +84,15 @@ export function Shell({ children }: { children?: ReactNode }) {
         }
       >
         <StateBlocks blocks={blocks} onRetry={retry} />
+        {shared && (webgl === "unavailable" || (webgl === "lost" && !settled)) &&
+          <p className={styles.state}>{strings.globe.staticLens}</p>}
         {coverage.failed && <div className={styles.state} role="status">
           <p>{windowData ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
           <button type="button" className={styles.button} onClick={coverage.retry}>{strings.globe.retryCoverage}</button>
         </div>}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
-          cap={cap} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
+          cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
         {children}
       </Panel>
       <Attribution />
