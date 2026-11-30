@@ -83,3 +83,15 @@ a.title:focus-visible {
   }
   [data-detent="peek"] .copies { margin-block-start: 4px; }
 }
+@media (max-width: 767px) {
+  [data-detent="peek"] .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    align-items: center;
+  }
+  [data-detent="peek"] .title { grid-column: 1 / -1; }
+  [data-detent="peek"] .meta,
+  [data-detent="peek"] .copies { margin: 0; }
+  [data-detent="peek"] .meta bdi:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

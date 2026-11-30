@@ -80,3 +80,20 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   expect(requests).toBeGreaterThan(0);
   await expect(page.getByRole("link",{name:"Protomaps"})).toBeVisible();
 });
+
+test("the phone preview fits the duplicate badge and exposes the drawer action", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "the preview is a phone detent");
+  await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  await page.goto("/");
+  const badge = page.getByText("+1 copy · 2 outlets");
+  const handle = page.getByRole("button", {name:"Show more of the list"});
+  await expect(badge).toBeVisible();
+  const box = await badge.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !viewport) throw new Error("missing preview geometry");
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  await expect(handle).toContainText("Show more");
+  await handle.click();
+  await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(badge).toBeVisible();
+});
