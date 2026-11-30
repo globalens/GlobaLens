@@ -5,8 +5,8 @@
     python3 -I firstboot.py firewall
     python3 -I firstboot.py check
 
-It runs as root, from a checkout of this repository on the node. How the provider passes the
-checkout's commit and the token at first boot is a setup answer (README.md, "Seams").
+It runs as root with firewall.nft beside it. The paid VPS launcher installs the approved files
+in a release-specific directory (README.md, "Delivery on the paid VPS").
 
 `run`, in this order, every step safe to repeat:
 
