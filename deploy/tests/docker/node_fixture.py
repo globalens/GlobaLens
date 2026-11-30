@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import unquote, urlsplit
 
-import report_fixture  # pyright: ignore[reportMissingImports]
+from deploy.tests.docker import report_fixture
 
 FOLDER = Path("/fixture")
 R2 = "0" * 32 + ".r2.cloudflarestorage.com"
