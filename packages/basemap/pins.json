@@ -1,0 +1,3 @@
+{
+  "$comment": "The two PMTiles files the site reads (design note Q23), named by content: the first 32 hex digits of the SHA-256, under the data plane's base. Written by build/pin.ts from a build's manifest; never edited by hand. A change to this file is a new basemap, approved by merging its pull request (README.md)."
+}
