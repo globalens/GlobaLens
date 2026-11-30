@@ -49,10 +49,14 @@ FROM python AS worker
 RUN groupadd --system --gid 10001 globalens \
     && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
         --shell /usr/sbin/nologin globalens \
-    && install -d -o 10001 -g 10001 -m 0750 /data/store
+    && install -d -o 10001 -g 10001 -m 0750 /data/store /data/report-state
 COPY --from=build /app /app
+COPY apps/jobs /opt/globalens/apps/jobs
+COPY db/reports /opt/globalens/db/reports
+COPY metrics/one-offs.json /opt/globalens/metrics/one-offs.json
 COPY --chmod=755 apps/worker/entrypoint.sh /usr/local/bin/globalens-entrypoint
 ENV PATH=/app/bin:$PATH \
+    PYTHONPATH=/opt/globalens \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001:10001

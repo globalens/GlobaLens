@@ -1,0 +1,59 @@
+# Loaded only by the protected oneshot alongside compose.yaml. No service starts on stack up.
+x-report: &report
+  profiles: [reports]
+  image: ${GL_WORKER_IMAGE:?the pinned worker image}
+  entrypoint: [globalens-entrypoint, timeout, --kill-after=5s, 90s, python, -m, apps.jobs.reports]
+  restart: "no"
+  mem_limit: 192m
+  memswap_limit: 192m
+  read_only: true
+  tmpfs: [/tmp:size=4m]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment: &report-env
+    GL_NODE: ${GL_NODE:?the node name}
+    GL_PROD_LOCK: /etc/globalens/prod.lock
+    GL_NOW_JSON: ${GL_NOW_JSON:?current public pointer on the uncached origin}
+    PGHOST: postgres
+    PGDATABASE: globalens
+    PGPASSWORD_FILE: /run/secrets/readonly_password
+  volumes:
+    - ../../prod.lock:/etc/globalens/prod.lock:ro
+
+services:
+  report-generate:
+    <<: *report
+    secrets: [readonly_password]
+    volumes:
+      - ../../prod.lock:/etc/globalens/prod.lock:ro
+      - type: bind
+        source: ${GL_REPORT_INPUT_DIR:-/etc/globalens/report-input}
+        target: /data/report-input
+        read_only: true
+        bind:
+          create_host_path: false
+  report-deliver:
+    <<: *report
+    environment:
+      <<: *report-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the report CDN account}
+    secrets: [readonly_password, report_session]
+  report-observe:
+    <<: *report
+    entrypoint: [globalens-entrypoint, timeout, --kill-after=5s, 270s, python, -m, apps.jobs.reports]
+    environment:
+      <<: *report-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 analytics account}
+    volumes:
+      - ../../prod.lock:/etc/globalens/prod.lock:ro
+      - report-state:/data/report-state
+    secrets: [readonly_password, r2_analytics_token]
+
+volumes:
+  report-state: {}
+
+secrets:
+  report_session:
+    file: ${GL_SECRETS_DIR:?the protected credentials directory}/report_session
+  r2_analytics_token:
+    file: ${GL_SECRETS_DIR:?the protected credentials directory}/r2_analytics_token

@@ -1,0 +1,13 @@
+[Unit]
+Description=Generate and conditionally deliver GlobaLens daily reports
+Requires=docker.service
+After=docker.service time-sync.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/globalens
+RuntimeDirectory=globalens-reports
+RuntimeDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=12min
+ExecStart=/opt/globalens/deploy/systemd/run-reports.sh

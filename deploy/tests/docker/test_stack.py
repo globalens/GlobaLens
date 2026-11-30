@@ -15,15 +15,19 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+
+from . import report_measure
 
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "deploy" / "compose" / "node-paid" / "compose.yaml"
@@ -76,12 +80,15 @@ class Stack:
     project: str
     env_file: Path
     folder: Path
+    driver: str = ""
 
     def compose(
         self, *args: str, extra: Path | None = None, timeout: int = 300
     ) -> subprocess.CompletedProcess[str]:
         command = ["docker", "compose", "-p", self.project, "--env-file", str(self.env_file)]
         command += ["-f", str(COMPOSE), "-f", str(OVERRIDE)]
+        if self.driver:
+            command += ["-f", str(self.folder / "memory-compose.yaml")]
         if extra is not None:
             command += ["-f", str(extra)]
         return run([*command, *args], timeout=timeout)
@@ -144,8 +151,11 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
     (secrets_dir / "healthcheck_url").write_text("https://public.test/ping")
     certs = folder / "fixture"
     certs.mkdir(mode=0o755)
+    (folder / "report-input").mkdir(mode=0o755)
     alt_names = (
-        "DNS:public.test,DNS:data.gdeltproject.org,DNS:" + "0" * 32 + ".r2.cloudflarestorage.com"
+        "DNS:public.test,DNS:data.gdeltproject.org,DNS:api.cloudflare.com,DNS:"
+        + "0" * 32
+        + ".r2.cloudflarestorage.com"
     )
     generated = run(
         [
@@ -168,6 +178,16 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
         ]
     )
     assert generated.returncode == 0, generated.stderr
+    session = json.dumps(
+        {
+            "accessKeyId": "report",
+            "secretAccessKey": secrets.token_hex(32),
+            "sessionToken": secrets.token_urlsafe(32),
+        }
+    )
+    (certs / "report-signer.json").write_text(session)
+    (secrets_dir / "report_session").write_text(session)
+    (secrets_dir / "r2_analytics_token").write_text("fixture-analytics")
     for pem in certs.iterdir():
         pem.chmod(0o444)
     for path in secrets_dir.iterdir():
@@ -185,12 +205,31 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
                 "GL_NOW_JSON=https://public.test/now.json",
                 f"GL_R2_ACCOUNT_ID={'0' * 32}",
                 f"GL_TEST_FIXTURE={certs}",
+                f"GL_REPORT_INPUT_DIR={folder / 'report-input'}",
                 "",
             ]
         ),
         encoding="utf-8",
     )
-    created = Stack(project=f"gltest-{uuid.uuid4().hex[:10]}", env_file=env_file, folder=folder)
+    project = "gltest" + uuid.uuid4().hex[:10]
+    driver = (
+        run(["docker", "info", "--format", "{{.CgroupDriver}}"]).stdout.strip()
+        if os.environ.get("GL_REPORT_MEMORY_LOG")
+        else ""
+    )
+    if driver:
+        group, ingest, _ = report_measure.paths(project, driver)
+        (folder / "memory-compose.yaml").write_text(
+            json.dumps(
+                {
+                    "services": {
+                        "postgres": {"cgroup_parent": group},
+                        **{x: {"cgroup_parent": ingest} for x in ("poll", "work", "publish")},
+                    }
+                }
+            )
+        )
+    created = Stack(project=project, env_file=env_file, folder=folder, driver=driver)
     try:
         up = created.compose(
             "up", "--detach", "--wait", "--wait-timeout", "240", "postgres", "migrate", "poll",
@@ -380,3 +419,101 @@ def test_real_two_stream_publication_and_restart(stack: Stack) -> None:
     assert wait_for(lambda: int(sequence() > first))
     assert json.loads(stack.public("now.json"))["seq"] > first
     assert int(stack.public("ping-count")) >= 2
+
+
+def test_guarded_daily_report_roles_and_signed_public_delivery(stack: Stack) -> None:
+    assert wait_for(
+        lambda: int(
+            stack.psql("select count(*) from ingest.publish_pass where finished_at is not null")
+        ),
+        seconds=110,
+    )
+    overlay = stack.folder / "report-trust.yaml"
+    services: dict[str, dict[str, Any]] = {
+        name: {
+            "environment": {
+                "SSL_CERT_FILE": "/fixture-cert.pem",
+                "AWS_CA_BUNDLE": "/fixture-cert.pem",
+                "NO_PROXY": "*",
+            },
+            "volumes": ["${GL_TEST_FIXTURE:?}/cert.pem:/fixture-cert.pem:ro"],
+        }
+        for name in ("report-generate", "report-deliver", "report-observe")
+    }
+    if stack.driver:
+        report_group = report_measure.paths(stack.project, stack.driver)[2]
+        for settings in services.values():
+            settings["cgroup_parent"] = report_group
+    overlay.write_text(json.dumps({"services": services}))
+    reports = COMPOSE.with_name("reports.yaml")
+    docker = shutil.which("docker")
+    assert docker
+    # Drive the unchanged production host entrypoint with an isolated project, local
+    # credentials, internal DNS and test CA. Only the Compose selection is substituted.
+    tool_bin = stack.folder / "tools"
+    tool_bin.mkdir()
+    wrapper = tool_bin / "docker"
+    prefix = [
+        docker,
+        "compose",
+        "-p",
+        stack.project,
+        "--env-file",
+        str(stack.env_file),
+        "-f",
+        str(COMPOSE),
+        "-f",
+        str(reports),
+        "-f",
+        str(OVERRIDE),
+        "-f",
+        str(overlay),
+    ]
+    wrapper.write_text(
+        "#!/usr/bin/env python3\nimport os,sys\n"
+        + f"prefix={prefix!r}\n"
+        + 'os.execv(prefix[0],prefix+sys.argv[sys.argv.index("run"):])\n'
+    )
+    wrapper.chmod(0o700)
+    runtime = stack.folder / "runtime"
+    runtime.mkdir(mode=0o700)
+    env = {
+        **os.environ,
+        "PATH": str(tool_bin) + ":" + os.environ["PATH"],
+        "RUNTIME_DIRECTORY": str(runtime),
+    }
+    image = run(
+        [
+            "docker",
+            "inspect",
+            stack.compose("ps", "-q", "work").stdout.strip(),
+            "--format",
+            "{{.Config.Image}}",
+        ]
+    ).stdout.strip()
+    with report_measure.observer(
+        ROOT, stack.folder, stack.project, image, stack.driver, run, wait_for
+    ):
+        for iteration in range(2):
+            if iteration:
+                evidence = {
+                    "through": datetime.now(UTC).date().isoformat(),
+                    "currency": "USD",
+                    "charges_cents": {"node": 377},
+                }
+                (stack.folder / "report-input" / "cost.json").write_text(json.dumps(evidence))
+            done = run([str(ROOT / "deploy/systemd/run-reports.sh")], environ=env, timeout=240)
+            assert done.returncode == 0, done.stderr
+            assert not list(runtime.iterdir())
+            cost = json.loads(stack.public("cost.json"))
+            assert cost["charges_cents"]["node"] == (377 if iteration else None)
+            stats = json.loads(stack.public("stats.json"))
+            assert stats["v"] == 1 and set(stats["streams"]) == {"english", "translated"}
+
+    prior_cost = stack.public("cost.json")
+    prior_stats = json.loads(stack.public("stats.json"))["generated_at"]
+    (stack.folder / "report-input" / "cost.json").write_text("{")
+    failed = run([str(ROOT / "deploy/systemd/run-reports.sh")], environ=env, timeout=240)
+    assert failed.returncode == 1 and "generate cost unavailable" in failed.stderr
+    assert stack.public("cost.json") == prior_cost
+    assert json.loads(stack.public("stats.json"))["generated_at"] > prior_stats

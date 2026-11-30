@@ -10,5 +10,9 @@
 !packages/gdelt/src/
 !packages/glcore/pyproject.toml
 !packages/glcore/src/
+!apps/jobs/
+!db/reports/
+!metrics/one-offs.json
+**/test_*.py
 **/__pycache__
 **/*.py[cod]

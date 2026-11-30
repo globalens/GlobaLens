@@ -11,6 +11,8 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import unquote, urlsplit
 
+import report_fixture  # pyright: ignore[reportMissingImports]
+
 FOLDER = Path("/fixture")
 R2 = "0" * 32 + ".r2.cloudflarestorage.com"
 objects: dict[str, bytes] = {}
@@ -68,6 +70,9 @@ class Fixture(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         match = re.match(r"AWS4-HMAC-SHA256 Credential=([a-z_]+)/", auth)
         role = match[1] if match else ""
+        if role == "report":
+            report_fixture.handle(self)
+            return
         allowed = {
             "globalens-raw": {"raw"},
             "globalens-lake": {"lake_write"}
@@ -109,10 +114,18 @@ class Fixture(BaseHTTPRequestHandler):
                 self.reply(200, str(pings).encode())
             elif self.path == "/stale":
                 self.reply(200, b'{"seq":3,"epoch":1}')
+            elif "/globalens-cdn" + self.path in report_fixture.objects:
+                self.reply(200, report_fixture.objects["/globalens-cdn" + self.path][0])
             elif "/globalens-cdn" + unquote(urlsplit(self.path).path) in objects:
                 self.reply(200, objects["/globalens-cdn" + unquote(urlsplit(self.path).path)])
             else:
                 self.reply(404)
+        else:
+            self.reply(404)
+
+    def do_POST(self) -> None:
+        if self.headers.get("Host") == "api.cloudflare.com":
+            report_fixture.analytics(self)
         else:
             self.reply(404)
 

@@ -23,10 +23,11 @@ services:
     volumes:
       - ${GL_TEST_FIXTURE:?}:/fixture:ro
       - ../../tests/docker/node_fixture.py:/fixture.py:ro
+      - ../../tests/docker/report_fixture.py:/report_fixture.py:ro
       - ../../../packages/gdelt/tests/golden:/golden:ro
     networks:
       default:
-        aliases: [public.test, data.gdeltproject.org, 00000000000000000000000000000000.r2.cloudflarestorage.com]
+        aliases: [public.test, data.gdeltproject.org, api.cloudflare.com, 00000000000000000000000000000000.r2.cloudflarestorage.com]
   poll:
     environment: *test-trust
     volumes: *ca
