@@ -18,6 +18,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { dataRange } from "./lib/data-range.ts";
 import { headersFor, parseHeadersFile } from "./lib/headers.ts";
 
 const TYPES: Record<string, string> = {
@@ -66,7 +67,8 @@ export function serve({ root, port, data }: { root: string; port: number; data?:
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     let target: string | null;
     let status = 200;
-    if (data && url.pathname.startsWith("/data/")) {
+    const dataRequest = data !== undefined && url.pathname.startsWith("/data/");
+    if (dataRequest) {
       target = file(inside(data, url.pathname.slice("/data".length)));
       if (!target) status = 404;
     } else {
@@ -82,6 +84,27 @@ export function serve({ root, port, data }: { root: string; port: number; data?:
       return;
     }
     const type = TYPES[extname(target)] ?? "application/octet-stream";
+    if (dataRequest && /\.(arrow|pmtiles)$/.test(target)) {
+      const size = statSync(target).size;
+      response.setHeader("Accept-Ranges", "bytes");
+      // The local server has no validators to match If-Range. In that case return the full object.
+      const range = request.method === "GET" && !request.headers["if-range"]
+        ? dataRange(request.headers.range, size) : undefined;
+      if (range === "unsatisfiable") {
+        response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+        return;
+      }
+      if (range) {
+        response.writeHead(206, {
+          "Content-Type": type,
+          "Content-Range": `bytes ${range.start}-${range.end}/${size}`,
+          "Content-Length": range.end - range.start + 1,
+        });
+        createReadStream(target, range).pipe(response);
+        return;
+      }
+      response.setHeader("Content-Length", size);
+    }
     const gzip = COMPRESSED.test(type) && /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
     response.writeHead(status, { "content-type": type, ...(gzip ? { "content-encoding": "gzip", vary: "Accept-Encoding" } : {}) });
     if (request.method === "HEAD") response.end();
