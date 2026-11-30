@@ -69,6 +69,12 @@ def wait_for(predicate: Callable[[], bool], describe: str, seconds: int = 240) -
         time.sleep(0.1)
 
 
+class RoleOOM(RuntimeError):
+    def __init__(self, role: str) -> None:
+        super().__init__(f"{role} stopped: Docker reports OOMKilled")
+        self.role = role
+
+
 def profile(
     folder: Path,
     fixture: dict[str, Any],
@@ -141,6 +147,15 @@ def profile(
         def compose(*args: str) -> str:
             return run([*command, *args], env=env)
 
+        settings: dict[str, Any] = {
+            "store": "local HTTPS with bucket-scoped R2 clients" if transfer else "local folder",
+            "workers": workers,
+            "swap_allowed": not no_swap,
+            "limits_mib": dict(zip(("poll", "work", "publish"), caps, strict=True)),
+        }
+        if transfer:
+            settings["restart_roles_after_first_hour"] = restart_roles
+
         try:
             compose(
                 "up",
@@ -186,6 +201,8 @@ def profile(
                             ).splitlines(),
                             strict=True,
                         ):
+                            if row == "false true":
+                                raise RoleOOM(name)
                             if row.split()[0] != "true":
                                 raise RuntimeError(f"{name} stopped: Running OOMKilled = {row}")
                     if (state / "failed").exists():
@@ -208,23 +225,41 @@ def profile(
             wait_for(lambda: (state / "memory.json").is_file(), "observer result", 10)
             memory = json.loads((state / "memory.json").read_bytes())
             verified = json.loads(compose("run", "--rm", "-T", "--no-deps", "verify"))
-            transport = {}
             if transfer:
                 from transfer import summarize
 
-                transport = {
-                    "store": "local HTTPS with bucket-scoped R2 clients",
-                    "restart_roles_after_first_hour": restart_roles,
-                    "transfers": summarize(state / "transfers.jsonl"),
-                }
+                settings["transfers"] = summarize(state / "transfers.jsonl")
             return {
-                **transport,
-                "workers": workers,
-                "swap_allowed": not no_swap,
-                "limits_mib": dict(zip(("poll", "work", "publish"), caps, strict=True)),
+                **settings,
                 "stage_seconds": durations,
                 "memory": memory,
                 "output": verified,
+            }
+        except RoleOOM as exc:
+            # A dead role's cgroup already disappeared. The surviving roles keep the parent alive.
+            # Read its kernel counters in a fresh observer, independently of the sampling process.
+            group = json.loads(
+                compose(
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "-T",
+                    "--entrypoint",
+                    "python",
+                    "observer",
+                    "-c",
+                    "import json,sys; sys.path.insert(0, '/bench'); "
+                    "from observe import GROUP,peak; print(json.dumps(peak(GROUP)))",
+                )
+            )
+            if not group["events"]["oom_kill"]:
+                raise RuntimeError("Docker reported OOM without a matching cgroup kill") from exc
+            print(str(exc), file=sys.stderr)
+            return {
+                **settings,
+                "outcome": "incomplete",
+                "oom_killed_role": exc.role,
+                "group_before_cleanup": group,
             }
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             if (state / "partial.json").is_file():
@@ -264,7 +299,15 @@ def record(result: dict[str, Any], ledger: Path) -> None:
                 "fixture": result["fixture"],
                 **profile,
             }
-            line = {**base, "value": profile["memory"]["kernel_peak"], "detail": detail}
+            if "oom_killed_role" in profile:
+                measured = {
+                    "metric": "ingest_group_oom_kills",
+                    "unit": "kills",
+                    "value": profile["group_before_cleanup"]["events"]["oom_kill"],
+                }
+            else:
+                measured = {"value": profile["memory"]["kernel_peak"]}
+            line = {**base, **measured, "detail": detail}
             print(json.dumps(line, sort_keys=True), file=entries)
 
 
@@ -287,7 +330,9 @@ def main() -> None:
         help="set each RAM-plus-swap ceiling equal to its RAM ceiling",
     )
     parser.add_argument(
-        "--ledger", type=Path, help="append each verified profile to the metrics ledger"
+        "--ledger",
+        type=Path,
+        help="append verified results, including confirmed OOM kills, to the metrics ledger",
     )
     parser.add_argument(
         "--transfer", action="store_true", help="use the R2 adapter with a local TLS server"
@@ -350,6 +395,8 @@ def main() -> None:
     if args.ledger:
         record(result, args.ledger)
     print(json.dumps(result, indent=2), flush=True)
+    if any("oom_killed_role" in p for p in result["profiles"]):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
