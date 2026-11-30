@@ -52,7 +52,7 @@ docker ps -aq --filter label=globalens.sqltest=1 | xargs docker rm -f -v
 
 ## Changing a seed
 
-`0001` is the original bootstrap. `0002` advances the four reviewed source dates from 28 October to 30 November. A database created from the basemap preview already has those dates and can apply `0002`. Rolling back `0002` returns the four November dates to the canonical `0001` dates. Later review dates and other source IDs survive both directions.
+`0001` is the original bootstrap. `0002` advances the four reviewed source dates from 28 October to 30 November. A database created from the basemap preview already has those dates and can apply `0002`. Rolling back `0002` returns the four November dates to the canonical `0001` dates. Both directions preserve other source IDs, later review dates and independently changed licence, flags or attribution.
 
 Use a new numbered migration for a change to [source rights or credits](../prov/sources.yml) or the [known-gap inputs](seeds/known_gap/README.md). In its up section, bracket the complete expected seed for the affected table with the existing `-- seed:begin <table> …` and `-- seed:end <table>` markers. `seedgen.py render TABLE` prints the original INSERT form; `--values` prints a VALUES relation for a scoped update. Keep the SQL operation limited to the intended rows and fields.
 

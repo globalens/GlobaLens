@@ -290,6 +290,35 @@ def test_review_preserves_later_dates_and_different_licence_terms(empty_db: Data
     assert empty_db.query(query) == before
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "licence = 'independent licence'",
+        "redistribute_ok = false",
+        "share_alike = true",
+        "nc = true",
+        "attribution_text = 'independent attribution'",
+    ],
+)
+def test_independent_review_on_same_date_survives_up_down_up(
+    empty_db: Database, change: str
+) -> None:
+    empty_db.up()
+    assert empty_db.dbmate("down").returncode == 0
+    empty_db.execute(
+        f"update prov.source set {change}, verified_on = date '2026-11-30' "
+        "where source_id = 'natural-earth'",
+        role="migrator",
+    )
+    query = "select * from prov.source where source_id = 'natural-earth'"
+    independent = empty_db.query(query)
+    assert len(independent) == 1
+    for direction in ("up", "down", "up"):
+        result = empty_db.dbmate(direction)
+        assert result.returncode == 0, result.stderr
+        assert empty_db.query(query) == independent
+
+
 def test_everything_belongs_to_migrator_and_no_role_is_a_superuser(db: Database) -> None:
     owners = db.query(
         "select schemaname || '.' || tablename as name, tableowner as owner from pg_tables"

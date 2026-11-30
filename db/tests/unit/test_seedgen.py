@@ -168,6 +168,15 @@ def test_initial_migration_keeps_its_original_bytes() -> None:
     )
 
 
+def test_0002_rollback_uses_the_same_historical_review_snapshot() -> None:
+    up, down = (ROOT / REVIEW).read_text(encoding="utf-8").split("-- migrate:down")
+    snapshots = [
+        section[section.index("with reviewed ") : section.index("update prov.source")]
+        for section in (up, down)
+    ]
+    assert snapshots[0] == snapshots[1]
+
+
 def test_check_and_write_preserve_migrations_when_sources_drift(copy: Path) -> None:
     migrations = sorted((copy / MIGRATION.parent).glob("*.sql"))
     before = [p.read_bytes() for p in migrations]
