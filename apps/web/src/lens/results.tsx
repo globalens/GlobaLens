@@ -18,6 +18,7 @@ export interface LensResultsProps<T extends TitleEntry> {
   moving: boolean;
   language?: number | null;
   limited: boolean;
+  onCopiesOpen?: (() => void) | undefined;
   areaCodes: readonly AreaCode[];
 }
 
@@ -39,7 +40,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache}:
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, onCopiesOpen}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -108,7 +109,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           {display.map(row => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={langByIndex(row.lang)?.tag ?? "und"} at={row.t * 60_000} now={clock}
-              copies={row.copies ? { copies: row.copies, outlets: row.outlets } : undefined} />
+              onCopiesOpen={onCopiesOpen}
+              copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
         </ul>
       )}

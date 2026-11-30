@@ -4,6 +4,9 @@
 
 export const strings = {
   headlines: {
+    missingOutlet: "Outlet not reported",
+    loadedCopies: "From loaded headlines",
+    first: "first",
     list: "Headlines in the Lens",
     older: "Load older",
     country: "Country-level coverage",
@@ -112,8 +115,8 @@ export function staleCopy({ streams, sinceUtc }: { streams: readonly Stream[]; s
 }
 
 /** "+11 copies · 4 outlets" (plan §4; design note Q10: counted over the rows loaded). */
-export function copiesLabel(copies: number, outlets: number): string {
-  return `+${copies} ${copies === 1 ? "copy" : "copies"} · ${outlets} ${outlets === 1 ? "outlet" : "outlets"}`;
+export function copiesLabel(copies: number, outlets: number, namedOnly = false): string {
+  return `+${copies} ${copies === 1 ? "copy" : "copies"} · ${outlets} ${namedOnly ? "named " : ""}${outlets === 1 ? "outlet" : "outlets"}`;
 }
 
 /** Split a template around {name} placeholders, so a value can be an element, not only text. */
