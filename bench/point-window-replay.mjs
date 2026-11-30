@@ -2,8 +2,10 @@
 // The reader checkout contains the production point-window loader and the local static
 // server from task 13. The private scenario comes from tests/pg/replay_late_writes.py.
 import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +23,10 @@ const names = (await readdir(snapshots))
   .filter((name) => /^\d+\.json$/.test(name))
   .sort((a, b) => parseInt(a) - parseInt(b));
 assert.ok(names.length >= 2, "Expected a sequence of published pointers");
+const digest = createHash("sha256");
+for (const name of names) digest.update(await readFile(join(snapshots, name)));
+const readerHead = execFileSync("git", ["-C", reader, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const dirty = execFileSync("git", ["-C", reader, "status", "--porcelain"]).length > 0;
 
 // Run each pass with the previous frame. Independently count the decoded response bodies,
 // including the pointer and manifests, even if the browser served them from its own cache.
@@ -106,7 +112,7 @@ try {
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.goto(origin);
   const result = await page.evaluate(async (files) => (await import("/probe.js")).measure(files), names);
-  console.log(JSON.stringify(result));
+  console.log(JSON.stringify({ ...result, pointersSha256: digest.digest("hex"), readerCommit: readerHead + (dirty ? "+dirty" : "") }));
 } finally {
   await browser?.close();
   server?.closeAllConnections();

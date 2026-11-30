@@ -24,7 +24,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay_log", type=Path)
     parser.add_argument("exports", type=Path)
-    parser.add_argument("reader_commit")
     parser.add_argument("day_browser", type=Path)
     parser.add_argument("outage_browser", type=Path)
     args = parser.parse_args()
@@ -102,10 +101,11 @@ def main() -> None:
         )
         assert row["passes"] == browser["passes"] == browser["newestVisible"] == len(snapshots)
         digest = hashlib.sha256(b"".join(p.read_bytes() for p in snapshots)).hexdigest()
+        assert browser["pointersSha256"] == digest
         dataset = f"gkg-week:20261110:{mode}:pointers-sha256:{digest}"
         detail = {
             "browser": browser,
-            "reader_commit": args.reader_commit,
+            "reader_commit": browser["readerCommit"],
             "reader": "bench/point-window-replay.mjs",
             "transport": "Chromium, loopback HTTP",
             "fixture_sha256": row["source_sha256"],

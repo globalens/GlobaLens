@@ -42,7 +42,7 @@ credentials. The export contains private source objects and must stay on the loc
 mise exec -- uv run pytest -qs apps/worker/tests/pg/replay_late_writes.py > replay.log
 node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/post-seal" > day.json
 node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/outage" > outage.json
-mise exec -- uv run python bench/late_write_receipts.py replay.log "$GLOBALENS_LATE_EXPORT" "$READER_COMMIT" day.json outage.json
+mise exec -- uv run python bench/late_write_receipts.py replay.log "$GLOBALENS_LATE_EXPORT" day.json outage.json
 ```
 
 The reader checkout must contain task 13's production point loader, decoder and local server.
@@ -50,7 +50,7 @@ Run `pnpm install --frozen-lockfile` at that checkout's root and
 `npm ci --prefix "$READER_CHECKOUT/lab/p1-render"` for the lab's separate locked esbuild
 dependency. Install the corresponding Chromium build with
 `pnpm --dir "$READER_CHECKOUT/apps/web" exec playwright install chromium`.
-Use the reader's checked-out commit as `READER_COMMIT`. For cold headline selection, run its
+The browser receipt records that checkout’s commit and the digest of its input pointers. For cold headline selection, run its
 `node bench/title-settle.mjs --data` against each scenario's `objects/cdn` directory, with
 `--production`. The mixed-stamp outage report includes all shared PUT attempts separately.
 Per-stamp maxima come from the seven isolated daily peak schedules.
