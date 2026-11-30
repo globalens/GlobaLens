@@ -11,6 +11,7 @@ refuses a change that removes it, and any plan that destroys something. Applied 
 | `globalens-raw` | GDELT's verified zips | deleted 7 days after they are written | no |
 | `globalens-lake` | `facts/`, kept forever; `display/` (titles and URLs), kept and redactable | none | no |
 | `globalens-cdn` | the data plane | `live/` deleted 48 hours after it is written; the rest kept | yes, through its `r2.dev` address |
+| `globalens-exports` | ledger and provenance snapshots for the P1 paid-node rebuild | no object expiry | no |
 | `globalens-fixtures` | the real fixture week and the frozen evaluation dumps | none | no |
 
 Every bucket also aborts a multipart upload 7 days after it starts. That is R2's default rule,
@@ -19,8 +20,12 @@ about 24 hours of its expiry, so `raw` can hold 8 days of zips: about 9.6 GB at 
 note's 1.2 GB a day.
 
 - **Names.** The first segment of a path in the design note is the bucket: `cdn/now.json` is the
-  key `now.json` in `globalens-cdn`. The R2 client (the deploy tasks) maps `raw`, `lake`, `cdn`
-  and `fixtures` to these names, which the output `buckets` lists.
+  key `now.json` in `globalens-cdn`. The R2 client (the deploy tasks) maps `raw`, `lake`, `cdn`,
+  `exports` and `fixtures` to these names, which the output `buckets` lists.
+- **Rebuild snapshots.** The P1 rebuild workflow must write and verify a snapshot of the ledger
+  and `prov.source` before reinstalling the node, then use that snapshot for its restore check
+  (P1 design §11). Use the private bucket returned by `buckets.exports`. The nightly export job
+  and its retention policy arrive in P2.
 - **The 48-hour rule on `live/`** rests on two properties of task 11's publisher: its window is
   the 24 closed hours plus the open hour (`WINDOW` in `apps/worker/src/worker/dataplane.py`), and
   it never rewrites a key that exists (it asks with a HEAD first). So nothing refers to an object
@@ -35,7 +40,7 @@ note's 1.2 GB a day.
   edge.
 - **Waits for its task:** the CORS rule on `cdn` (task 16, once the site has its `workers.dev`
   origin), the bucket lock on `lake/facts/` (task 20, at the Phase 1 close: Q17), and the buckets
-  of later phases (`exports` and `models` in P2, `snap` in P4).
+  of later phases (`models` in P2, `snap` in P4).
 - **Waits for a domain** (§12.1): the `cdn` custom domain and its Cache Rules.
 - **Tokens.** Applying needs an account API token with "Workers R2 Storage: Edit"; planning
   needs "Workers R2 Storage: Read". The per-bucket R2 tokens for the nodes and CI (master plan

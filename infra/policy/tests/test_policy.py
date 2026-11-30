@@ -8,6 +8,7 @@ They need conftest on PATH (mise.toml) and make no network calls.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -56,6 +57,25 @@ def test_the_rego_unit_tests_pass() -> None:
 def test_every_stack_in_the_repository_passes() -> None:
     result = hcl_check(ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_rebuild_exports_have_a_private_destination() -> None:
+    storage = ROOT / "infra" / "live" / "storage"
+    main = run(["conftest", "parse", "main.tf"], cwd=storage)
+    outputs = run(["conftest", "parse", "outputs.tf"], cwd=storage)
+    assert main.returncode == 0, main.stderr
+    assert outputs.returncode == 0, outputs.stderr
+    resources = json.loads(main.stdout)["resource"]
+    names = json.loads(outputs.stdout)["output"]["buckets"][0]["value"]
+
+    assert names.get("exports") == "${cloudflare_r2_bucket.exports.name}"
+    bucket = resources["cloudflare_r2_bucket"]["exports"][0]
+    assert bucket["name"] == "globalens-exports"
+    assert bucket["lifecycle"] == [{"prevent_destroy": True}]
+    assert bucket["storage_class"] == "Standard"
+    for kind in ("cloudflare_r2_managed_domain", "cloudflare_r2_custom_domain"):
+        for blocks in resources.get(kind, {}).values():
+            assert all(b["bucket_name"] != names["exports"] for b in blocks)
 
 
 def test_the_fixture_stack_passes(tmp_path: Path) -> None:
