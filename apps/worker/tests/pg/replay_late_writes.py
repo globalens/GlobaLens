@@ -142,9 +142,9 @@ def replay(
         "source_sha256": hashlib.sha256(
             b"".join(source_digests[name] for name in sorted(source_digests))
         ).hexdigest(),
-        "target": dict(by_stamp[target]),
-        "target_total": by_stamp[target].total(),
-        "max_interval": max(c.total() for c in by_stamp.values()),
+        "target": None if mixed else dict(by_stamp[target]),
+        "target_total": None if mixed else by_stamp[target].total(),
+        "max_interval": None if mixed else max(c.total() for c in by_stamp.values()),
         "max_compaction": max((c.total() for c in by_cut.values()), default=0),
         "put_status": dict(statuses),
         "published": len(visible),

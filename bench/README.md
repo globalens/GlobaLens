@@ -30,3 +30,27 @@ the top of the file:
 
 `measure_gkg.py` keeps its own naive parser on purpose, so that its numbers stay comparable
 with the research report. `parse_bench.py` measures the real one.
+
+## Phase 1 late-arrival and recovery checks
+
+Set `GLOBALENS_FIXTURE_WEEK` to the existing private GKG week. For a replay that also retains
+the browser inputs, set `GLOBALENS_LATE_EXPORT` to a new private directory outside the checkout.
+The test starts disposable PostgreSQL and a loopback S3 origin. All its HTTP clients use fixture
+credentials. The export contains private source objects and must stay on the local machine.
+
+```sh
+mise exec -- uv run pytest -qs apps/worker/tests/pg/replay_late_writes.py > replay.log
+node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/post-seal" > day.json
+node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/outage" > outage.json
+mise exec -- uv run python bench/late_write_receipts.py replay.log "$GLOBALENS_LATE_EXPORT" "$READER_COMMIT" day.json outage.json
+```
+
+The reader checkout must contain task 13's production point loader, decoder and local server.
+Run `pnpm install --frozen-lockfile` at that checkout's root and
+`npm ci --prefix "$READER_CHECKOUT/lab/p1-render"` for the lab's separate locked esbuild
+dependency. Install the corresponding Chromium build with
+`pnpm --dir "$READER_CHECKOUT/apps/web" exec playwright install chromium`.
+Use the reader's checked-out commit as `READER_COMMIT`. For cold headline selection, run its
+`node bench/title-settle.mjs --data` against each scenario's `objects/cdn` directory, with
+`--production`. The mixed-stamp outage report includes all shared PUT attempts separately.
+Per-stamp maxima come from the seven isolated daily peak schedules.
