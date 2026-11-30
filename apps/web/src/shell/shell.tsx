@@ -1,0 +1,101 @@
+"use client";
+
+// The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
+// three detents on a phone, frame 3), its plain states, and the credits.
+import { Panel, strings } from "@globalens/ui";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { createLensCap } from "@globalens/lens/cap";
+import { type CoverageEntry, vectorsFor } from "../globe/coverage";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({default: LensResults<CoverageEntry>})));
+import { useGlobeStage, type Detent } from "../globe/provider";
+import { Attribution } from "./attribution";
+import { LOADING_QUIET_MS, panelBlocks } from "./state";
+import { StateBlocks } from "./states";
+import styles from "./shell.module.css";
+import { TopBar } from "./top-bar";
+
+/** How often the states are looked at again (stale after 45 minutes). */
+const TICK_MS = 30_000;
+const NEXT_DETENT: Record<Detent, Detent> = { peek: "half", half: "full", full: "peek" };
+
+function useClock(data: { phase: string }): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const interval = window.setInterval(tick, TICK_MS);
+    // While loading, look again once the quiet second is over: the skeleton shows after it.
+    const quiet = data.phase === "loading" ? window.setTimeout(tick, LOADING_QUIET_MS) : undefined;
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(quiet);
+    };
+  }, [data.phase]);
+  return now;
+}
+
+export function Shell({ children }: { children?: ReactNode }) {
+  const { webgl, detent, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
+  const { data, retry } = feed;
+  const cap = useMemo(() => {
+    if ((webgl === "ready" || webgl === "lost") && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
+    if (webgl === "unavailable" || webgl === "lost") return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    return null;
+  }, [webgl, settled, view.lat, view.lon, shared]);
+  const windowData = coverage.windowData;
+  const now = useClock(data);
+  const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
+  const displayed = coverage.shownNow ?? pointer;
+  const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
+  const blocks = panelBlocks({
+    data,
+    nowMs: now,
+    webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
+  });
+
+  return (
+    <>
+      <TopBar doc={displayed} nowMs={now} cached={cached} />
+      <Panel
+        label={strings.panel.label}
+        className={styles.panel}
+        header={
+          <>
+            <button
+              type="button"
+              className={styles.grab}
+              aria-expanded={detent !== "peek"}
+              aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
+              onClick={() => setDetent(NEXT_DETENT[detent])}
+            >
+              <span className={styles.grabBar} aria-hidden="true" />
+              <span className={styles.detentAction} aria-hidden="true">
+                {detent === "full" ? strings.panel.less : strings.panel.more}
+              </span>
+            </button>
+            <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+              {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+            </h2>
+            {webgl === "ready" && place !== null && <p className={styles.place}>
+              {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+            </p>}
+          </>
+        }
+      >
+        <StateBlocks blocks={blocks} onRetry={retry} />
+        {shared && (webgl === "unavailable" || (webgl === "lost" && !settled)) &&
+          <p className={styles.state}>{strings.globe.staticLens}</p>}
+        {coverage.failed && <div className={styles.state} role="status">
+          <p>{windowData ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
+          <button type="button" className={styles.button} onClick={coverage.retry}>{strings.globe.retryCoverage}</button>
+        </div>}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
+          cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
+        {children}
+      </Panel>
+      <Attribution />
+    </>
+  );
+}

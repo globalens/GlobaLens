@@ -88,3 +88,14 @@ stays true through it.
 - The down section drops exactly what the up section creates, without `cascade`.
 - No `create role` and no password in a migration.
 - dbmate's schema dump is off in the tests (`--no-dump-schema`): no `schema.sql` is committed.
+
+
+## Public operational statistics
+
+From the checkout, run `python -m apps.jobs.stats` with the reporting database's libpq settings and mounted `PGPASSFILE`. The command forces the `readonly` login and a read-only transaction. It prints a public JSON document only after the aggregate query succeeds. The scheduler must check the exit code before replacing `cdn/stats.json`. Database diagnostics and connection details stay out of the public output.
+
+By default the report covers the most recent full seven-day UTC grid ending at least 24 hours ago. Pass both `--start` and `--end` to select a smaller interval. The start is inclusive, the end exclusive. `--as-of` reproduces a historical cutoff. Use the actual start of observation when interpreting a new site's first week.
+
+For each stream, expected slots exclude dated known gaps and include missing files. The 30-minute and 24-hour counts use the nominal stamp grid. Separately, discrete median and 95th-percentile latencies measure local discovery to committed publication. After a polling outage, a recovered file can have a short discovery latency and still miss its grid deadline. Neither calculation can recover the upstream listing instant or prove that a visitor could reach the CDN. The hosted soak needs independent public observations.
+
+Publisher figures sum the recorded PUT counts and attempted payload bytes on finished passes in the same time window. A pass without usable counters contributes to the completed count only. An explicit empty breakdown contributes zero. Tier-1 writes, unfinished or unrecorded attempts, and transfer or storage charges are outside these counters. The source query returns no URLs, titles, object keys, raw counters or database error text. [Query](reports/stats.sql)

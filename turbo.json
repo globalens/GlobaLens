@@ -11,18 +11,51 @@
     "lint": {},
     "typecheck": {},
     "test": {},
+    "build": {
+      "outputs": [
+        "out/**",
+        "public/globe/**"
+      ],
+      "env": [
+        "GLOBALENS_BUILD_COMMIT"
+      ]
+    },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "e2e": {
+      "dependsOn": [
+        "build"
+      ],
       "cache": false
     },
     "//#lint": {
-      "inputs": [".claude/hooks/**", "bench/**", "db/**", "deploy/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        "bench/**",
+        "db/**",
+        "deploy/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**",
+        "packages/ui/scripts/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**"
+      ]
     },
     "//#typecheck": {
-      "inputs": [".claude/hooks/**", "bench/**", "db/**", "deploy/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        "bench/**",
+        "db/**",
+        "deploy/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**",
+        "packages/ui/scripts/**",
+        "packages/gdelt/src/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**"
+      ]
     },
     "//#test": {
       "inputs": [
@@ -35,8 +68,18 @@
         "apps/worker/Dockerfile",
         "apps/worker/Dockerfile.dockerignore",
         "apps/worker/entrypoint.sh",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**",
+        "packages/ui/scripts/**",
+        "packages/ui/src/fonts.json",
+        "packages/ui/src/langs.json",
+        "packages/ui/package.json",
+        "packages/gdelt/src/**",
         "!**/__pycache__/**",
         "!**/.ruff_cache/**"
+      ],
+      "env": [
+        "GLOBALENS_FIXTURE_WEEK"
       ]
     }
   }
