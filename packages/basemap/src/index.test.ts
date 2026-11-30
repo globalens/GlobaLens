@@ -8,6 +8,7 @@ test("the package exports the style, the controller and the pinned files", () =>
   expect(typeof basemap.deepFieldStyle).toBe("function");
   expect(typeof basemap.watchBasemap).toBe("function");
   expect(typeof basemap.pinnedUrls).toBe("function");
+  expect(basemap.polygonCode("countries", "RB")).toBe("RI");
 });
 
 test("its source runs in a browser: no module of src/ imports a Node built-in", () => {

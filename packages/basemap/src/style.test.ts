@@ -240,8 +240,9 @@ describe("credits", () => {
   test("OpenStreetMap is credited on both basemap sources, linked to its copyright page (ODbL)", () => {
     for (const credit of [ATTRIBUTION.protomaps, ATTRIBUTION.openmaptiles]) {
       expect(credit).toContain('<a href="https://www.openstreetmap.org/copyright">');
-      expect(credit).toContain("OpenStreetMap</a>");
     }
+    expect(ATTRIBUTION.protomaps).toContain("© OpenStreetMap contributors</a>");
+    expect(ATTRIBUTION.openmaptiles).toContain("OpenStreetMap</a>");
   });
 
   test("OpenMapTiles is credited with a link to openmaptiles.org, as its design licence (CC BY 4.0) asks", () => {

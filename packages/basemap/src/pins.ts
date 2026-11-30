@@ -26,7 +26,7 @@ export const PINS: Pins = pins;
 /** A key under the data-plane base the page chose from its hostname (design note Q22). */
 export function fileUrl(base: string, key: string): string {
   if (!base.endsWith("/")) throw new Error(`a data-plane base ends with a slash: ${base}`);
-  if (!/^[a-z]+\/[0-9a-z.]+$/.test(key)) throw new Error(`not an object key: ${key}`);
+  if (!/^[a-z]+\/[0-9a-z][0-9a-z.]*$/.test(key)) throw new Error(`not an object key: ${key}`);
   return new URL(key, base).href;
 }
 

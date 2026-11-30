@@ -10,8 +10,7 @@ export type GeoLayer = "countries" | "adm1";
 
 export const CODE_ALIASES: Readonly<Record<GeoLayer, Readonly<Record<string, string>>>> = {
   countries: {
-    // Serbia: GDELT writes both RI and RB (3,380 and 1,500 rows in the fixture week of
-    // 9-15 November 2026); Natural Earth's polygon carries RI.
+    // Serbia: GDELT uses RI and RB. Natural Earth carries RI.
     RB: "RI",
   },
   adm1: {},

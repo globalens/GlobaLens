@@ -63,7 +63,7 @@ fi
 echo "$key"
 
 echo "== the world to zoom 6"
-tools pmtiles extract "https://build.protomaps.com/$key" basemap.pmtiles --maxzoom=6
+tools pmtiles extract "https://build.protomaps.com/$key" basemap.pmtiles --maxzoom=6 --quiet
 tools pmtiles verify basemap.pmtiles
 
 echo "== Natural Earth, keyed by GDELT's codes"

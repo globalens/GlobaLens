@@ -48,7 +48,7 @@ describe("fileUrl", () => {
   });
 
   test("refuses a key that could leave the base", () => {
-    for (const key of ["../geo/4567.pmtiles", "/geo/4567.pmtiles", "https://elsewhere.example/x.pmtiles"]) {
+    for (const key of ["../geo/4567.pmtiles", "/geo/4567.pmtiles", "geo/..", "geo/.", "https://elsewhere.example/x.pmtiles"]) {
       expect(() => fileUrl("https://pub-0123abcd.r2.dev/", key), key).toThrow(/key/);
     }
   });

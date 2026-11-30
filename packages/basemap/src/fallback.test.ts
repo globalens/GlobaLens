@@ -37,7 +37,10 @@ class FakeMap implements MapLike {
   readonly listeners = new Map<string, Set<Listener>>();
   readonly added: string[] = [];
 
-  constructor(public zoom: number) {
+  zoom: number;
+
+  constructor(zoom: number) {
+    this.zoom = zoom;
     const style = deepFieldStyle({
       basemapUrl: "https://pub-0123abcd.r2.dev/basemap/0123456789abcdef0123456789abcdef.pmtiles",
       geoUrl: "https://pub-0123abcd.r2.dev/geo/fedcba9876543210fedcba9876543210.pmtiles",
