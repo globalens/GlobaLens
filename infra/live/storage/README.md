@@ -38,8 +38,7 @@ note's 1.2 GB a day.
   Its host (`pub-….r2.dev`) is the output `cdn_r2_dev_domain`, for task 12's Content Security
   Policy and task 16's deploy. Cloudflare rate-limits the address and does not cache it at the
   edge.
-- **Waits for its task:** the CORS rule on `cdn` (task 16, once the site has its `workers.dev`
-  origin), the bucket lock on `lake/facts/` (task 20, at the Phase 1 close: Q17), and the buckets
+- **Waits for its task:** the bucket lock on `lake/facts/` (task 20, at the Phase 1 close: Q17), and the buckets
   of later phases (`models` in P2, `snap` in P4).
 - **Waits for a domain** (§12.1): the `cdn` custom domain and its Cache Rules.
 - **Tokens.** Applying needs an account API token with "Workers R2 Storage: Edit"; planning
@@ -47,3 +46,39 @@ note's 1.2 GB a day.
   §9) arrive with the deploy tasks.
 - **Standard storage only.** R2's free allowance covers Standard storage, so `infra/policy`
   refuses Infrequent Access, which would be a recurring cost.
+
+
+## Browser reads from the public CDN
+
+The storage stack reads the production hostname and preview suffix from the web app’s
+[site configuration](../../../apps/web/site.config.json). While both values are null the
+plan creates no CORS rule. Once these hostnames are known, set them in that file together
+with their data-plane URLs. The production URL reads the bucket root and a preview URL
+reads its configured prefix. CORS applies to the whole public bucket.
+
+The CDN permits GET and HEAD from the exact HTTPS production origin and the Worker’s
+account-specific preview suffix. The preview pattern is `https://*-<worker>.<account>.workers.dev`.
+R2’s single wildcard can span periods. The app selects a preview only for one prefix label
+on the default HTTPS port. Cloudflare assigns Preview and Deployment URLs in this shape.
+[Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/) · [Workers Previews](https://developers.cloudflare.com/workers/previews/)
+
+The allowed request header is `Range`. Closed, single byte ranges used by the reader
+usually avoid a preflight. A suffix range can send OPTIONS first. The rule exposes
+`Content-Range` and `Content-Encoding` for title-shard validation and the strong `ETag`
+for PMTiles version checks. Browsers already expose `Content-Length`, `Cache-Control` and
+`Expires` on an allowed response. The pinned PMTiles reader compares the returned ETags
+locally. [PMTiles FetchSource](https://pmtiles.io/typedoc/classes/FetchSource.html) · [Fetch standard](https://fetch.spec.whatwg.org/#cors-safelisted-response-header-name)
+
+Run `tofu -chdir=infra/live/storage init -backend=false`, then
+`tofu -chdir=infra/live/storage validate` and `tofu -chdir=infra/live/storage test`.
+The plan tests mock Cloudflare. The browser regression
+`apps/web/e2e/cdn-cors.spec.ts` exercises a second origin on loopback with the same
+policy fixture. It resumes title reads, rejects a changed archive ETag, follows a
+416 size response to a valid PMTiles tile, and checks allowed and refused preflights.
+
+**Hosted acceptance.** After the owner approves the CI storage apply and the site
+deployments, use the actual production and per-PR Workers pages. Check each reads its
+own `now.json` and a partial title or PMTiles object from the assigned `r2.dev` host.
+Inspect a 206 response from browser JavaScript for the matching byte bounds, object
+length and archive ETag. Check a HEAD and an OPTIONS preflight with `Range`, and
+confirm that an unrelated origin cannot read the object through browser JavaScript.

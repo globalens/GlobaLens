@@ -1,0 +1,8 @@
+{
+  "allowed": {
+    "origins": ["https://reader.fixture.workers.dev", "https://*-reader.fixture.workers.dev"],
+    "methods": ["GET", "HEAD"],
+    "headers": ["Range"]
+  },
+  "expose_headers": ["Content-Range", "Content-Encoding", "ETag"]
+}
