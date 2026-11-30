@@ -11,8 +11,8 @@ Optional settings:
     GL_WRITE_LOG=/path/writes.jsonl     one line per object PUT, for the write-budget count
     GL_HEALTHCHECK_URL=https://...      the publisher's dead-man ping; none if unset
 
-This is a local entry point. The node's service units, the role guard in front of them and the
-R2 object store arrive with the deploy tasks.
+Use GL_R2_ACCOUNT_ID in place of GL_STORE_DIR to use R2. GL_R2_SECRETS_DIR defaults to
+/run/secrets. The role reads its own mounted bucket credentials (ADR-0024).
 """
 
 import argparse
@@ -35,8 +35,20 @@ log = logging.getLogger("worker")
 IDLE_SECONDS = 2.0  # how long a worker waits when the ledger has nothing ready
 
 
-def _store(store_dir: Path) -> ObjectStore:
-    store = FolderStore(store_dir)
+def configured_store(role: str) -> ObjectStore:
+    store_dir = os.environ.get("GL_STORE_DIR")
+    account = os.environ.get("GL_R2_ACCOUNT_ID")
+    if bool(store_dir) == bool(account):
+        raise ValueError("set exactly one of GL_STORE_DIR and GL_R2_ACCOUNT_ID")
+    store: ObjectStore
+    if store_dir:
+        store = FolderStore(Path(store_dir))
+    else:
+        from worker.r2 import role_store
+
+        store = role_store(
+            role, account or "", Path(os.environ.get("GL_R2_SECRETS_DIR", "/run/secrets"))
+        )
     write_log = os.environ.get("GL_WRITE_LOG")
     return LoggingStore(store, Path(write_log)) if write_log else store
 
@@ -88,10 +100,10 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.role == "poll":
         _poll(dsn, stop)
         return 0
-    store_dir = os.environ.get("GL_STORE_DIR")
-    if not store_dir:
-        parser.error("GL_STORE_DIR is not set")
-    store = _store(Path(store_dir))
+    try:
+        store = configured_store(arguments.role)
+    except ValueError as exc:
+        parser.error(str(exc))
     if arguments.role == "work":
         _work(dsn, store, stop)
         return 0
