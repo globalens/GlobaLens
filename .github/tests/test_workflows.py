@@ -381,3 +381,38 @@ def test_every_osv_exception_names_one_advisory_with_a_reason_and_an_end_date() 
         assert isinstance(exception.get("effectiveUntil"), date), f"{exception['id']}: no end date"
         assert "ignoreUntil" not in exception, "OSV-Scanner 2 reads effectiveUntil"
     assert '--config "${GITHUB_WORKSPACE}/.github/osv-scanner.toml"' in by_name("ci.yml").text
+
+
+def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
+    """Release checks use the same built files and the Chrome installed on the x64 runner."""
+    job = by_name("ci.yml").jobs()["check"]
+    job_steps = steps(job, "check")
+    assert job["runs-on"] == "ubuntu-24.04"
+    runs = [str(step.get("run", "")).strip() for step in job_steps]
+    export = runs.index("mise run web:check")
+    browser = runs.index(
+        "mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1"
+    )
+    assert export < browser
+    for step in (job_steps[export], job_steps[browser]):
+        assert "if" not in step
+        assert "continue-on-error" not in step
+    assert (
+        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
+        == "chrome"
+    )
+
+
+def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
+    required = {
+        "deb.debian.org:80",
+        "ghcr.io:443",
+        "pkg-containers.githubusercontent.com:443",
+        "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
+    }
+    for name, job in by_name("ci.yml").jobs().items():
+        allowed = set(endpoints(steps(job, name)[0]))
+        if name == "test":
+            assert required <= allowed
+        else:
+            assert required.isdisjoint(allowed)

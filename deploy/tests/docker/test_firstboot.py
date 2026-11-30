@@ -41,7 +41,7 @@ def image() -> str:
             pytrace=False,
         )
     dockerfile = (HERE / "firstboot.Dockerfile").read_text(encoding="utf-8")
-    built = run(["docker", "build", "--quiet", "--tag", IMAGE, "-"], stdin=dockerfile)
+    built = run(["docker", "build", "--progress=plain", "--tag", IMAGE, "-"], stdin=dockerfile)
     assert built.returncode == 0, built.stderr
     return IMAGE
 

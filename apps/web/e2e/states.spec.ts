@@ -1,5 +1,5 @@
 // The plain P1 states (design note Q7; frame 2, column C), with the plan's copy.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 
 import { nowJson, serveNow, STRINGS, withoutWebGL2 } from "./support";
 
@@ -30,11 +30,21 @@ test("no data plane: the failed state, and Retry recovers", async ({ page }) => 
 });
 
 test("loading shows nothing for a second, then a skeleton", async ({ page }) => {
-  await serveNow(page, { body: nowJson(Date.now()), delayMs: 4000 });
-  await page.goto("/");
-  await expect(panel(page).locator("[aria-busy=true]")).toHaveCount(0);
-  await expect(panel(page).locator("[aria-busy=true]")).toBeVisible({ timeout: 3000 });
-  await expect(panel(page).locator("[aria-busy=true]")).toHaveCount(0, { timeout: 6000 });
+  const clock = Date.parse("2026-11-14T15:00:00Z");
+  await page.clock.install({ time: clock - 60_000 });
+  await page.clock.pauseAt(clock);
+  const pending = Promise.withResolvers<Route>();
+  await page.route("**/data/now.json", (route) => pending.resolve(route));
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const request = await pending.promise;
+  const skeleton = panel(page).locator("[aria-busy=true]");
+
+  await page.clock.fastForward(999);
+  await expect(skeleton).toHaveCount(0);
+  await page.clock.fastForward(1);
+  await expect(skeleton).toBeVisible();
+  await request.fulfill({ json: nowJson(clock + 1000) });
+  await expect(skeleton).toHaveCount(0);
 });
 
 test("a stalled refresh keeps the last good stamp and Retry receives newer data", async ({ page }) => {
