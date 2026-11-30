@@ -30,8 +30,13 @@ test("source and attribution links expose the 32px reader target", async ({page,
   const credit = page.getByRole("link", {name:"GDELT",exact:true});
   for (const target of [title, credit]) {
     await expect.poll(() => target.evaluate(el => {
-      const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
-      return [-15.5, 15.5].every(offset => el.contains(document.elementFromPoint(x,y+offset)));
+      const r=el.getBoundingClientRect(), x=r.x+r.width/2, center=Math.round(r.y+r.height/2);
+      let contiguous=0;
+      for (let y=center-20; y<=center+20; y++) {
+        contiguous=el.contains(document.elementFromPoint(x,y)) ? contiguous+1 : 0;
+        if (contiguous>=32) return true;
+      }
+      return false;
     })).toBe(true);
   }
 });
@@ -80,6 +85,12 @@ for (const height of [480, 568]) {
     await expect(title).toBeFocused();
     await expect.poll(() => reachable(title)).toBe(true);
     await expect(title).toHaveAttribute("href", before);
+    await expect.poll(() => title.locator("..").evaluate(row =>
+      [...row.querySelectorAll("bdi")].every(el => {
+        const r=el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth;
+      })
+    )).toBe(true);
     await less.press("Enter");
     await expect(more).toBeFocused();
     await expect(page.getByLabel("Lens centre")).toHaveText(coordinates);
