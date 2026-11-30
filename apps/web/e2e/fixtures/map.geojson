@@ -1,0 +1,7 @@
+{"type":"FeatureCollection","features":[
+  {"type":"Feature","tippecanoe":{"layer":"earth"},"properties":{},"geometry":{"type":"Polygon","coordinates":[[[-60,-30],[60,-30],[60,60],[-60,60],[-60,-30]]]}},
+  {"type":"Feature","tippecanoe":{"layer":"water"},"properties":{"kind":"lake"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[20,0],[20,10],[0,10],[0,0]]]}},
+  {"type":"Feature","tippecanoe":{"layer":"boundaries"},"properties":{"kind":"country","disputed":false},"geometry":{"type":"LineString","coordinates":[[0,-30],[0,60]]}},
+  {"type":"Feature","tippecanoe":{"layer":"countries"},"properties":{"code":"XX","name":"Fixture country"},"geometry":{"type":"Polygon","coordinates":[[[-60,-30],[60,-30],[60,60],[-60,60],[-60,-30]]]}},
+  {"type":"Feature","tippecanoe":{"layer":"adm1"},"properties":{"code":"XX01","name":"Fixture region"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[40,0],[40,45],[0,45],[0,0]]]}}
+]}

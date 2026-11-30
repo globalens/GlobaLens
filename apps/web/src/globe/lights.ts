@@ -1,0 +1,92 @@
+// Binary positions and unit vectors stay on the GPU as the camera moves. Only the cap changes.
+import { type Layer, LayerExtension } from "@deck.gl/core";
+import { ScatterplotLayer } from "@deck.gl/layers";
+import { MapLibreOverlay } from "@deck.gl/maplibre";
+import { type LensCap } from "@globalens/lens/cap";
+import type { Map as LibreMap } from "maplibre-gl";
+import { type CoverageEntry, vectorsFor } from "./coverage";
+
+const shader = {
+  name: "lensCap",
+  vs: "layout(std140) uniform lensCapUniforms { vec4 centerAndChord; } lensCap;",
+  uniformTypes: { centerAndChord: "vec4<f32>" },
+} as const;
+
+class LensLights extends LayerExtension {
+  static override extensionName = "LensLights";
+
+  override initializeState(this: Layer) {
+    this.getAttributeManager()?.addInstanced({ unitVector: { size: 3, noAlloc: true } });
+  }
+
+  override getShaders() {
+    return {
+      modules: [shader],
+      inject: {
+        "vs:#decl": "in vec3 unitVector;",
+        "vs:DECKGL_FILTER_COLOR": `
+          vec3 d = unitVector - lensCap.centerAndChord.xyz;
+          if (dot(d, d) > lensCap.centerAndChord.w) color.a *= 0.22;
+        `,
+        // Same horizon rejection as the measured interleaved spike, for drawing and picking.
+        "vs:DECKGL_FILTER_GL_POSITION": `
+          if (project.projectionMode == PROJECTION_MODE_GLOBE) {
+            vec3 surface = project_globe_(vec3(geometry.worldPosition.xy, 0.0));
+            if (dot(surface, project.cameraPosition) < GLOBE_RADIUS * GLOBE_RADIUS)
+              position = vec4(2.0, 2.0, 2.0, 1.0);
+          }
+        `,
+      },
+    };
+  }
+
+  override draw(this: Layer) {
+    const { center, chordSquared } = (this.props as unknown as {cap: LensCap}).cap;
+    const centerAndChord = [...center, chordSquared];
+    this.setShaderModuleProps({lensCap: { centerAndChord }});
+  }
+}
+
+const extensions = [new LensLights()];
+function buffers(entry: CoverageEntry) {
+  const vectors = vectorsFor(entry);
+  const length = vectors.length / 3;
+  const positions = new Float32Array(2 * length);
+  const degrees = 180 / Math.PI;
+  for (let row = 0; row < length; row++) {
+    const x = vectors[3 * row] as number;
+    const y = vectors[3 * row + 1] as number;
+    const z = vectors[3 * row + 2] as number;
+    positions[2 * row] = Math.atan2(y, x) * degrees;
+    positions[2 * row + 1] = Math.atan2(z, Math.hypot(x, y)) * degrees;
+  }
+  return { length, attributes: { getPosition: {value: positions, size: 2}, unitVector: { value: vectors, size: 3 } } };
+}
+
+export function createLights(map: LibreMap) {
+  const overlay = new MapLibreOverlay({ interleaved: true, layers: [] });
+  map.addControl(overlay);
+  const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
+  return {
+    draw(entries: readonly CoverageEntry[], cap: LensCap) {
+      const layers = entries.filter(entry => entry.ref.rows > 0).map(entry => {
+        let data = cache.get(entry.data);
+        if (!data) {
+          data = buffers(entry);
+          cache.set(entry.data, data);
+        }
+        return new ScatterplotLayer<unknown, {cap: LensCap}>({
+          id: "city-" + entry.ref.key, data, extensions, cap,
+          getRadius: 2, radiusUnits: "pixels", getFillColor: [249, 190, 120, 210],
+          pickable: false, billboard: false,
+          parameters: {
+            blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one",
+            depthCompare: "always", depthWriteEnabled: false,
+          },
+        });
+      });
+      overlay.setProps({layers});
+    },
+    destroy() { map.removeControl(overlay); },
+  };
+}

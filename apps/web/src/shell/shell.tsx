@@ -3,9 +3,12 @@
 // The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { useNowFeed } from "../data/use-now";
+import { createLensCap } from "@globalens/lens/cap";
+import { type CoverageEntry, vectorsFor } from "../globe/coverage";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({default: LensResults<CoverageEntry>})));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
@@ -33,8 +36,14 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children }: { children?: ReactNode }) {
-  const { webgl, detent, setDetent } = useGlobeStage();
-  const { data, retry } = useNowFeed();
+  const { webgl, detent, setDetent, feed, coverage, view, settled, moving, areaCodes, place } = useGlobeStage();
+  const { data, retry } = feed;
+  const cap = useMemo(() => {
+    if (webgl === "ready" && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
+    if (webgl === "unavailable" || webgl === "lost") return createLensCap(view.lon, view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    return null;
+  }, [webgl, settled, view.lat, view.lon]);
+  const windowData = coverage.windowData;
   const now = useClock(data);
   const blocks = panelBlocks({
     data,
@@ -58,12 +67,27 @@ export function Shell({ children }: { children?: ReactNode }) {
               onClick={() => setDetent(NEXT_DETENT[detent])}
             >
               <span className={styles.grabBar} aria-hidden="true" />
+              <span className={styles.detentAction} aria-hidden="true">
+                {detent === "full" ? strings.panel.less : strings.panel.more}
+              </span>
             </button>
-            <h2 className={styles.eyebrow}>{strings.panel.eyebrow}</h2>
+            <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+              {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+            </h2>
+            {webgl === "ready" && place !== null && <p className={styles.place}>
+              {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+            </p>}
           </>
         }
       >
         <StateBlocks blocks={blocks} onRetry={retry} />
+        {coverage.failed && <div className={styles.state} role="status">
+          <p>{windowData ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
+          <button type="button" className={styles.button} onClick={coverage.retry}>{strings.globe.retryCoverage}</button>
+        </div>}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
+          cap={cap} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
         {children}
       </Panel>
       <Attribution />

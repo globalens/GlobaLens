@@ -7,8 +7,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./point-shard": "./src/point-shard.ts",
     "./cap": "./src/kernel/cap.ts",
-    "./point-shard": "./src/point-shard.ts"
+    "./title-table": "./src/title-table.ts"
   },
   "scripts": {
     "lint": "eslint .",
