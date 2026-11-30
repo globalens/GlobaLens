@@ -1,0 +1,198 @@
+"""The same CLI used to propose a lock, with synthetic OCI manifests and no registry."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from worker import guard
+
+ROOT = Path(__file__).resolve().parents[3]
+PROGRAM = ROOT / "deploy/release.py"
+NAMES = ("postgres", "migrate", "worker", "edge")
+SOURCE = "1" * 40
+REPO = "https://github.com/globalens/GlobaLens"
+OCI = "application/vnd.oci.image."
+ROLE = (
+    '# Owner notes\nprimary = "free"\n\n[drill]\nnode = "paid"\nservices = ["cloudflared", "api"]\n'
+)
+
+
+def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(PROGRAM), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "apps/worker/src")},
+    )
+
+
+def blob(directory: Path, body: dict[str, Any], kind: str) -> dict[str, Any]:
+    data = json.dumps(body).encode()
+    digest = hashlib.sha256(data).hexdigest()
+    path = directory / "blobs/sha256" / digest
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return {"mediaType": OCI + kind + ".v1+json", "digest": "sha256:" + digest, "size": len(data)}
+
+
+def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
+    metadata = {}
+    for name in NAMES:
+        image = path / name
+        manifests: list[dict[str, Any]] = []
+        broken = fault if name == "edge" else ""
+        for arch in ("amd64", "arm64"):
+            actual = "amd64" if broken == "wrong-config" else arch
+            config = blob(image, {"architecture": actual, "os": "linux"}, "config")
+            manifest = blob(
+                image,
+                {
+                    "mediaType": OCI + "manifest.v1+json",
+                    "schemaVersion": 2,
+                    "config": config,
+                    "layers": [],
+                },
+                "manifest",
+            )
+            if broken == "one-platform" and arch == "arm64":
+                continue
+            manifests.append({**manifest, "platform": {"os": "linux", "architecture": arch}})
+        attestation_config = blob(image, {"architecture": "unknown", "os": "unknown"}, "config")
+        attestation = blob(
+            image,
+            {
+                "mediaType": OCI + "manifest.v1+json",
+                "schemaVersion": 2,
+                "config": attestation_config,
+                "layers": [],
+            },
+            "manifest",
+        )
+        subject = "sha256:" + "0" * 64 if broken == "outside-subject" else manifests[0]["digest"]
+        manifests.append(
+            {
+                **attestation,
+                "platform": {"os": "unknown", "architecture": "unknown"},
+                "annotations": {
+                    "vnd.docker.reference.type": "attestation-manifest",
+                    "vnd.docker.reference.digest": subject,
+                },
+            }
+        )
+        annotations = {
+            "org.opencontainers.image.source": REPO,
+            "org.opencontainers.image.revision": source,
+            "org.opencontainers.image.title": name,
+        }
+        if broken == "wrong-source":
+            annotations["org.opencontainers.image.revision"] = "2" * 40
+        if broken == "wrong-target":
+            annotations["org.opencontainers.image.title"] = "postgres"
+        index = blob(
+            image,
+            {
+                "mediaType": OCI + "index.v1+json",
+                "schemaVersion": 2,
+                "annotations": annotations,
+                "manifests": manifests,
+            },
+            "index",
+        )
+        if broken == "changed-bytes":
+            (image / "blobs/sha256" / index["digest"][7:]).write_bytes(b"{}")
+        metadata[name] = {
+            "containerimage.descriptor": index,
+            "containerimage.digest": index["digest"],
+            "image.name": f"ghcr.io/globalens/{name}:{source}",
+        }
+        if broken == "child-digest":
+            metadata[name]["containerimage.digest"] = manifests[0]["digest"]
+        if broken == "wrong-registry":
+            metadata[name]["image.name"] = f"elsewhere.example/{name}:{source}"
+    if fault == "missing":
+        del metadata["worker"]
+    if fault == "extra":
+        metadata["unknown-target"] = {}
+    (path / "metadata.json").write_text(json.dumps(metadata))
+
+
+def test_proposals_preserve_owner_fields_and_replay(tmp_path: Path) -> None:
+    lock = tmp_path / "prod.lock"
+    lock.write_text(ROLE)
+    evidence(tmp_path)
+    args = ("propose", "--lock", lock, "--source", SOURCE, "--evidence", tmp_path)
+    proposed = run(*args)
+    assert proposed.returncode == 0, proposed.stderr
+    assert proposed.stdout.startswith(ROLE)
+    assert lock.read_text() == ROLE
+    doc = tomllib.loads(proposed.stdout)
+    assert doc["release"] == {"source": SOURCE}
+    assert set(doc["images"]) == set(NAMES)
+    assert guard.parse_lock(proposed.stdout).drill == guard.parse_lock(ROLE).drill
+    assert all(
+        doc["images"][name].startswith(f"ghcr.io/globalens/{name}@sha256:") for name in NAMES
+    )
+    lock.write_text(proposed.stdout)
+    assert run(*args).stdout == proposed.stdout
+    updated = "2" * 40
+    evidence(tmp_path, updated)
+    replacement = run("propose", "--lock", lock, "--source", updated, "--evidence", tmp_path)
+    assert replacement.returncode == 0, replacement.stderr
+    assert replacement.stdout.startswith(ROLE)
+    assert tomllib.loads(replacement.stdout)["release"] == {"source": updated}
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "wrong-config",
+        "one-platform",
+        "wrong-source",
+        "wrong-target",
+        "outside-subject",
+        "changed-bytes",
+        "child-digest",
+        "wrong-registry",
+        "missing",
+        "extra",
+    ],
+)
+def test_invalid_evidence_outputs_no_proposal(tmp_path: Path, fault: str) -> None:
+    lock = tmp_path / "prod.lock"
+    lock.write_text(ROLE)
+    evidence(tmp_path, fault=fault)
+    out = run("propose", "--lock", lock, "--source", SOURCE, "--evidence", tmp_path)
+    assert out.returncode != 0
+    assert out.stdout == ""
+    assert lock.read_text() == ROLE
+
+
+@pytest.mark.parametrize("change", ["partial", "mutable", "swapped", "source-only", "images-only"])
+def test_guard_rejects_an_incomplete_release(tmp_path: Path, change: str) -> None:
+    lock = tmp_path / "prod.lock"
+    lock.write_text(ROLE)
+    evidence(tmp_path)
+    proposal = run("propose", "--lock", lock, "--source", SOURCE, "--evidence", tmp_path)
+    assert proposal.returncode == 0, proposal.stderr
+    doc = tomllib.loads(proposal.stdout)
+    images = doc["images"]
+    if change == "partial":
+        del images["postgres"]
+    if change == "mutable":
+        images["worker"] = "ghcr.io/globalens/worker:latest"
+    if change == "swapped":
+        images["edge"] = images["migrate"]
+    text = ROLE
+    if change != "images-only":
+        text += f'\n[release]\nsource = "{SOURCE}"\n'
+    if change != "source-only":
+        text += "\n[images]\n" + "\n".join(f'{n} = "{ref}"' for n, ref in images.items())
+    with pytest.raises(guard.LockError):
+        guard.parse_lock(text)
