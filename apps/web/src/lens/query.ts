@@ -178,6 +178,9 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         const ref = group.refs[i] as Ref;
         const bytes = this.#cache?.get(kind, ref) ?? await read(ref);
         if (!bytes) break;
+        // A complete but corrupt response can be fetched again on Retry. Only validated
+        // bytes enter the shared cache; partial reads remain private to this query.
+        this.#reads.delete(ref.key);
         const selection = group.selection;
         if (selection.kind === "area") {
           this.#add(decodeAreaTitles(bytes, ref.rows).filter(row =>
@@ -187,7 +190,6 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
           this.#add(decodeCityTitles(bytes, ref.rows).filter(row => selection.hits.has(`${row.iv}/${row.key}`)));
         }
         this.#cache?.remember(kind, ref, bytes);
-        this.#reads.delete(ref.key);
         group.refs.splice(i, 1);
         if (!group.refs.length) this.#group++;
       }

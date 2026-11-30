@@ -231,3 +231,16 @@ test("tiny immutable objects also obey the mounted entry-count cap", () => {
   expect(cache.has("index",ref(1))).toBe(true);
   expect(cache.has("index",ref(64))).toBe(true);
 });
+
+test("a corrupt full-length response can be retried within the same headline selection", async () => {
+  const cache = new TitleCache(base);
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(new Uint8Array(data.length)))
+    .mockResolvedValueOnce(new Response(new Uint8Array(data)));
+  const query = new LensQuery(base,[entry],cap,()=>vectors,fetcher,undefined,null,cache);
+  const signal = new AbortController().signal;
+  await expect(query.next(signal)).rejects.toThrow();
+  expect(cache.has("city",ref)).toBe(false);
+  expect((await query.next(signal)).rows).toHaveLength(2);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
