@@ -52,18 +52,17 @@ creates it. Reading a value is never guessed.
 import http.client
 import json
 import os
-import re
 import sys
-import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
 
 import psycopg
+
+from worker.prodlock import NODES, SERVICE_NAME, Drill, Lock, LockError, parse_lock, read_lock
 
 __all__ = [
     "EXIT_CANNOT_RUN",
@@ -85,9 +84,6 @@ __all__ = [
     "role_refusal",
 ]
 
-NODES = frozenset({"paid", "free"})
-"""The nodes of the plan: the paid node (OVH) and the free node (Oracle, from Phase 2)."""
-
 EXIT_REFUSED = 75
 """The guard refused: this node may not run the service now (EX_TEMPFAIL: ask again later)."""
 
@@ -97,14 +93,8 @@ EXIT_CONFIG = 78
 EXIT_CANNOT_RUN = 127
 """The guard allowed the command, but the command could not be started."""
 
-_SERVICE = re.compile(r"[a-z][a-z0-9-]{0,62}")
 _NOW_LIMIT = 64 * 1024  # now.json is about 1 KB (docs/design/p1.md §6)
-_DRILL_KEYS = {"node", "services"}
 _CONNECT_SECONDS = 10
-
-
-class LockError(ValueError):
-    """deploy/prod.lock does not say exactly which node is primary."""
 
 
 class EpochUnreadable(Exception):
@@ -113,64 +103,6 @@ class EpochUnreadable(Exception):
 
 class PointerMissing(EpochUnreadable):
     """The selected store explicitly reported that the pointer does not exist."""
-
-
-@dataclass(frozen=True)
-class Drill:
-    """A planned stoppage: `services` stay down on `node` while the entry is in the lock."""
-
-    node: str
-    services: frozenset[str]
-
-
-@dataclass(frozen=True)
-class Lock:
-    """The part of deploy/prod.lock that the guard reads."""
-
-    primary: str
-    drill: Drill | None
-
-
-def parse_lock(text: str) -> Lock:
-    """Read deploy/prod.lock (TOML). Raises LockError unless `primary` names a node and any
-    `[drill]` names a node and at least one service."""
-    try:
-        document = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        raise LockError(f"not TOML: {error}") from None
-    primary = document.get("primary")
-    if not isinstance(primary, str) or primary not in NODES:
-        raise LockError(f"`primary` must be one of {sorted(NODES)}, not {primary!r}")
-    return Lock(primary=primary, drill=_parse_drill(document.get("drill")))
-
-
-def _parse_drill(value: object) -> Drill | None:
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise LockError("`drill` must be a table: [drill] with `node` and `services`")
-    table = cast("dict[str, Any]", value)
-    unknown = set(table) - _DRILL_KEYS
-    if unknown:
-        raise LockError(f"`drill` has fields the guard does not know: {sorted(unknown)}")
-    node = table.get("node")
-    if not isinstance(node, str) or node not in NODES:
-        raise LockError(f"`drill.node` must be one of {sorted(NODES)}, not {node!r}")
-    services: object = table.get("services")
-    if not isinstance(services, list) or not services:
-        raise LockError("`drill.services` must be a list of at least one service")
-    names = cast("list[object]", services)
-    if not all(isinstance(name, str) and _SERVICE.fullmatch(name) for name in names):
-        raise LockError(f"`drill.services` must be service names, not {names!r}")
-    return Drill(node=node, services=frozenset(cast("list[str]", names)))
-
-
-def read_lock(path: Path) -> Lock:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        raise LockError(f"cannot read {path}: {error}") from None
-    return parse_lock(text)
 
 
 def role_refusal(lock: Lock, node: str, service: str) -> str | None:
@@ -332,7 +264,7 @@ def main(
     hand over; `read_now` (now.json's bytes), `read_epoch` (the database's epoch, from a DSN)
     and `execvp` are replaced in tests."""
     usage = "usage: python -m worker.guard <service> -- <command> [<argument> ...]"
-    if len(argv) < 3 or argv[1] != "--" or not _SERVICE.fullmatch(argv[0]):
+    if len(argv) < 3 or argv[1] != "--" or not SERVICE_NAME.fullmatch(argv[0]):
         return _stop(EXIT_CONFIG, usage)
     service, command = argv[0], list(argv[2:])
     settings: dict[str, str] = {}

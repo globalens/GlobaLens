@@ -6,7 +6,7 @@ or agent, deploys from here.
 
 | Path | What |
 |---|---|
-| `prod.lock` | Which node is primary (`primary = "paid"`) and any planned stoppage (`[drill]`), in TOML. The role guard reads both. Task 16 adds the image digests and the site's commit |
+| `prod.lock` | Which node is primary (`primary = "paid"`) and any planned stoppage (`[drill]`), in TOML. Released locks also carry the four OCI image-index digests and the source commit for the node and site |
 | `compose/node-paid/compose.yaml` | The paid node's stack: PostgreSQL 18, the migration step, one poller, one tier-1 worker, one publisher and cloudflared behind the role guard. No port is published |
 | `firstboot/` | What a node runs at its first boot: the deny-all-inbound firewall, then its secrets with a one-time token ([README](firstboot/README.md)) |
 | `tests/unit/` | The stack, the images and the first boot checked without Docker. Part of `mise run check` |
@@ -25,6 +25,45 @@ this machine's platform into Docker:
 ```bash
 docker buildx bake --load --set '*.platform=linux/arm64'
 ```
+
+## Review a node release
+
+The local commands use Python 3.13, Git, Buildx and Docker Compose. They export the
+four node images locally, print a candidate lock for review and render Compose JSON.
+The source and approval commits, signer requirements and reporting profile are defined
+in [ADR-0029](../docs/adr/0029-node-release-identity.md).
+
+From a clean checkout of the candidate source, choose a private work directory and use
+a fresh evidence directory for each build. The node images are exported to that directory.
+The build prints the full source commit on success.
+
+```sh
+export PYTHONPATH="$PWD/apps/worker/src"
+work_dir=$(mktemp -d)
+evidence_dir="$work_dir/evidence"
+source_commit=$(python3 deploy/release.py bake --checkout . --evidence "$evidence_dir")
+python3 deploy/release.py propose --lock deploy/prod.lock \
+  --source "$source_commit" --evidence "$evidence_dir" > "$work_dir/candidate.lock"
+diff -u deploy/prod.lock "$work_dir/candidate.lock"
+```
+
+Review the diff, then propose the candidate as `deploy/prod.lock` in a pull request.
+The checked-in pre-image lock remains valid for local development. The production
+renderer requires a complete release. In an isolated checkout of the commit proposing
+or approving it, the following command resolves the exact service images and lock mounts.
+The node's explicit env file supplies its operational settings and paths to secret files.
+Keep the rendered model local.
+
+```sh
+python3 deploy/release.py compose --checkout "$approval_checkout" \
+  --env-file "$node_env_file" > "$work_dir/compose.json"
+docker compose -f "$work_dir/compose.json" config --images
+```
+
+The report timer must use this same model and explicitly select its one-shot report
+service. The default node startup leaves the reports profile inactive. The protected
+controller must complete the identity and approval checks in ADR-0029 before using
+the model for a rollout.
 
 ## The role guard
 

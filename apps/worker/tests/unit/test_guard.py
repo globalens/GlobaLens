@@ -44,8 +44,8 @@ def test_a_lock_may_carry_a_drill_for_one_node() -> None:
 
 
 def test_a_lock_keeps_fields_the_guard_does_not_read() -> None:
-    # Task 16 adds the image digests and the site's commit to the same file.
-    text = LOCK + '[images]\nworker = "ghcr.io/globalens/worker@sha256:00"\n'
+    # A future table can coexist with the role and release fields.
+    text = LOCK + '[future]\nsetting = "example"\n'
     assert guard.parse_lock(text).primary == "paid"
 
 
