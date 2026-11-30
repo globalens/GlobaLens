@@ -24,12 +24,12 @@ In this order, every step safe to repeat (the program's docstring has the detail
 4. Writes `/etc/globalens/node.env` (`GL_NODE`, `GL_SECRETS_DIR`) for Compose.
 5. Generates the four database passwords, if missing. They never leave the node.
 6. Reads the one-time token, fetches the bundle it names over HTTPS, checks its SHA-256 and
-   writes its secrets (in Phase 1, `tunnel_token`). The token file is deleted afterwards, whether
+   writes its secrets (the tunnel token plus any supplied bucket credentials and publisher ping URL). The token file is deleted afterwards, whether
    or not that worked; a node that has finished its first boot reads no token again.
 
 The token is `glboot1.` followed by the base64url (padding optional) of
 `{"url": "https://…", "sha256": "<64 lowercase hex>"}`; the bundle it names is
-`{"v": 1, "secrets": {"tunnel_token": "…"}}`. The program refuses a bundle with a name it does
+`{"v": 1, "secrets": {"tunnel_token": "…"}}`. A data-plane node also receives the R2 and Healthchecks files listed in [the secrets inventory](../../docs/secrets.md). The program refuses a bundle with a name it does
 not know or without one it requires, so adding a secret means adding it to `BUNDLE_SECRETS` in
 `firstboot.py` and a row to `docs/secrets.md`, in the same pull request.
 

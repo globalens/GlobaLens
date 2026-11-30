@@ -18,12 +18,11 @@ The guard sits in the image's entrypoint and not in a Compose dependency because
 restarts containers after a reboot on its own, without Compose: a revived old primary is a
 node that rebooted.
 
-**Which services.** The ones the working agreement names (CLAUDE.md, Roles): cloudflared, the
-API, the taste proxy, the admin app, light jobs and timers. Phase 1 has only cloudflared. The
-workers and the publisher are not behind the guard: on a node that is not primary they keep
-running but neither lease nor publish, which the ledger epoch enforces inside the ledger once
-it exists (plan §7 step 2). The pull deployer is not behind it either: it is what carries out
-a change of `primary`.
+**First publication.** Poll, work and publish start on the named primary before its first
+pointer when the object is confirmed absent and the pre-epoch database has no finished pass.
+A reserved pass can therefore be retried. Other services wait for the pointer. A transport
+failure, malformed pointer or missing previously published pointer stops startup. Phase 2
+must also fence already-running writers across promotion inside the ledger.
 
 **Settings** (all required; the guard starts nothing without them):
 
@@ -56,6 +55,7 @@ import os
 import re
 import sys
 import tomllib
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -109,6 +109,10 @@ class LockError(ValueError):
 
 class EpochUnreadable(Exception):
     """A ledger epoch could not be read. The guard refuses, as it would for an old one."""
+
+
+class PointerMissing(EpochUnreadable):
+    """The selected store explicitly reported that the pointer does not exist."""
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,10 @@ def role_refusal(lock: Lock, node: str, service: str) -> str | None:
 def published_epoch(data: bytes) -> int:
     """The ledger epoch of a now.json. One with no `epoch` field predates Phase 2: epoch 0.
     Raises EpochUnreadable for anything that is not a now.json with a valid epoch."""
+    return _pointer(data)[0]
+
+
+def _pointer(data: bytes) -> tuple[int, int]:
     try:
         document: object = json.loads(data)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -193,7 +201,7 @@ def published_epoch(data: bytes) -> int:
     epoch = fields.get("epoch", 0)
     if not _is_count(epoch):
         raise EpochUnreadable(f"now.json's `epoch` is not a whole number at or above 0: {epoch!r}")
-    return cast("int", epoch)
+    return cast("int", epoch), cast("int", fields["seq"])
 
 
 def _is_count(value: object) -> bool:
@@ -230,6 +238,11 @@ def read_now_json(location: str, *, opener: Opener = _OPENER) -> bytes:
         try:
             with opener.open(request, timeout=_CONNECT_SECONDS) as response:
                 data = response.read(_NOW_LIMIT + 1)
+        except urllib.error.HTTPError as error:
+            with error:
+                if error.code == 404:
+                    raise PointerMissing("cannot read now.json: object absent") from None
+                raise EpochUnreadable(f"cannot read now.json: HTTP {error.code}") from None
         except (OSError, http.client.HTTPException) as error:
             # urllib's errors name the address and the status, never a credential: none is sent.
             raise EpochUnreadable(f"cannot read now.json from {location}: {error}") from None
@@ -239,7 +252,13 @@ def read_now_json(location: str, *, opener: Opener = _OPENER) -> bytes:
     if "://" in location:
         raise EpochUnreadable("now.json is read over https:// or from a file, never otherwise")
     try:
-        return Path(location).read_bytes()
+        with Path(location).open("rb") as stream:
+            data = stream.read(_NOW_LIMIT + 1)
+        if len(data) > _NOW_LIMIT:
+            raise EpochUnreadable(f"now.json is larger than {_NOW_LIMIT} bytes")
+        return data
+    except FileNotFoundError:
+        raise PointerMissing("cannot read now.json: file absent") from None
     except OSError as error:
         raise EpochUnreadable(f"cannot read now.json: {error.strerror or error}") from None
 
@@ -264,11 +283,24 @@ def database_epoch(conn: psycopg.Connection[tuple[Any, ...]]) -> int:
     return 0
 
 
-def read_database_epoch(dsn: str) -> int:
+def read_database_epoch(dsn: str, *, writer: bool = False, visible_seq: int | None = None) -> int:
     """Connect as the guard's role and read the epoch. Any failure is EpochUnreadable."""
     try:
         with psycopg.connect(dsn, autocommit=True, connect_timeout=_CONNECT_SECONDS) as conn:
-            return database_epoch(conn)
+            epoch = database_epoch(conn)
+            if writer:
+                found = conn.execute(
+                    "select max(seq), max(seq) filter (where finished_at is not null)"
+                    " from ingest.publish_pass"
+                ).fetchone()
+                if found is None:
+                    raise EpochUnreadable("cannot confirm local publication history")
+                reserved, finished = found
+                if visible_seq is None and (epoch != 0 or finished is not None):
+                    raise EpochUnreadable("now.json is absent after publication")
+                if visible_seq is not None and (reserved is None or visible_seq > reserved):
+                    raise EpochUnreadable("now.json is ahead of this node's publication history")
+            return epoch
     except psycopg.Error as error:
         # psycopg's message names the host and the port, never the password.
         raise EpochUnreadable(f"cannot read this node's database: {error}".strip()) from None
@@ -323,18 +355,30 @@ def main(
     reason = role_refusal(lock, node, service)
     if reason is not None:
         return refused(reason)
+    writer = service in {"poll", "work", "publish"}
     try:
-        published = published_epoch(read_now(settings["GL_NOW_JSON"]))
-        database = read_epoch(settings["GL_DATABASE_URL"])
+        try:
+            published, seq = _pointer(read_now(settings["GL_NOW_JSON"]))
+        except PointerMissing:
+            if not writer:
+                raise
+            published, seq = None, None
+        if writer:
+            database = read_database_epoch(
+                settings["GL_DATABASE_URL"], writer=True, visible_seq=seq
+            )
+        else:
+            database = read_epoch(settings["GL_DATABASE_URL"])
     except EpochUnreadable as error:
         return refused(str(error))
-    reason = epoch_refusal(database, published)
+    reason = None if published is None else epoch_refusal(database, published)
     if reason is not None:
         return refused(reason)
 
+    pointer = "first publication pending" if published is None else f"now.json {published}"
     print(
         f"guard: {service} starts on node {node!r}: primary in prod.lock, ledger epoch "
-        f"{database} (now.json {published})",
+        f"{database} ({pointer})",
         file=sys.stderr,
         flush=True,
     )

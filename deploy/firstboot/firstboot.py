@@ -77,7 +77,17 @@ DONE = "var/lib/globalens/firstboot.json"
 
 NODES = ("paid", "free")
 LOCAL_SECRETS = ("postgres_password", "migrator_password", "worker_password", "readonly_password")
-BUNDLE_SECRETS = {"tunnel_token": True}  # name: required. docs/secrets.md lists every one.
+# The infrastructure-only first boot may precede ingest configuration. Compose requires
+# the whole service-specific set before it will start the data plane.
+BUNDLE_SECRETS = {
+    "tunnel_token": True,
+    "healthcheck_url": False,
+    **{
+        f"r2_{scope}_{field}": False
+        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for field in ("access_key_id", "secret_access_key")
+    },
+}
 SSH_UNITS = ("ssh.socket", "ssh.service")
 
 TOKEN_PREFIX = "glboot1."

@@ -11,4 +11,13 @@ if [ -n "${PGPASSWORD_FILE:-}" ]; then
 	export PGPASSWORD
 	unset PGPASSWORD_FILE
 fi
+if [ "${1:-}" = node-worker ]; then
+	shift
+	case "${1:-}" in
+		poll|work|publish) ;;
+		*) echo "expected poll, work or publish" >&2; exit 78 ;;
+	esac
+	exec python -m worker.guard "$1" -- env PGPASSWORD_FILE=/run/secrets/worker_password \
+		globalens-entrypoint python -m worker "$@"
+fi
 exec "$@"

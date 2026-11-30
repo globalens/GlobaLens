@@ -10,6 +10,8 @@ These tests need Docker, so they are not part of `mise run check`. They run unde
 `mise run test` and `mise run test:node`. With Docker down they fail; they never skip.
 """
 
+import base64
+import hashlib
 import json
 import os
 import secrets
@@ -26,7 +28,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "deploy" / "compose" / "node-paid" / "compose.yaml"
 OVERRIDE = Path(__file__).with_name("compose.test.yaml")
-TAG = "test"
+TAG = "test-" + uuid.uuid4().hex[:10]
 PASSWORDS = ["postgres", "migrator", "worker", "readonly"]
 REFUSED = 75  # worker.guard.EXIT_REFUSED
 
@@ -102,24 +104,30 @@ class Stack:
             return cast("list[dict[str, Any]]", json.loads(text))
         return [cast("dict[str, Any]", json.loads(line)) for line in text.splitlines() if line]
 
-    def write_now_json(self, document: dict[str, object] | None) -> None:
-        """Put a now.json into the store volume (or take it away), as the publisher would."""
-        if document is None:
-            script = "import os; os.remove('/data/store/cdn/now.json')"
-            done = self.compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "python", "poll",
-                                "-c", script)  # fmt: skip
-        else:
-            script = (
-                "import os, sys; os.makedirs('/data/store/cdn', exist_ok=True);"
-                "open('/data/store/cdn/now.json', 'w').write(sys.argv[1])"
-            )
-            done = self.compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "python", "poll",
-                                "-c", script, json.dumps(document))  # fmt: skip
-        assert done.returncode == 0, done.stderr
+    def edge(
+        self, extra: Path | None = None, pointer: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        overrides = ["-e", f"GL_NOW_JSON=https://public.test/{pointer}"] if pointer else []
+        return self.compose(
+            "run", "--rm", "-T", "--no-deps", *overrides, "cloudflared", extra=extra
+        )
 
-    def edge(self, extra: Path | None = None) -> subprocess.CompletedProcess[str]:
-        """Run the cloudflared service once, as its container would start."""
-        return self.compose("run", "--rm", "-T", "--no-deps", "cloudflared", extra=extra)
+    def public(self, path: str) -> bytes:
+        # Read the same public HTTPS object a fresh visitor would, through the internal network.
+        done = self.compose(
+            "exec",
+            "-T",
+            "fixture",
+            "python",
+            "-c",
+            "import base64, sys, ssl, urllib.request; "
+            "ctx = ssl.create_default_context(cafile='/fixture/cert.pem'); "
+            "print(base64.b64encode(urllib.request.urlopen(sys.argv[1], "
+            "context=ctx, timeout=5).read()).decode())",
+            "https://public.test/" + path,
+        )
+        assert done.returncode == 0, done.stderr
+        return base64.b64decode(done.stdout.strip(), validate=True)
 
 
 @pytest.fixture(scope="module")
@@ -130,6 +138,38 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
     for name in PASSWORDS:
         (secrets_dir / f"{name}_password").write_text(secrets.token_urlsafe(32), encoding="utf-8")
     (secrets_dir / "tunnel_token").write_text("not-a-real-tunnel-token", encoding="utf-8")
+    for scope in ("raw", "lake_write", "lake_read", "cdn"):
+        (secrets_dir / f"r2_{scope}_access_key_id").write_text(scope)
+        (secrets_dir / f"r2_{scope}_secret_access_key").write_text(secrets.token_hex(20))
+    (secrets_dir / "healthcheck_url").write_text("https://public.test/ping")
+    certs = folder / "fixture"
+    certs.mkdir(mode=0o755)
+    alt_names = (
+        "DNS:public.test,DNS:data.gdeltproject.org,DNS:" + "0" * 32 + ".r2.cloudflarestorage.com"
+    )
+    generated = run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-keyout",
+            str(certs / "key.pem"),
+            "-out",
+            str(certs / "cert.pem"),
+            "-subj",
+            "/CN=public.test",
+            "-addext",
+            "subjectAltName=" + alt_names,
+        ]
+    )
+    assert generated.returncode == 0, generated.stderr
+    for pem in certs.iterdir():
+        pem.chmod(0o444)
     for path in secrets_dir.iterdir():
         path.chmod(0o444)
     env_file = folder / "node.env"
@@ -142,7 +182,9 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
                 f"GL_EDGE_IMAGE={images['edge']}",
                 "GL_NODE=paid",
                 f"GL_SECRETS_DIR={secrets_dir}",
-                "GL_NOW_JSON=/data/store/cdn/now.json",
+                "GL_NOW_JSON=https://public.test/now.json",
+                f"GL_R2_ACCOUNT_ID={'0' * 32}",
+                f"GL_TEST_FIXTURE={certs}",
                 "",
             ]
         ),
@@ -152,7 +194,7 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
     try:
         up = created.compose(
             "up", "--detach", "--wait", "--wait-timeout", "240", "postgres", "migrate", "poll",
-            "work", timeout=600,
+            "work", "publish", "fixture", timeout=600,
         )  # fmt: skip
         assert up.returncode == 0, up.stdout + up.stderr + created.compose("logs").stdout
         yield created
@@ -177,7 +219,7 @@ def test_the_migration_runs_first_and_leaves_the_schema_applied(stack: Stack) ->
     assert stack.psql("select version from public.schema_migrations") == "0001"
 
 
-def test_the_poller_and_two_workers_are_connected_as_worker(stack: Stack) -> None:
+def test_the_poller_worker_and_publisher_are_connected_as_worker(stack: Stack) -> None:
     def sessions() -> int:
         found = stack.psql(
             "select count(*) from pg_stat_activity where usename = 'worker'"
@@ -187,7 +229,7 @@ def test_the_poller_and_two_workers_are_connected_as_worker(stack: Stack) -> Non
 
     assert wait_for(sessions) == 3
     running = sorted(c["Service"] for c in stack.containers() if c["State"] == "running")
-    assert running == ["poll", "postgres", "work", "work"]
+    assert running == ["fixture", "poll", "postgres", "publish", "work"]
 
 
 def test_nothing_is_published_and_nobody_is_root(stack: Stack) -> None:
@@ -198,7 +240,13 @@ def test_nothing_is_published_and_nobody_is_root(stack: Stack) -> None:
             assert publisher["PublishedPort"] == 0, (container["Name"], publisher)
         bound = run(["docker", "port", container["Name"]])
         assert bound.returncode == 0 and bound.stdout.strip() == "", container["Name"]
-    expected = {"postgres": "999", "poll": "10001", "work": "10001"}
+    expected = {
+        "postgres": "999",
+        "poll": "10001",
+        "work": "10001",
+        "publish": "10001",
+        "fixture": "10001",
+    }
     for container in stack.containers():
         if container["State"] != "running":
             continue
@@ -255,28 +303,31 @@ def test_the_migration_step_runs_again_and_changes_nothing(stack: Stack) -> None
 def test_cloudflared_starts_only_on_the_named_primary_with_a_current_epoch(
     stack: Stack,
 ) -> None:
-    # Nothing published yet: the epoch cannot be read, so cloudflared does not start.
-    absent = stack.edge()
+    # Simulate an absent pointer without changing the real publisher’s objects.
+    absent = stack.edge(pointer="missing")
     assert absent.returncode == REFUSED, absent.stdout + absent.stderr
     assert "cannot read now.json" in absent.stdout + absent.stderr
     assert "cloudflared version" not in absent.stdout
 
     # This node is primary in the committed prod.lock and both epochs are 0: it starts.
-    stack.write_now_json({"v": 1, "seq": 3})
+    assert wait_for(
+        lambda: int(
+            stack.psql("select count(*) from ingest.publish_pass where finished_at is not null")
+        ),
+        seconds=100,
+    )
     allowed = stack.edge()
     assert allowed.returncode == 0, allowed.stdout + allowed.stderr
     assert "guard: cloudflared starts on node 'paid'" in allowed.stdout + allowed.stderr
     assert "cloudflared version" in allowed.stdout
 
     # Another node was promoted since: now.json carries a newer epoch than this database.
-    stack.write_now_json({"v": 1, "seq": 4, "epoch": 1})
-    stale = stack.edge()
+    stale = stack.edge(pointer="stale")
     assert stale.returncode == REFUSED, stale.stdout + stale.stderr
     assert "ledger epoch 0 and now.json at 1" in stale.stdout + stale.stderr
     assert "cloudflared version" not in stale.stdout
 
     # prod.lock names the other node primary.
-    stack.write_now_json({"v": 1, "seq": 5})
     lock = stack.folder / "prod.lock"
     lock.write_text('primary = "free"\n', encoding="utf-8")
     override = stack.folder / "compose.free.yaml"
@@ -291,9 +342,41 @@ def test_cloudflared_starts_only_on_the_named_primary_with_a_current_epoch(
 
 
 def test_cloudflared_reads_its_token_from_the_secret_file(stack: Stack) -> None:
-    stack.write_now_json({"v": 1, "seq": 6})
+    assert wait_for(
+        lambda: int(
+            stack.psql("select count(*) from ingest.publish_pass where finished_at is not null")
+        ),
+        seconds=100,
+    )
     done = stack.compose("run", "--rm", "-T", "--no-deps", "cloudflared",
                          "cloudflared", "tunnel", "--no-autoupdate", "run")  # fmt: skip
     # The fake token is refused by cloudflared itself, before it opens any connection.
     assert done.returncode != 0
     assert "Provided Tunnel token is not valid" in done.stdout + done.stderr
+
+
+def test_real_two_stream_publication_and_restart(stack: Stack) -> None:
+    def sequence() -> int:
+        return int(
+            stack.psql(
+                "select coalesce(max(seq), 0) from ingest.publish_pass"
+                " where finished_at is not null"
+            )
+        )
+
+    first = wait_for(sequence, seconds=110)
+    assert first, stack.compose("logs", "--tail", "20", "poll", "work", "publish").stdout
+    assert (
+        stack.psql("select count(*) from ingest.interval where state='published' and rows > 0")
+        == "2"
+    )
+    pointer = json.loads(stack.public("now.json"))
+    assert pointer["seq"] == first
+    manifest = stack.psql("select manifest_key from ingest.publish_pass where seq = " + str(first))
+    assert hashlib.sha256(stack.public(manifest.removeprefix("cdn/"))).hexdigest()[:32] in manifest
+    assert int(stack.public("ping-count")) >= 1
+    restarted = stack.compose("restart", "publish")
+    assert restarted.returncode == 0, restarted.stderr
+    assert wait_for(lambda: int(sequence() > first))
+    assert json.loads(stack.public("now.json"))["seq"] > first
+    assert int(stack.public("ping-count")) >= 2

@@ -14,8 +14,8 @@ x-replay: &replay
   environment:
     GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
     PGPASSWORD_FILE: /run/secrets/worker_password
-  secrets: [worker_password]
-  volumes:
+  secrets: !override [worker_password]
+  volumes: !override
     - store:/data/store
     - ${CAPACITY_BENCH:?}:/bench:ro
     - ${CAPACITY_STATE:?}:/state
@@ -70,3 +70,6 @@ services:
       - store:/data/store:ro
       - ${CAPACITY_BENCH:?}:/bench:ro
       - ${CAPACITY_STATE:?}:/state:ro
+
+volumes:
+  store: {}

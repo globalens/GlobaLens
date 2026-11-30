@@ -110,6 +110,7 @@ def profile(
                 for role, n in zip(("POLL", "WORK", "PUBLISH"), caps, strict=True)
             },
             "GL_NODE": "benchmark",
+            "GL_R2_ACCOUNT_ID": "0" * 32,  # interpolation only; local replay has no R2 mounts
             "GL_NOW_JSON": "/data/store/cdn/now.json",
             "GL_SECRETS_DIR": str(secret_dir),
             "CAPACITY_BENCH": str(HERE),
