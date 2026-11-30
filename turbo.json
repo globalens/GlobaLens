@@ -25,7 +25,7 @@
       "inputs": [".claude/hooks/**", "bench/**", "db/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
     },
     "//#test": {
-      "inputs": [".claude/hooks/**", ".claude/settings.json", "db/**", "prov/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [".claude/hooks/**", ".claude/settings.json", "db/**", "prov/**", "lab/p1-render/tools/**", "lab/p1-render/{run.sh,serve.mjs,build.mjs,prereg.md,picks.json}", "lab/p1-render/src/**", "lab/p1-render/sample/pinned.json", "lab/p1-render/results/*.json", "docs/perf/devices.md", "!**/__pycache__/**", "!**/.ruff_cache/**"]
     }
   }
 }

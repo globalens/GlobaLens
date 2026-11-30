@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const RESULTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'results');
 const prefix = process.argv[2] || '';
+if (prefix.startsWith('phone')) {
+  const { summarisePhone } = await import('./phone.mjs');
+  process.exit(summarisePhone(process.argv[3]));
+}
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const f1 = (x) => (typeof x === 'number' ? x.toFixed(1) : '–');
 
@@ -18,7 +22,7 @@ for (const file of readdirSync(RESULTS).filter((f) => f.endsWith('.json')).sort(
   const r = JSON.parse(readFileSync(path.join(RESULTS, file), 'utf8'));
   const params = r.state?.params ?? r.params ?? {};
   const label = params.label || '(no label)';
-  if (!label.startsWith(prefix)) continue;
+  if (!label.startsWith(prefix) || label.startsWith('phone')) continue;
   if (!groups.has(label)) groups.set(label, []);
   groups.get(label).push({ file, r, params });
 }

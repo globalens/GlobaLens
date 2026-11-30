@@ -158,7 +158,8 @@ async function runPicks(ctx) {
       emptyHit = e ? e.index : null;
       if (e) emptyHits++;
     }
-    rows.push({ i: pk.i, zoom: pk.zoom, x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, correct: good, got, idle: ok, precond, emptyHit });
+    rows.push({ i: pk.i, zoom: pk.zoom, x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, correct: good, got, idle: ok, precond, emptyHit,
+      ...(P.phoneCapture && {gotCoordinates: got === null ? null : [sample.lon[got], sample.lat[got]]}) });
     if (rows.length % 25 === 0) hud(`picks: ${rows.length}/${picks.length} · correct ${correct}`);
   }
   watch.stop();
@@ -360,6 +361,7 @@ async function runFarSide(ctx) {
   overlay.setProps({ layers: [] });
   return {
     partial: !!LIMIT,
+    ...(P.phoneCapture && {controlMethod: 'original-sample-v1'}),
     stopsRun: out.length,
     violations,
     controlFailures,

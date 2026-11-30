@@ -27,7 +27,15 @@ async function main() {
     return;
   }
   hud('loading the sample');
-  const sample = await loadSample();
+  let sample;
+  try {
+    sample = await loadSample();
+  } catch (error) {
+    if (!P.phoneCapture || error.name !== 'SampleReadError') throw error;
+    await report(resultName('void-' + P.mode), { kind:P.mode, void:true, reason:'sample load failed',
+      detail:error.message, dateUtc:new Date().toISOString(), params:{...P} });
+    return;
+  }
   const n = Math.min(P.n, sample.total);
   const attrs = discAttributes(sample, n);
   hud('loading the map');
@@ -105,8 +113,10 @@ function buildScene(ctx) {
   };
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   console.error(e);
   hud(`error: ${e.message || e}`);
   window.__spikeError = String(e.stack || e);
+  if (P.phoneCapture) await report(resultName('error-' + P.mode), {kind:P.mode, captureError:true,
+    reason:String(e.message || e), params:{...P}, dateUtc:new Date().toISOString()});
 });
