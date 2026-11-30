@@ -6,16 +6,23 @@ import re
 from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from botocore.config import Config  # pyright: ignore[reportMissingTypeStubs]
 from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 from botocore.session import Session  # pyright: ignore[reportMissingTypeStubs]
 
-from worker.store import valid_key
+from worker.store import POINTER_KEY, ConditionalWrite, PointerVersion, PointerWriteError, valid_key
 
 _BUCKETS = {"raw", "lake", "cdn"}
 _ROLE_BUCKETS = {"work": ("raw", "lake"), "publish": ("lake", "cdn")}
+
+
+def _strong_etag(value: object) -> str:
+    # HTTP opaque-tag grammar. Do not strip quotes, synthesize a digest or accept wildcards.
+    if not isinstance(value, str) or not re.fullmatch(r'"[\x21\x23-\x7e\x80-\xff]*"', value):
+        raise ValueError("pointer has no strong quoted ETag")
+    return value
 
 
 def bucket_client(account: str, access_id: str, secret: str) -> Any:
@@ -80,6 +87,40 @@ class R2Store:
             raise
         with closing(response["Body"]) as body:
             return body.read()
+
+    def read_pointer(self) -> PointerVersion | None:
+        client, target = self._target(POINTER_KEY)
+        try:
+            response = client.get_object(**target)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "NoSuchKey":
+                return None
+            raise
+        with closing(response["Body"]) as body:
+            etag = _strong_etag(response.get("ETag"))
+            return PointerVersion(body.read(), etag)
+
+    def put_pointer_if(self, data: bytes, etag: str | None) -> ConditionalWrite:
+        client, target = self._target(POINTER_KEY)
+        condition = {"IfNoneMatch": "*"} if etag is None else {"IfMatch": _strong_etag(etag)}
+        try:
+            response = client.put_object(
+                **target,
+                **condition,
+                Body=data,
+                ContentType="application/json",
+                CacheControl="public, max-age=15, s-maxage=15",
+            )
+        except ClientError as exc:
+            response = cast(dict[str, Any], exc.response)
+            metadata: dict[str, Any] = response["ResponseMetadata"]
+            code = response["Error"]["Code"]
+            attempts = 1 + int(metadata.get("RetryAttempts", 0))
+            if code != "PreconditionFailed" or metadata["HTTPStatusCode"] != 412:
+                raise PointerWriteError(code, attempts) from exc
+            return ConditionalWrite(False, attempts)
+        metadata = response["ResponseMetadata"]
+        return ConditionalWrite(True, 1 + int(metadata.get("RetryAttempts", 0)))
 
     def exists(self, key: str) -> bool:
         client, target = self._target(key)

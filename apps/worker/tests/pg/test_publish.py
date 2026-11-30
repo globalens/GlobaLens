@@ -5,6 +5,7 @@ Rows are put into the ledger as `loaded` by the superuser, with lake files built
 GKG files (`.example` outlets and links) in an in-memory store. Time is passed in.
 """
 
+import json
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -19,7 +20,7 @@ from worker import dataplane, lake, manifest, publisher
 from worker.dataplane import NOW_KEY, DataPlane, Interval, Plan, Put
 from worker.ledger import keys, publish
 from worker.ledger.publish import Outcome, Point
-from worker.store import MemoryStore
+from worker.store import ConditionalWrite, MemoryStore
 
 Connection = psycopg.Connection[tuple[Any, ...]]
 Row = dict[str, Any]
@@ -432,28 +433,21 @@ def test_a_pass_overtaken_after_now_json_does_not_commit(
     assert row(EN, HOUR)["state"] == "loaded"
 
 
-# The known limit (WALKTHROUGH.md, "Known limits"). The pass number fences a stalled publisher's
-# commit, not its PUT of now.json. This test shows the one case that gets through, so that the
-# day P2's conditional PUT closes it, the test changes with it.
-
-
 class LandsLate(RecordingStore):
-    """A store whose next PUT of now.json is held back: before it lands, `meanwhile` runs. That
-    is a publisher paused between its check and its PUT, or a PUT still in flight while another
-    pass runs."""
+    """Hold the conditional request before its atomic comparison at the store."""
 
     def __init__(self) -> None:
         super().__init__()
         self.meanwhile: Callable[[], None] | None = None
 
-    def put(self, key: str, data: bytes) -> None:
-        if key == NOW_KEY and self.meanwhile is not None:
+    def put_pointer_if(self, data: bytes, etag: str | None) -> ConditionalWrite:
+        if self.meanwhile is not None:
             meanwhile, self.meanwhile = self.meanwhile, None
             meanwhile()
-        super().put(key, data)
+        return super().put_pointer_if(data, etag)
 
 
-def test_known_limit_a_now_json_put_that_lands_after_a_newer_pass_goes_back_until_the_next(
+def test_delayed_pointer_cannot_rewind_a_newer_pass(
     connect: Callable[[], Connection], world: World, row: ReadRow
 ) -> None:
     store = LandsLate()
@@ -465,29 +459,124 @@ def test_known_limit_a_now_json_put_that_lands_after_a_newer_pass_goes_back_unti
     stalled, newer = connect(), connect()
 
     def newer_pass() -> None:
-        world.load(EN, HOUR + Q)  # more data arrives, and a newer pass publishes it all
+        world.load(EN, HOUR + Q)
         world.load(TR, HOUR + Q)
-        result = world.run(newer)
-        assert result.outcome is Outcome.PUBLISHED and result.seq == 2
+        assert world.run(newer).outcome is Outcome.PUBLISHED
 
     store.meanwhile = newer_pass
-    result = world.run(stalled)  # pass 1 checks it is the newest; pass 2 runs; pass 1's PUT lands
-
-    # The database refused the stalled pass's commit: the fence did its part.
+    result = world.run(stalled)
     assert result.outcome is Outcome.FENCED and result.seq == 1
+    assert result.writes is not None and result.writes.json()["puts"]["now"]["n"] == 1
     assert row(EN, HOUR)["seq"] == row(EN, HOUR + Q)["seq"] == 2
-    # Its now.json went in all the same: pass 1's, older than pass 2's, though complete.
-    went_back = dataplane.cold_start(world.store.get)  # raises if it named a missing object
-    assert went_back.now.seq == 1
-    assert went_back.intervals == {(EN, HOUR), (TR, HOUR)}  # without HOUR + Q, published by 2
-    # It stays until the next pass, which writes the newest state again.
-    world.load(EN, HOUR + 2 * Q)
-    world.load(TR, HOUR + 2 * Q)
-    world.now = HOUR + 2 * Q + 8 * MINUTE
-    assert world.run(newer).outcome is Outcome.PUBLISHED
-    after = dataplane.cold_start(world.store.get)
-    assert after.now.seq == 3
-    assert after.intervals == {(s, HOUR + n * Q) for s in Stream for n in range(3)}
+    cold = dataplane.cold_start(store.get)
+    assert cold.now.seq == 2
+    assert cold.intervals == {(s, HOUR + n * Q) for s in Stream for n in range(2)}
+
+
+def test_exposed_unfinished_predecessor_can_win_the_race_before_newest_pass_retries(
+    connect: Callable[[], Connection], world: World
+) -> None:
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    old = publish.run_pass(connect(), world.store, world.plane(), clock=world.clock)
+    step_to(old, Point.CHECKED)
+    newer = publish.run_pass(connect(), world.store, world.plane(), clock=world.clock)
+    step_to(newer, Point.CHECKED)
+    assert next(old).point is Point.COMMIT
+    old.close()  # seq 1 reached readers without marking either row published
+    with pytest.raises(StopIteration) as done:
+        while True:
+            next(newer)
+    result: publish.Result = done.value.value
+    assert result.outcome is Outcome.PUBLISHED and result.seq == 2
+    assert result.writes is not None and result.writes.json()["puts"]["now"]["n"] == 2
+    assert dataplane.cold_start(world.store.get).now.seq == 2
+
+
+def test_committed_pointer_with_lost_response_is_acknowledged_without_overwrite(
+    conn: Connection, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    compare = world.store.put_pointer_if
+
+    def lost(data: bytes, etag: str | None) -> ConditionalWrite:
+        assert compare(data, etag).applied
+        # The server stored the first request. An SDK retransmission with the same
+        # create-only condition received 412. Both requests count toward the write budget.
+        return ConditionalWrite(False, attempts=2)
+
+    monkeypatch.setattr(world.store, "put_pointer_if", lost)
+    result = world.run(conn)
+    assert result.outcome is Outcome.PUBLISHED
+    assert result.writes is not None and result.writes.json()["puts"]["now"]["n"] == 2
+    assert world.store.puts.count(NOW_KEY) == 1
+
+
+def test_rejected_conditional_writes_stop_when_the_retry_budget_is_spent(
+    conn: Connection, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for _ in range(5):
+        publish.take_seq(conn, now=world.now)
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    queries = 0
+
+    def advancing_predecessor(data: bytes, etag: str | None) -> ConditionalWrite:
+        nonlocal queries
+        queries += 1
+        previous = json.loads(data)
+        previous["seq"] = queries
+        world.store.put(NOW_KEY, manifest.dump(previous))
+        return ConditionalWrite(False)
+
+    monkeypatch.setattr(world.store, "put_pointer_if", advancing_predecessor)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        world.run(conn)
+    assert queries == 3
+    assert manifest.read_now(world.store.objects[NOW_KEY]).seq == 3
+    assert all(record["finished_at"] is None for record in world.passes())
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("seq", True),
+        ("seq", 0),
+        ("seq", -1),
+        ("seq", "2"),
+        ("v", True),
+        ("streams", {}),
+        ("manifest", "../wrong.json"),
+    ],
+)
+def test_malformed_pointer_is_preserved(
+    conn: Connection, world: World, field: str, value: Any
+) -> None:
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    legitimate = world.plane().plan(seq=1, now=world.now, ready=[], published=[]).now
+    item = json.loads(legitimate)
+    item[field] = value
+    previous = manifest.dump(item)
+    world.store.put(NOW_KEY, previous)
+    with pytest.raises(ValueError, match="invalid public pointer"):
+        world.run(conn)
+    assert world.store.objects[NOW_KEY] == previous
+    assert world.passes()[0]["finished_at"] is None
+
+
+def test_a_different_pointer_with_the_same_sequence_is_never_replaced(
+    conn: Connection, world: World
+) -> None:
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    different = world.plane().plan(seq=1, now=world.now, ready=[], published=[]).now
+    world.store.put(NOW_KEY, different)
+    with pytest.raises(ValueError, match="different bytes"):
+        world.run(conn)
+    assert world.store.objects[NOW_KEY] == different
+    assert world.passes()[0]["finished_at"] is None
 
 
 def test_an_object_whose_key_is_not_the_hash_of_its_bytes_is_refused(
