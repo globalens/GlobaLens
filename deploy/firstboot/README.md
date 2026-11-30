@@ -33,28 +33,17 @@ The token is `glboot1.` followed by the base64url (padding optional) of
 not know or without one it requires, so adding a secret means adding it to `BUNDLE_SECRETS` in
 `firstboot.py` and a row to `docs/secrets.md`, in the same pull request.
 
-## Seams: what the rest of task 7 decides
+## Delivery on the paid VPS
 
-These wait for the OVH account and the setup answers (`docs/design/p1.md` §12).
+The provider contract and its local rehearsal are described in [ADR-0027](../../docs/adr/0027-ovh-vps-rebuild-contract.md).
 
-- **How the node gets this program and the token.** Expected: cloud-init user-data, passed by
-  the OVH API when the operating system is installed or reinstalled. Setup confirms how OVH passes
-  it. A sketch of what the user-data would carry, not tested here:
-
-  ```yaml
-  #cloud-config
-  write_files:
-    - path: /run/globalens/firstboot.token   # /run is cleared at every reboot
-      permissions: "0600"
-      content: glboot1.<minted by the rebuild workflow>
-  runcmd:
-    - [git, clone, --no-checkout, "https://github.com/globalens/GlobaLens.git", /opt/globalens]
-    - [git, -C, /opt/globalens, checkout, --detach, <the commit prod.lock approves>]
-    - [python3, -I, /opt/globalens/deploy/firstboot/firstboot.py, run, --node, paid,
-       --token-file, /run/globalens/firstboot.token]
-  ```
-
-  The program refuses a token file that anyone but its owner (root) may read.
+- **How the node gets this program and the token.** The OVH US VPS rebuild body takes an
+  `imageId` from this VPS's available images and a Bash `postInstallScript`. The offline renderer
+  includes digest-checked copies of the approved `firstboot.py` and `firewall.nft` in the script.
+  The launcher installs them under `/opt/globalens-firstboot/<approved-commit>/`, stages the
+  one-time token in a private directory under `/run`, then calls `firstboot.py run --node paid`.
+  The boot-time firewall unit can refer back to these persistent files. The provider's script
+  size, retention, execution timing and the chosen image's tools need confirmation before a drill.
 - **Minting the token.** The rebuild workflow builds the bundle, stores it privately, gives it an
   HTTPS address that expires within 30 minutes (an R2 presigned URL is one; R2 is deferred), puts
   that address and the bundle's SHA-256 in the token, and deletes the bundle once the node is up.

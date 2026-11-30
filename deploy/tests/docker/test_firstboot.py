@@ -196,3 +196,93 @@ def test_a_spent_token_leaves_the_node_locked_and_without_the_bundle(
     assert "tunnel_token" not in files["secrets"]
     assert files["done"] is None
     assert files["token_left"] is False
+
+
+@pytest.mark.parametrize("damage", ["none", "program", "firewall", "token", "guest"])
+def test_ovh_post_install_script_in_isolated_guest(image: str, damage: str) -> None:
+    """Exercise the actual rendered Bash, with a fixture Python guest and zero network access."""
+    import base64
+    import hashlib
+
+    from deploy.rebuild.contract import SourcePins, render_request
+
+    def sha(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    release = "a" * 40
+    template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
+    firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
+    token = b"glboot1." + base64.urlsafe_b64encode(
+        json.dumps({"url": "https://fixture.invalid/bundle", "sha256": "b" * 64}).encode()
+    )
+    program = f"""import hashlib, os, stat, sys
+from pathlib import Path
+assert sys.flags.isolated and sys.argv[1:5] == ['run', '--node', 'paid', '--token-file']
+token = Path(sys.argv[5])
+assert token.stat().st_uid == os.geteuid() and stat.S_IMODE(token.stat().st_mode) == 0o600
+assert hashlib.sha256(token.read_bytes()).hexdigest() == '{sha(token)}'
+firewall = Path(__file__).with_name('firewall.nft').read_bytes()
+assert hashlib.sha256(firewall).hexdigest() == '{sha(firewall)}'
+assert Path(__file__).parent.name == '{release}'
+print('synthetic guest started')
+sys.exit({42 if damage == "guest" else 0})
+""".encode()
+    pins = SourcePins(release, sha(template), sha(program), sha(firewall))
+    script = render_request(
+        "fixture", ["fixture"], pins, template, program, firewall, token, sha(token)
+    ).body()["postInstallScript"]
+    if damage in {"program", "firewall", "token"}:
+        # Corrupt an on-guest digest after rendering, before Bash sees the body.
+        digest = {"program": sha(program), "firewall": sha(firewall), "token": sha(token)}[damage]
+        script = script.replace(digest, "0" * 64)
+    # The container has two writable tmpfs mounts and no network, host mount or capabilities.
+    # Verify the exit code, cleanup and repeat execution in the same guest filesystem.
+    wrapper = """
+set -eu
+cat > /run/script
+for iteration in 1 2; do
+    result=0
+    bash -vx /run/script || result=$?
+    test "$result" -eq "$1"
+    test -z "$(find /run -name token -o -name 'globalens-firstboot.*')"
+    test -z "$(find /opt -name '.stage.*')"
+done
+"""
+    expected = 0 if damage == "none" else 42 if damage == "guest" else 1
+    result = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/run",
+            "--tmpfs",
+            "/opt",
+            "-i",
+            image,
+            "bash",
+            "-c",
+            wrapper,
+            "fixture",
+            str(expected),
+        ],
+        stdin=script,
+    )
+    assert result.returncode == 0
+    assert result.stdout.count("synthetic guest started") == (
+        2 if damage in {"none", "guest"} else 0
+    )
+    for private in (
+        token.decode(),
+        base64.b64encode(token).decode(),
+        "https://fixture.invalid/bundle",
+    ):
+        assert private not in result.stdout + result.stderr
