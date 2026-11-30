@@ -5,7 +5,10 @@
   "description": "Lens cap math and, from P2, the depth kernel (P1 task 14).",
   "license": "Apache-2.0",
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cap": "./src/kernel/cap.ts"
+  },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
