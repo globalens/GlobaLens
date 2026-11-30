@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DataState } from "../shell/state";
 import { dataPlaneBase } from "./base";
 import { SITE_HOSTS } from "./hosts";
-import { newer, parseNow, type NowDoc } from "./now";
+import { FIRST_LOAD_BYTES, UPDATE_BYTES, readNowResponse } from "./point-window-http";
+import { newer, type NowDoc } from "./now";
 
 /** How often a visible page asks for now.json again. The publisher writes it every pass. */
 export const REFRESH_MS = 60_000;
@@ -28,11 +29,9 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
       const base = dataPlaneBase(new URL(window.location.href), SITE_HOSTS);
       if (!base) throw new Error("no data plane is configured for this host");
       const response = await fetch(new URL("now.json", base), {
-        cache: "no-store", credentials: "omit", signal: request.signal,
+        cache: "no-store", credentials: "omit", redirect: "error", signal: request.signal,
       });
-      if (!response.ok) throw new Error(`now.json: HTTP ${response.status}`);
-      const doc = parseNow(await response.json());
-      if (!doc) throw new Error("now.json is not a version 1 document");
+      const doc = await readNowResponse(response, lastGood.current ? UPDATE_BYTES : FIRST_LOAD_BYTES);
       if (inFlight.current !== request) return;
       lastGood.current = newer(lastGood.current, doc);
       setData({ phase: "ready", now: lastGood.current });
