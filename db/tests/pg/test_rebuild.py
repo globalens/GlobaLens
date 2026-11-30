@@ -227,3 +227,78 @@ def test_incomplete_and_mismatched_backups_leave_seeded_target_intact(
     out_of_scope = command(server, source, "sh", f"{scripts}/export.sh", fresh_root)
     assert out_of_scope.returncode != 0 and "unexpected P1 schema" in out_of_scope.stderr
     assert command(server, source, "ls", "-A", fresh_root).stdout == ""
+
+
+def test_remote_checkpoint_requires_matching_finished_publication(
+    server: Server, scripts: str, tmp_path: Path
+) -> None:
+    """Preflight and recover a PG18 dump and publication through the private checkpoint."""
+    from db.rebuild.checkpoint import capture_pointer, restore_inputs, store_checkpoint
+    from db.tests.checkpoint_bucket import Bucket
+
+    cdn, exports = Bucket("globalens-cdn"), Bucket("globalens-exports")
+    source = new_database(server)
+    source.up()
+    now = datetime.now(UTC)
+    stamp = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    with connect(worker_dsn(source)) as conn:
+        for _ in range(4):
+            publish.take_seq(conn)
+    store = tmp_path / "plane"
+    visible = publish_synthetic(source, store, stamp - timedelta(minutes=15), 5)
+    with connect(worker_dsn(source)) as conn:
+        assert publish.take_seq(conn) == 6
+    # Quiesced before separately observing the origin and taking the PostgreSQL snapshot.
+    cdn.objects["now.json"] = visible
+    retained = capture_pointer(cdn)
+    remote_dir = f"/tmp/export-{uuid.uuid4().hex}"
+    result = command(server, source, "sh", f"{scripts}/export.sh", remote_dir)
+    assert result.returncode == 0
+    key = result.stdout.strip()
+    archive = tmp_path / key
+    archive.parent.mkdir(parents=True)
+    assert (
+        run(["docker", "cp", f"{server.container}:{remote_dir}/{key}", str(archive)]).returncode
+        == 0
+    )
+
+    def restore(db: Database, dump: Path, pointer: Path | None) -> int:
+        # Docker cp preserves private file modes. Set the owner to the container's postgres user.
+        root = f"/tmp/restore-{uuid.uuid4().hex}"
+        assert command(server, db, "mkdir", "-m", "700", root).returncode == 0
+        target = f"{root}/{key}"
+        assert command(server, db, "mkdir", "-p", str(Path(target).parent)).returncode == 0
+        pointer_arg = "--empty"
+        paths = [(dump, target)]
+        if pointer is not None:
+            pointer_arg = f"{root}/now.json"
+            paths.append((pointer, pointer_arg))
+        for local, remote in paths:
+            assert run(["docker", "cp", str(local), f"{server.container}:{remote}"]).returncode == 0
+            assert (
+                run(
+                    ["docker", "exec", "--user", "0", server.container, "chown", "postgres", remote]
+                ).returncode
+                == 0
+            )
+        return command(server, db, "sh", f"{scripts}/restore.sh", target, pointer_arg).returncode
+
+    def preflight(dump: Path, pointer: Path | None) -> int:
+        disposable = new_database(server)
+        disposable.up()
+        return restore(disposable, dump, pointer)
+
+    # #44's restore rejects an externally exposed pointer for the unfinished reservation.
+    cdn.objects["now.json"] = json.dumps(json.loads(visible) | {"seq": 6}).encode()
+    with pytest.raises(ValueError, match="preflight"):
+        store_checkpoint(exports, cdn, tmp_path, tmp_path, key, capture_pointer(cdn), preflight)
+    assert set(exports.objects) == {key}
+    cdn.objects["now.json"] = visible
+    receipt = store_checkpoint(exports, cdn, tmp_path, tmp_path, key, retained, preflight)
+    target = new_database(server)
+    target.up()
+    archive.unlink()  # the fresh install has only the verified private remote checkpoint
+    with restore_inputs(exports, cdn, tmp_path, receipt) as (dump, pointer):
+        assert restore(target, dump, pointer) == 0
+    assert target.column("select seq from ingest.publish_pass order by seq") == [1, 2, 3, 4, 5, 6]
+    publish_synthetic(target, store, stamp, 7)
