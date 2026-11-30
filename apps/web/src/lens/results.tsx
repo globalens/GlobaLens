@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
+import { TitleCache } from "./title-cache";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
 
@@ -38,8 +39,8 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode}) {
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
   const [display, setDisplay] = useState<RankedTitle[]>([]);
@@ -86,7 +87,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -96,7 +97,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       abort.abort();
       active.current = null;
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache]);
 
   const copy = strings.headlines;
   return (
@@ -135,12 +136,13 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 }
 
 export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
+  const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
     <section aria-label={copy.list}>
-      <ResultsPage key={view.language ?? "all"} {...view} />
+      <ResultsPage key={view.language ?? "all"} {...view} cache={cache} />
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
@@ -153,7 +155,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.code}</bdi><span>{group.count}</span>
             </button>
-            {expanded && <ResultsPage {...view} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} area={opened.group} />}
           </div>
         );
       })}

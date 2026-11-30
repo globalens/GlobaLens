@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
 import { LensQuery } from "./query";
+import { TitleCache } from "./title-cache";
 import { areaGroups } from "./areas";
 
 const data = readFileSync(new URL("../../../../packages/lens/tests/fixtures/titles.arrow", import.meta.url));
@@ -156,4 +157,77 @@ test("area headers and requests respect language before and after the shared Arr
   const untitled = new LensQuery(base, [e], cap, () => vectors, fetcher, country, 15);
   expect((await untitled.next(new AbortController().signal)).rows).toEqual([]);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+test("returning to a language reuses complete index and title objects but filters each query afresh", async () => {
+  const cache = new TitleCache(base);
+  const hourKey = key.replace("/titles/", "/hour/");
+  const indexKey = hourKey.replace(".arrow", ".json");
+  const index = JSON.stringify({v:1, cells:{15:{...ref,key:hourKey}}, country:null});
+  const hourly = {...entry, titles:{kind:"hour" as const, ref:{key:indexKey,bytes:index.length,rows:0}}};
+  const fetcher = vi.fn<typeof fetch>(async input =>
+    new Response(String(input).endsWith(".json") ? index : new Uint8Array(data)));
+  const run = (url: string, language: number) =>
+    new LensQuery(url, [hourly], cap, () => vectors, fetcher, undefined, language, cache).next(new AbortController().signal);
+  expect((await run(base,0)).rows.map(r => r.key)).toEqual([1]);
+  expect((await run(base,255)).rows.map(r => r.key)).toEqual([3]);
+  expect((await run(base,0)).rows[0]).toMatchObject({copies:1,outlets:2});
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await run("https://different.example/",0);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+test("a failed title never enters the mounted cache", async () => {
+  const cache = new TitleCache(base);
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response("truncated"))
+    .mockResolvedValueOnce(new Response(new Uint8Array(data)));
+  const run = () => new LensQuery(base,[entry],cap,()=>vectors,fetcher,undefined,null,cache).next(new AbortController().signal);
+  await expect(run()).rejects.toThrow();
+  expect((await run()).rows).toHaveLength(2);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("bounded title reuse evicts the least recently accessed bytes, never partial objects", () => {
+  const cache = new TitleCache(base);
+  const object = (key: string) => ({key,bytes:400_000,rows:1});
+  const bytes = new Uint8Array(400_000);
+  for (const k of ["a","b"]) cache.remember("city",object(k),bytes);
+  expect(cache.get("city",object("a"))).toBe(bytes);
+  cache.remember("city",object("c"),bytes);
+  expect(cache.has("city",object("b"))).toBe(false);
+  expect(cache.has("city",object("a"))).toBe(true);
+  cache.remember("city",object("d"),bytes.subarray(0,12));
+  expect(cache.has("city",object("d"))).toBe(false);
+});
+
+test("an aborted in-flight query cannot cancel or replace another query's validated cache entry", async () => {
+  const cache = new TitleCache(base);
+  const first = new AbortController();
+  const second = new AbortController();
+  let started!: () => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  const fetcher = vi.fn<typeof fetch>()
+    .mockImplementationOnce((_url, init) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {once:true});
+      started();
+    }))
+    .mockResolvedValueOnce(new Response(new Uint8Array(data)));
+  const query = () => new LensQuery(base,[entry],cap,()=>vectors,fetcher,undefined,null,cache);
+  const old = query().next(first.signal);
+  await pending;
+  expect((await query().next(second.signal)).rows).toHaveLength(2);
+  first.abort();
+  await expect(old).rejects.toThrow("Aborted");
+  expect((await query().next(second.signal)).rows).toHaveLength(2);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("tiny immutable objects also obey the mounted entry-count cap", () => {
+  const cache = new TitleCache(base);
+  const ref = (n: number) => ({key:String(n),bytes:1,rows:0});
+  for (let n = 0; n < 65; n++) cache.remember("index",ref(n),Uint8Array.of(n));
+  expect(cache.has("index",ref(0))).toBe(false);
+  expect(cache.has("index",ref(1))).toBe(true);
+  expect(cache.has("index",ref(64))).toBe(true);
 });

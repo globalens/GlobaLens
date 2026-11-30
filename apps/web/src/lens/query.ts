@@ -5,6 +5,7 @@ import { decodeCityTitles, decodeAreaTitles, type CityTitle } from "@globalens/l
 import { boundedBody, objectKey, readJson } from "../data/point-window-http";
 import { type WindowTitles } from "../data/point-window";
 
+import { TitleCache, type TitleRef as Ref } from "./title-cache";
 import { areaCount, type AreaCode } from "./areas";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 
@@ -12,7 +13,6 @@ export interface TitleEntry {
   data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell" | "lang">; areas?: DecodedPointShard["areas"] };
   titles: WindowTitles;
 }
-interface Ref { key: string; bytes: number; rows: number }
 type Selection = { kind: "city"; hits: Set<string>; cells: readonly number[] } | { kind: "area"; area: AreaCode };
 interface Group { locator: WindowTitles; selection: Selection; refs?: Ref[] }
 export interface RankedTitle extends CityTitle { copies: number; outlets: number }
@@ -59,6 +59,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #hits = new Map<string, { row: CityTitle; outlets: Set<string>; count: number }>();
   readonly #identities = new Set<string>();
   readonly #base: string;
+  readonly #cache: TitleCache | undefined;
   readonly #language: number | null;
   readonly #fetch: typeof fetch;
   #group = 0;
@@ -66,8 +67,9 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   #busy = false;
 
   constructor(base: string, entries: readonly T[], cap: LensCap,
-    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null) {
+    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache) {
     this.#base = base;
+    this.#cache = cache?.base === base ? cache : undefined;
     this.#language = language;
     this.#fetch = fetcher;
     for (const entry of entries) {
@@ -142,37 +144,39 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       while (remaining > 0 && this.#group < this.#groups.length && this.#hits.size < target) {
         const group = this.#groups[this.#group] as Group;
         if (!group.refs) {
-          let index: unknown;
-          if (group.locator.kind === "hour") {
-            const ref = reference(group.locator.ref, "index");
-            // JSON may be content-encoded by the CDN. Fetch supplies the decoded body,
-            // whose length is the producer's index size. Arrow byte ranges need identity.
-            if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-            if (ref.bytes > remaining) break;
-            const fetcher = this.#fetch;
-            const response = await fetcher(new URL(ref.key, this.#base).href, {
-              credentials: "omit", redirect: "error",
-              signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-            });
-            const bytes = await boundedBody(response, ref.bytes);
-            signal.throwIfAborted();
-            if (bytes.length !== ref.bytes) throw new Error("Incorrect hourly title index length");
-            remaining -= bytes.length;
-            index = readJson(bytes);
+          if (group.locator.kind === "unit") {
+            group.refs = refsFor(group.locator.index, group.selection, "unit");
           } else {
-            index = group.locator.index;
+            const ref = reference(group.locator.ref, "index");
+            let bytes = this.#cache?.get("index", ref);
+            if (!bytes) {
+              // Fetch decompresses JSON; the producer declares its decoded body length.
+              if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
+              if (ref.bytes > remaining) break;
+              const fetcher = this.#fetch;
+              const response = await fetcher(new URL(ref.key, this.#base).href, {
+                credentials: "omit", redirect: "error",
+                signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+              });
+              bytes = await boundedBody(response, remaining);
+              signal.throwIfAborted();
+              if (bytes.length !== ref.bytes) throw new Error("Incorrect hourly title index length");
+              remaining -= bytes.length;
+            }
+            group.refs = refsFor(readJson(bytes), group.selection, "hour");
+            this.#cache?.remember("index", ref, bytes);
           }
-          group.refs = refsFor(index, group.selection, group.locator.kind);
         }
         if (!group.refs.length) {
           this.#group++;
           continue;
         }
         // Return immediately usable rows whenever an eligible complete object fits this step.
-        const fit = group.refs.findIndex(ref => ref.bytes - this.#reader(ref).received <= remaining);
+        const kind = group.selection.kind;
+        const fit = group.refs.findIndex(ref => this.#cache?.has(kind, ref) || ref.bytes - this.#reader(ref).received <= remaining);
         const i = Math.max(fit, 0);
         const ref = group.refs[i] as Ref;
-        const bytes = await read(ref);
+        const bytes = this.#cache?.get(kind, ref) ?? await read(ref);
         if (!bytes) break;
         const selection = group.selection;
         if (selection.kind === "area") {
@@ -182,6 +186,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         } else {
           this.#add(decodeCityTitles(bytes, ref.rows).filter(row => selection.hits.has(`${row.iv}/${row.key}`)));
         }
+        this.#cache?.remember(kind, ref, bytes);
         this.#reads.delete(ref.key);
         group.refs.splice(i, 1);
         if (!group.refs.length) this.#group++;
