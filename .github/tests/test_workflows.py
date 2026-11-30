@@ -403,8 +403,9 @@ def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> Non
     )
 
 
-def test_node_image_download_hosts_are_allowed_only_in_the_architecture_tests() -> None:
+def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
     required = {
+        "deb.debian.org:80",
         "ghcr.io:443",
         "pkg-containers.githubusercontent.com:443",
         "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
