@@ -11,7 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 let commit = 'unknown';
 try {
   commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: HERE }).toString().trim();
-  const dirty = execFileSync('git', ['status', '--porcelain', '--', 'src', 'index.html', 'package.json', 'package-lock.json', 'build.mjs'], { cwd: HERE }).toString().trim();
+  const dirty = execFileSync('git', ['status', '--porcelain', '--', 'src', 'tools/phone-receipt.mjs', 'index.html', 'package.json', 'package-lock.json', 'build.mjs'], { cwd: HERE }).toString().trim();
   if (dirty) commit += '+uncommitted';
 } catch { /* not a git checkout */ }
 

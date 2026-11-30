@@ -5,6 +5,7 @@ import { VERSION as DECK_VERSION, LayerExtension } from '@deck.gl/core';
 import { ArcLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { tableFromIPC } from '@uwdata/flechette';
+import { phoneObservation } from '../tools/phone-receipt.mjs';
 
 export { ArcLayer, ScatterplotLayer };
 export const SEED = 20261114;
@@ -373,7 +374,7 @@ export async function pageState(map, sample, extra = {}) {
   const size = containerSize();
   return {
     pageCommit: __PAGE_COMMIT__,
-    url: location.href,
+    ...(!P.phoneCapture && { url: location.href }),
     dateUtc: new Date().toISOString(),
     versions: { maplibre: maplibreVersion(), deck: DECK_VERSION, flechette: '2.8.0' },
     userAgent: navigator.userAgent,
@@ -409,7 +410,10 @@ export function voidWatch() {
 }
 
 export async function report(name, result) {
-  if (P.phoneCapture && !result.state) result.pageCommit = __PAGE_COMMIT__;
+  if (P.phoneCapture) {
+    if (!result.state) result.pageCommit = __PAGE_COMMIT__;
+    result = phoneObservation(result);
+  }
   const el = document.getElementById('result');
   el.textContent = JSON.stringify(result, null, 1);
   el.style.display = 'block';

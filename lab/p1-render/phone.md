@@ -62,6 +62,12 @@ Leave at least 60 seconds after each C2 capture before starting the next.
 | C4 far side | 1–3 | The original 24 camera stops with far-side and near-side controls |
 | C5 labels | 1–3 | All five original cameras, projection and layer-order measurements |
 
+The collector retains the declared device and browser fields, timing and camera
+observations. The page and the saved receipt omit page addresses and raw error messages.
+C4 and C5 send only the map canvas as a JPEG. The collector accepts its own
+run token, criterion and camera names, and saves each frame once. An operator
+can review the images locally before including them in a pull request.
+
 Keep every result and supporting screenshot, including misses. The preregistration
 specifies the void reasons. After a saved void, retry that slot with a suffix,
 for example `1b`. A complete measurement below threshold belongs in the score.
@@ -74,8 +80,13 @@ operator's recorded conditions, and recompute the phone criteria from raw
 iterations. With multiple builds, select one deliberately using
 `./run.sh phone check FULL_SOURCE_COMMIT`. Exit 0 means the complete measured
 phone suite meets the numeric criteria. Exit 1 means a complete suite misses
-at least one. Exit 2 flags missing or inconsistent evidence, a synthetic suite, or recorded condition departures that need review. Review
-reported browser-condition departures, voids, screenshots and the desktop
+at least one. Exit 2 flags missing or inconsistent evidence, a synthetic suite,
+or recorded condition departures that need review. If one control has no eligible
+targets, the summary names the camera and keeps any failures established by
+other observations. A measured 0 of 50 near disc returns fails. With 0 attempts,
+the near-disc pick result is unmeasured. The current checker uses the original
+sample-based C4 method. Review reported browser-condition departures, voids,
+screenshots and the desktop
 controls before the renderer decision. The operator supplies physical-device
 identity. WebGL and browser observations detect contradictions and do not
 attest hardware. Remove the port mapping with `adb reverse --remove tcp:5173`

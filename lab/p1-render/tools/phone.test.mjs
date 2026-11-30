@@ -102,6 +102,7 @@ function sample(kind, slot) {
       row.got = pk.target;
       row.gotCoordinates = [pk.lon, pk.lat];
     }
+  if (kind === 'farside') r.controlMethod = 'original-sample-v1';
   if (kind === 'farside')
     for (const stop of r.stops) {
       stop.discs.nearProbes = 50;
@@ -149,6 +150,9 @@ test('missing, relabelled, fabricated, replayed and unpinned evidence cannot sco
     },
     (r) => {
       r[5].correct = 999;
+    },
+    (r) => {
+      r[8].controlMethod = 'test-only-unapproved';
     },
     (r) => {
       r[8].stops.pop();
@@ -235,12 +239,56 @@ test('both normal summary entry points refuse a synthetic capture as physical ev
       JSON.stringify(r)
     );
   }
-  for (const cmd of [summary, () => spawnSync('bash', ['run.sh', 'phone'], { cwd: lab, encoding: 'utf8' })]) {
-    const out = cmd();
-    assert.equal(out.status, 2, out.stderr);
-    assert.equal(JSON.parse(out.stdout).scope, 'synthetic test only');
-    assert.equal(JSON.parse(out.stdout).status, 'met');
+  const commands = [summary, () => spawnSync('bash', ['run.sh', 'phone'], { cwd: lab, encoding: 'utf8' })];
+  const verify = (exit, status, scope) => {
+    for (const cmd of commands) {
+      const out = cmd();
+      assert.equal(out.status, exit, out.stderr);
+      const result = JSON.parse(out.stdout);
+      assert.equal(result.status, status);
+      assert.equal(result.scope ?? result.physicalDevice, scope);
+    }
+  };
+  verify(2, 'met', 'synthetic test only');
+  // Exercise the operator-declared exit codes only inside this disposable test repository.
+  const declared = prereg.replace('"kind":"synthetic-test"', '"kind":"physical-android"');
+  writeFileSync(path.join(lab, 'prereg.md'), declared);
+  git('add', 'lab/p1-render/prereg.md');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    'commit',
+    '-qm',
+    'test-only declaration'
+  );
+  const build = git('rev-parse', 'HEAD').trim();
+  const save = (r) =>
+    writeFileSync(
+      path.join(lab, 'results', r.host.phone.label + '-' + r.host.phone.run + '.json'),
+      JSON.stringify(r)
+    );
+  for (const r of rows) {
+    r.host.phone.source = r.state.pageCommit = build;
+    r.host.phone.referenceHash = createHash('sha256')
+      .update(declared + note)
+      .digest('hex');
+    save(r);
   }
+  verify(0, 'met', 'operator declaration');
+  const far = rows[8],
+    d = far.stops[0].discs;
+  d.nearReturned = d.nearPixelsOn = d.nearPixelsOff = 0;
+  far.stops[0].controlFailures = ['discs: near picks under 45 of 50'];
+  far.controlFailures = 1;
+  save(far);
+  verify(1, 'missed', 'operator declaration');
+  d.nearProbes = 0;
+  far.stops[0].controlFailures = [];
+  far.controlFailures = 0;
+  save(far);
+  verify(2, 'incomplete', 'operator declaration');
 });
 test('a saved void may be superseded while a scored miss cannot be replaced', () => {
   const rows = suite(),
@@ -279,4 +327,61 @@ test('complete picking, far-side and label misses remain scored measurements', (
   const scored = assessSuite(rows, pins);
   assert.equal(scored.status, 'missed');
   assert.deepEqual(scored.criteria, { c2: true, c3: false, c4: false, c5: false });
+});
+
+test('C4 keeps a measured 0/50 miss separate from an unmeasured 0/0 control', () => {
+  const rows = suite(),
+    far = rows[8];
+  const first = far.stops[0];
+  Object.assign(first.discs, { nearReturned: 0, nearPixelsOn: 0, nearPixelsOff: 0 });
+  first.controlFailures = ['discs: near picks under 45 of 50'];
+  far.controlFailures = 1;
+  const measured = assessSuite(rows, pins);
+  assert.equal(measured.status, 'missed');
+  assert.equal(measured.criteria.c4, false);
+  const other = far.stops[1];
+  Object.assign(other.discs, { nearProbes: 0, nearReturned: 0, nearPixelsOn: 0, nearPixelsOff: 0 });
+  Object.assign(other.labels, { nearInView: 0, nearPixels: 0 });
+  const partial = assessSuite(rows, pins);
+  assert.equal(partial.status, 'incomplete');
+  assert.deepEqual(partial.criteria, { c2: true, c3: true, c4: false, c5: null });
+  assert.ok(partial.gaps.some((s) => s.includes('0/50 near disc probes')));
+  assert.ok(partial.misses.some((s) => s.includes('0/50 near disc picks')));
+  first.discs.nearProbes = first.discs.nearReturned = 43;
+  first.controlFailures = [];
+  far.controlFailures = 0;
+  const incomplete = assessSuite(rows, pins);
+  assert.equal(incomplete.criteria.c4, null);
+  assert.deepEqual(incomplete.misses, []);
+  other.discs.hiddenPixelsOn = 1;
+  other.violations = ['disc pixels'];
+  far.violations = 1;
+  assert.equal(assessSuite(rows, pins).criteria.c4, false);
+});
+
+test('the phone receipt keeps declared experiment fields and drops unrelated browser text', async () => {
+  const { phoneReceipt, phoneObservation, matchesShot } = await import('./phone-receipt.mjs');
+  const rows = suite();
+  for (const r of rows) {
+    Object.assign(r, { other: 'test-only marker', detail: 'test-only marker' });
+    Object.assign(r.state, { url: 'test-only marker', extra: 'test-only marker' });
+    Object.assign(r.state.params, { other: 'test-only marker' });
+    r.host.phone.extra = 'test-only marker';
+    if (r.rows) r.rows[0].extra = 'test-only marker';
+  }
+  const projected = rows.map((r) => phoneReceipt(phoneObservation(r), r.host.phone, r.receivedUtc));
+  const reported = { ...rows[0], mapErrors: ['tile fetch failed: https://tiles.example.invalid/test-only'] };
+  assert.deepEqual(phoneObservation(phoneObservation(reported)).mapErrors, ['resource loading failed']);
+  assert.ok(!JSON.stringify(projected).includes('test-only marker'));
+  assert.equal(assessSuite(projected, pins).status, 'met');
+  const req = rows[8].host.phone;
+  const name = 'farside-phone-c4-1-orbit--135_0-' + req.capture;
+  assert.equal(matchesShot(req, name), true);
+  assert.equal(matchesShot(req, name.replace('orbit', 'elsewhere')), false);
+  assert.equal(matchesShot(rows[0].host.phone, name), false);
+  assert.equal(matchesShot(req, name.replace(req.capture, 'e'.repeat(32))), false);
+  assert.equal(
+    matchesShot(rows[11].host.phone, 'labels-phone-c5-1-z10.5-beneath-' + rows[11].host.phone.capture),
+    true
+  );
 });

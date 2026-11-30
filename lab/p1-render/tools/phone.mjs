@@ -106,6 +106,10 @@ export function summarisePhone(source) {
       console.error('Documented condition departures require operator review');
       return 2;
     }
+    if (r.status === 'incomplete') {
+      console.error('Phone control coverage is incomplete; review the reported gaps and measured misses');
+      return 2;
+    }
     return r.status === 'met' ? 0 : 1;
   } catch (e) {
     console.error('Phone evidence incomplete or invalid: ' + e.message);

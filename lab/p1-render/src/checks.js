@@ -361,6 +361,7 @@ async function runFarSide(ctx) {
   overlay.setProps({ layers: [] });
   return {
     partial: !!LIMIT,
+    ...(P.phoneCapture && {controlMethod: 'original-sample-v1'}),
     stopsRun: out.length,
     violations,
     controlFailures,

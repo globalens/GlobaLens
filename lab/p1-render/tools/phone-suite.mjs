@@ -105,7 +105,10 @@ function picks(r, pins) {
   return correct >= 990;
 }
 
-function farSide(r) {
+function farSide(r, gaps, misses) {
+  requireThat(r.controlMethod === 'original-sample-v1', 'unrecognized phone far-side control method');
+  let labelGap = false,
+    met = true;
   requireThat(r.partial === false && r.stopsRun === 24 && r.stops?.length === 24, 'incomplete far-side stops');
   const seen = new Set();
   let violations = 0,
@@ -140,6 +143,8 @@ function farSide(r) {
       d.nearPixelsOn,
       d.nearPixelsOff,
       d.nearReturned,
+      d.nearProbes,
+      d.transparentProbes,
       a.farArcs,
       a.nearArcs,
       a.farPixelsOff,
@@ -152,26 +157,25 @@ function farSide(r) {
       requireThat(count(v), 'invalid far-side measurements');
     }
     requireThat(
-      d.transparentProbes === 50 &&
-        d.nearProbes === 50 &&
-        d.nearReturned <= 50 &&
-        d.transparentProbeHits <= 50 &&
-        a.farArcs > 0 &&
-        a.nearArcs > 0 &&
-        positive(a.maxRiseRadii) &&
-        a.maxRiseRadii <= 0.1 &&
-        l.hidden > 0,
-      `C4 ${zoomName} (${lon}, ${lat}): near probes ${d.nearProbes}/50, far probes ${d.transparentProbes}/50; inspect coverage`
+      d.nearProbes <= 50 &&
+        d.nearReturned <= d.nearProbes &&
+        d.transparentProbes <= 50 &&
+        d.transparentProbeHits <= d.transparentProbes &&
+        Number.isFinite(a.maxRiseRadii) &&
+        a.maxRiseRadii >= 0 &&
+        a.maxRiseRadii <= 0.1,
+      'invalid far-side probe counts or arc height'
     );
     const v = fields.filter((x) => x > 0).length;
-    const c = [
+    const control = [
       d.hiddenInViewIfTransparent > 0 && !d.hiddenPixelsOff,
       d.nearPixelsOn < 0.9 * d.nearPixelsOff,
-      d.nearReturned < 45,
-      !a.farPixelsOff,
+      d.nearProbes > 0 && d.nearReturned < 0.9 * d.nearProbes,
+      a.farArcs > 0 && !a.farPixelsOff,
       a.nearPixelsOn < 0.9 * a.nearPixelsOff,
       l.nearInView > 0 && !l.nearPixels
-    ].filter(Boolean).length;
+    ];
+    const c = control.filter(Boolean).length;
     requireThat(
       Array.isArray(s.violations) &&
         s.violations.length === v &&
@@ -179,10 +183,23 @@ function farSide(r) {
         s.controlFailures.length === c,
       'far-side stop totals disagree'
     );
-    requireThat(
-      d.hiddenInViewIfTransparent > 0 && d.nearPixelsOff > 0 && a.nearPixelsOff > 0 && l.nearInView > 0,
-      `C4 ${zoomName} (${lon}, ${lat}): a near-side control lacks a visible sample`
-    );
+    const at = 'C4 run ' + r.state.params.run + ' ' + zoomName + ' (' + lon + ', ' + lat + '): ';
+    if (d.nearProbes < 50) gaps.push(at + d.nearProbes + '/50 near disc probes');
+    if (d.transparentProbes < 50) gaps.push(at + d.transparentProbes + '/50 far disc probes');
+    if (!d.hiddenInViewIfTransparent) gaps.push(at + 'no in-view hidden disc control');
+    // Count a known pick miss even if every as-yet untested target would return.
+    const pickMiss = d.nearReturned + (50 - d.nearProbes) < 45;
+    if (pickMiss) misses.push(at + d.nearReturned + '/' + d.nearProbes + ' near disc picks');
+    if (!d.nearPixelsOff && !pickMiss) gaps.push(at + 'no near disc pixel baseline');
+    if (!a.farArcs || !a.nearArcs || !a.nearPixelsOff) gaps.push(at + 'missing arc control');
+    if (!l.hidden || !l.nearInView) {
+      gaps.push(at + 'missing label control');
+      labelGap = true;
+    }
+    if (v) misses.push(at + v + ' far-side or baseline violations');
+    const otherControls = control.filter((failed, index) => index !== 2 && failed).length;
+    if (otherControls) misses.push(at + otherControls + ' failed visibility controls');
+    if (v || pickMiss || otherControls) met = false;
     if (l.hiddenPixels || l.hiddenQueried || (l.nearInView && !l.nearPixels)) labelsMet = false;
     violations += v;
     controls += c;
@@ -191,7 +208,7 @@ function farSide(r) {
     seen.size === 24 && violations === r.violations && controls === r.controlFailures,
     'far-side totals disagree'
   );
-  return { met: violations + controls === 0, labelsMet };
+  return { met, labelsMet, labelGap };
 }
 
 function labels(r) {
@@ -243,8 +260,11 @@ export function assessSuite(records, pins) {
     captures = new Set(),
     voids = [],
     departures = [],
+    gaps = [],
+    misses = [],
     outcomes = { c3: true, c4: true, c5: true };
-  let viewport;
+  let viewport,
+    labelGap = false;
   for (const r of records) {
     const s = r.state,
       p = s?.params ?? r.params,
@@ -257,16 +277,16 @@ export function assessSuite(records, pins) {
         r.kind === modes[code] &&
         p.mode === r.kind &&
         p.n === 100000 &&
-        !p.standin &&
+        p.standin === false &&
         p.dpr === null &&
         p.w === null &&
         p.h === null &&
         p.hide === true &&
-        !p.arcs &&
-        !p.labels &&
-        !p.billboard &&
-        !p.discDepth &&
-        !p.arcDepth &&
+        p.arcs === false &&
+        p.labels === false &&
+        p.billboard === false &&
+        p.discDepth === false &&
+        p.arcDepth === false &&
         p.arcHeight === 0.3 &&
         p.post === true,
       'wrong phone scene, mode or device override'
@@ -294,6 +314,7 @@ export function assessSuite(records, pins) {
       time(h.start) && time(r.receivedUtc) && timestamp >= pins.priorTime && finished >= timestamp,
       'capture predates its prior or lacks collector time'
     );
+    requireThat(!r.captureError, 'capture stopped before measurement completed');
     checkConditions(h);
     for (const key of ['oneTab', 'freshProfile', 'devToolsClosed', 'otherAppsClosed']) {
       requireThat(typeof h[key] === 'boolean', 'missing preregistered browser condition');
@@ -353,9 +374,7 @@ export function assessSuite(records, pins) {
     else viewport = current;
     requireThat(Array.isArray(r.voidEvents) && Array.isArray(r.mapErrors), 'missing browser observations');
     requireThat(
-      r.mapErrors.every((error) =>
-        /(?:HTTP|AJAXError|network|fetch|tile).*https?:|https?:.*(?:network|fetch|tile|HTTP)/i.test(error)
-      ),
+      r.mapErrors.every((error) => error === 'resource loading failed'),
       'map errors need review; only documented loading failures may void a run'
     );
     if (
@@ -379,7 +398,8 @@ export function assessSuite(records, pins) {
     attempt.valid = true;
     if (code === 'c2') attempt.fps = orbit(r, pins.reference.maxRefreshHz);
     else if (code === 'c4') {
-      const result = farSide(r);
+      const result = farSide(r, gaps, misses);
+      labelGap ||= result.labelGap;
       outcomes.c4 &&= result.met;
       outcomes.c5 &&= result.labelsMet;
     } else {
@@ -419,9 +439,13 @@ export function assessSuite(records, pins) {
     orbits.map((r) => r.fps).sort((a, b) => a - b),
     0.5
   );
+  if (outcomes.c4 && gaps.length) outcomes.c4 = null;
+  if (outcomes.c5 && labelGap) outcomes.c5 = null;
   return {
     kind: pins.reference.kind,
-    status: fps >= 30 && Object.values(outcomes).every(Boolean) ? 'met' : 'missed',
+    status: gaps.length ? 'incomplete' : fps >= 30 && Object.values(outcomes).every(Boolean) ? 'met' : 'missed',
+    gaps,
+    misses,
     fps,
     criteria: { c2: fps >= 30, ...outcomes },
     voids,
