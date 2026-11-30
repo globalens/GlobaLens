@@ -1,7 +1,14 @@
 import { directionOf } from "../lang";
-import { copiesLabel } from "../strings";
+import { copiesLabel, strings } from "../strings";
 import { Time } from "./Time";
 import styles from "./list-row.module.css";
+
+export interface OutletCopies {
+  outlet: string;
+  count: number;
+  /** Earliest publication or interval time among the matching loaded identities, in milliseconds. */
+  firstAt: number;
+}
 
 export interface ListRowProps {
   /** The original title. Untrusted text: React renders it as a text node, never as markup. */
@@ -13,7 +20,8 @@ export interface ListRowProps {
   at: number;
   now: number;
   timeZone?: string | undefined;
-  copies?: { copies: number; outlets: number } | undefined;
+  onCopiesOpen?: (() => void) | undefined;
+  copies?: { copies: number; outlets: number; byOutlet?: readonly OutletCopies[] | undefined } | undefined;
 }
 
 function httpUrl(href: string): string | null {
@@ -26,9 +34,10 @@ function httpUrl(href: string): string | null {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen }: ListRowProps) {
   const dir = directionOf(lang);
   const link = httpUrl(href);
+  const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
   return (
     <li className={styles.row}>
@@ -53,7 +62,26 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies }
           </span>
         )}
       </div>
-      {copies && <span className={styles.copies}>{copiesLabel(copies.copies, copies.outlets)}</span>}
+      {copies && (copies.byOutlet ? (
+        <details className={styles.disclosure} onToggle={event => {
+          if (event.currentTarget.open) onCopiesOpen?.();
+        }}>
+          <summary className={styles.copies}>{label}</summary>
+          <div className={styles.breakdown}>
+            <div>{strings.headlines.loadedCopies}</div>
+            <dl>
+              {copies.byOutlet.map(source => (
+                <div key={source.outlet} className={styles.source}>
+                  <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
+                  <dd>× {source.count} · {strings.headlines.first} <bdi>
+                    <Time at={source.firstAt} now={now} timeZone={timeZone} />
+                  </bdi></dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </details>
+      ) : <span className={styles.copies}>{label}</span>)}
     </li>
   );
 }

@@ -92,6 +92,9 @@ export function Shell({ children }: { children?: ReactNode }) {
         </div>}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
+          onCopiesOpen={() => {
+            if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
+          }}
           cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
         {children}
       </Panel>

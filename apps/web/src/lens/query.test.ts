@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
+import * as titleTables from "@globalens/lens/title-table";
 import { LensQuery } from "./query";
 import { TitleCache } from "./title-cache";
 import { areaGroups } from "./areas";
@@ -23,8 +24,60 @@ test("joins only exact in-cap identities, collapses copies, and sorts decoded ro
   expect(result.rows.map(row => row.key)).toEqual([1,3]);
   expect(result.rows[0]).toMatchObject({copies:1,outlets:2,title:"Synthetic morning report"});
   expect(result.rows[1]?.title).toBe("تقرير تجريبي");
+  expect(result.rows[1]?.byOutlet).toBeUndefined();
   expect(result.more).toBe(false);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+test("per-outlet counts and earliest times follow distinct matching identities across pages", async () => {
+  const article = (key: number, t: number, outlet: string, hash: string) => ({
+    key, iv: 123456, t, outlet, hash, title: "Synthetic dispatch", url: null, lang: 0,
+  });
+  const original = article(1, 100, "a.example", "same");
+  const pageOne = [
+    original, article(2, 90, "b.example", "same"),
+    ...Array.from({length: 49}, (_, n) => article(n + 10, n + 101, "solo.example", String(n))),
+  ];
+  const pageTwo = [
+    original, article(3, 60, "a.example", "same"), article(4, 210, "b.example", "same"),
+    {...article(5, 55, "wrong-language.example", "same"), lang: 1}, article(6, 45, "outside.example", "same"),
+    article(7, 40, "", "same"), article(8, 50, "  ", "same"),
+  ];
+  // The surrounding query still resolves actual object references and joins each returned identity to the cap.
+  const decoder = vi.spyOn(titleTables, "decodeCityTitles")
+    .mockReturnValueOnce(pageOne).mockReturnValueOnce(pageTwo);
+  const group = (rows: typeof pageOne, suffix: string) => ({
+    data: {points: {
+      iv: Uint32Array.from(rows, r => r.iv),
+      key: Uint32Array.from(rows, r => r.key),
+      lang: Uint8Array.from(rows, r => r.lang),
+      cell: Uint8Array.from(rows, () => 15),
+    }},
+    titles: {kind:"unit" as const, index:{cells:{15:{...ref, key:key.replace("c".repeat(32), suffix.repeat(32))}}}},
+  });
+  const groups = [group(pageOne,"a"),group(pageTwo.filter(r => r.key !== 6),"b")];
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  const unitVectors = (entry: (typeof groups)[number]) =>
+    Float32Array.from({length: entry.data.points.key.length * 3}, (_, i) => i % 3 === 0 ? 1 : 0);
+  const query = new LensQuery(base, groups, cap, unitVectors, fetcher, undefined, 0);
+  try {
+    const first = await query.next(new AbortController().signal);
+    const initial = first.rows.find(r => r.hash === "same");
+    expect(first.more).toBe(true);
+    expect(initial?.byOutlet).toEqual([
+      {outlet:"b.example",count:1,firstAt:90*60_000}, {outlet:"a.example",count:1,firstAt:100*60_000},
+    ]);
+    const next = await query.next(new AbortController().signal);
+    expect(next.more).toBe(false);
+    expect(next.rows[0]).toMatchObject({key:4,copies:5,outlets:2,byOutlet:[
+      {outlet:"",count:2,firstAt:40*60_000},
+      {outlet:"a.example",count:2,firstAt:60*60_000}, {outlet:"b.example",count:2,firstAt:90*60_000},
+    ]});
+    expect(initial?.byOutlet?.[0]?.count).toBe(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    decoder.mockRestore();
+  }
 });
 
 test("does not fetch a cell or a country shard for an empty cap", async () => {

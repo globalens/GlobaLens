@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
 const root = new URL("./fixtures/lens-feed/", import.meta.url);
 
-test("settling shows linked city titles and leaves country titles behind their group", async ({page, context}) => {
+test("settling shows linked city titles and leaves country titles behind their group", async ({page, context, isMobile}) => {
   await page.route("**/data/now.json", route => route.fulfill({path: new URL("now.json", root).pathname}));
   const reads: string[] = [];
   await page.route("**/data/live/**", async route => {
@@ -26,7 +27,36 @@ test("settling shows linked city titles and leaves country titles behind their g
   await expect(title).toHaveCount(1);
   await expect(title).toHaveAttribute("lang","en");
   await expect(title).toHaveAttribute("dir","ltr");
-  await expect(list.getByText("+1 copy · 2 outlets")).toBeVisible();
+  const copies = list.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await expect(copies).toBeVisible();
+  const beforeOpen = [...reads];
+  await context.setOffline(true);
+  if (isMobile) {
+    await copies.tap();
+    await expect(page.getByRole("button", {name:"Show more of the list"})).toHaveAttribute("aria-expanded","true");
+  } else {
+    await title.focus();
+    await page.keyboard.press("Tab");
+    await expect(copies).toBeFocused();
+    await page.keyboard.press("Enter");
+  }
+  const breakdown = list.getByRole("definition");
+  await expect(breakdown).toHaveCount(2);
+  await expect(breakdown.first()).toBeInViewport();
+  await expect(breakdown.last()).toBeInViewport();
+  for (const outlet of ["first.example","second.example"]) {
+    await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
+  }
+  await expect(copies.locator("..").locator("time")).toHaveCount(2);
+  const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
+  expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  if (isMobile) await copies.tap();
+  else await page.keyboard.press("Space");
+  await expect(breakdown).toHaveCount(0);
+  await context.setOffline(false);
+  expect(reads).toEqual(beforeOpen);
+  expect(opened).toBe(false);
+  await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
   const before = reads.filter(p=>p.includes("/titles/")).length;
   await list.getByRole("button",{name:/Country-level coverage.*XX/}).click();
@@ -34,6 +64,27 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
   await title.click();
   await expect.poll(()=>opened).toBe(true);
+});
+
+test("a retained headline keeps its disclosure on settle and starts closed on a new page", async ({page}) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await summary.click();
+  const region = page.getByRole("region", {name:"Headlines in the Lens"});
+  const details = region.locator("details[open]");
+  const retained = await details.elementHandle();
+  if (!retained) throw new Error("missing copy disclosure");
+  const initial = new URL(page.url()).searchParams.get("ll");
+  await page.getByRole("region", {name:"Interactive globe"}).press("ArrowRight");
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).not.toBe(initial);
+  await expect(region.locator("[aria-busy]").first()).toHaveAttribute("aria-busy", "false");
+  await expect(region.getByRole("term")).toHaveCount(2);
+  await expect(details).toHaveCount(1);
+  expect(await retained.evaluate(element => element.isConnected)).toBe(true);
+  await page.reload();
+  await expect(summary).toHaveCount(1);
+  await expect(details).toHaveCount(0);
 });
 
 for (const reduced of [false, true]) {

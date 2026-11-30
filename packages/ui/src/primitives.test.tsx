@@ -88,6 +88,17 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(row("ar")).toContain("+11 copies · 4 outlets");
   });
 
+  test("a missing source name is shown separately from distinct named outlets", () => {
+    const out = html(<ListRow title="مثال" lang="ar" href="" outlet="أخبار.example" at={t} now={t}
+      copies={{copies:2,outlets:1,byOutlet:[
+        {outlet:"أخبار.example",count:2,firstAt:t-60_000}, {outlet:"",count:1,firstAt:t},
+      ]}} />);
+    expect(out).toContain("+2 copies · 1 named outlet");
+    expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
+    expect(out).toContain("<dt>Outlet not reported</dt>");
+    expect(out).toContain("From loaded headlines");
+  });
+
   test("an unknown language falls back to dir=auto", () => {
     expect(row("und")).toMatch(/<a[^>]* lang="und"[^>]* dir="auto"/);
   });

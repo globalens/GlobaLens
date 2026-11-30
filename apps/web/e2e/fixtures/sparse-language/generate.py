@@ -1,6 +1,7 @@
-"""One invented Arabic row, written with the real point and title encoders for the browser test."""
+"""Invented Arabic copies, written with the real point and title encoders for the browser test."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -25,8 +26,13 @@ row = Article(
     url="https://arabic.example/synthetic",
     title_hash=sha256(text.encode()).digest()[:8],
 )
-points = point_shard([row])
-titles, _ = title_shards([row])
+rows = [
+    row,
+    replace(row, key=row.key + 1, t=row.t - 7, url="https://arabic.example/earlier"),
+    replace(row, key=row.key + 2, t=row.t - 3, outlet="ثان.example", url="https://second.example/synthetic"),
+]
+points = point_shard(rows)
+titles, _ = title_shards(rows)
 (root / "points.arrow").write_bytes(points.data)
 (root / "titles.arrow").write_bytes(titles[0].data)
 (root / "segments.json").write_text(
