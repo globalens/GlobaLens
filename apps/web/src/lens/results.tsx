@@ -14,6 +14,7 @@ export interface LensResultsProps<T extends TitleEntry> {
   vectorsFor: (entry: T) => Float32Array;
   cap: LensCap | null;
   moving: boolean;
+  language?: number | null;
   limited: boolean;
   areaCodes: readonly AreaCode[];
 }
@@ -36,7 +37,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, area}:
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode}) {
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -68,7 +69,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -78,7 +79,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       abort.abort();
       active.current = null;
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language]);
 
   const copy = strings.headlines;
   return (
@@ -117,20 +118,20 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 }
 
 export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
-  const groups = useMemo(() => areaGroups(view.entries, areaCodes), [view.entries, areaCodes]);
-  const [opened, setOpened] = useState<{cap: LensCap; group: AreaCode} | null>(null);
+  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
+  const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
     <section aria-label={copy.list}>
-      <ResultsPage {...view} />
+      <ResultsPage key={view.language ?? "all"} {...view} />
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
-        const expanded = opened !== null && opened.cap === view.cap &&
+        const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
           opened.group.kind === group.kind && opened.group.code === group.code;
         return (
           <div className={styles.group} key={key}>
             <button type="button" aria-expanded={expanded} disabled={view.moving} onClick={() => {
-              if (view.cap) setOpened(expanded ? null : {cap:view.cap, group:{kind:group.kind, code:group.code}});
+              if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.code}</bdi><span>{group.count}</span>
