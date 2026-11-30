@@ -2,7 +2,7 @@
 // guessed from the time-zone offset, painted before React loads.
 import { expect, test } from "@playwright/test";
 
-import { serveNow, nowJson } from "./support";
+import { serveNow, nowJson, withoutWebGL2 } from "./support";
 
 for (const [zone, file, lon] of [
   ["Europe/Kyiv", "e030.svg", "30"],
@@ -76,9 +76,11 @@ test("the globe is centred in the area the panel or drawer leaves", async ({ pag
 // which sets data-webgl="ready" on the globe layout. Here the attribute is set directly.
 for (const motion of ["no-preference", "reduce"] as const) {
   test(`WebGL ready: the SVG globe fades out (${motion === "reduce" ? "a cut under reduced motion" : "400 ms"})`, async ({ page }) => {
+    await withoutWebGL2(page);
     await page.emulateMedia({ reducedMotion: motion });
     await serveNow(page, { body: nowJson(Date.now()) });
     await page.goto("/");
+    await expect(page.locator("[data-webgl]")).toHaveAttribute("data-webgl", "unavailable");
     const globe = page.locator("#gl-first-paint");
     await expect(globe).toHaveCSS("opacity", "1");
     const duration = await globe.evaluate((img) => getComputedStyle(img).transitionDuration);

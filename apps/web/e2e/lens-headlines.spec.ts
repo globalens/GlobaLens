@@ -53,12 +53,17 @@ for (const reduced of [false, true]) {
     await expect(original).toHaveCount(1);
     const globe = page.getByRole("region",{name:"Interactive globe"});
     await globe.focus();
-    for (let n = 0; n < 7 && await original.count(); n++) {
-      const position = page.getByLabel("Lens centre");
-      const before = await position.textContent();
+    // The HUD moves every frame. The share URL changes only after the pan settles.
+    // Complete each pan until the 3,000 km cap is clear of the fixture at 30° E, 20° N.
+    const sharedCenter = () => new URL(page.url()).searchParams.get("ll");
+    let longitude = 30;
+    for (let n = 0; n < 7 && longitude < 75; n++) {
+      const before = sharedCenter();
       await globe.press("ArrowRight");
-      await expect(position).not.toHaveText(before ?? "");
+      await expect.poll(sharedCenter).not.toBe(before);
+      longitude = Number(sharedCenter()?.split(",")[1]);
     }
+    expect(longitude).toBeGreaterThanOrEqual(75);
     await expect(original).toHaveCount(0);
     expect(await page.locator("html").getAttribute("data-headline-exit")).toBe(reduced ? null : "seen");
   });
