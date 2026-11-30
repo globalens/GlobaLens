@@ -42,11 +42,15 @@ def poll_batch(
         poller.poll_once(conn, get=listings.__getitem__, now=now)
 
 
-def main(role: str) -> None:
+def main(role: str, restarted: bool) -> None:
     fixture = json.loads((STATE / "fixture.json").read_bytes())
     hour = datetime.fromisoformat(fixture["hour"])
     times = {1: hour, 2: hour + timedelta(minutes=55), 3: hour + timedelta(hours=1, minutes=16)}
-    store = FolderStore(Path("/data/store"))
+    store = (
+        importlib.import_module("worker.__main__").configured_store(role)
+        if role != "poll" and os.environ.get("CAPACITY_TRANSFER_TLS") == "1"
+        else FolderStore(Path("/data/store"))
+    )
     plane = dataplane.DataPlane(dataplane.lake_reader(store.get)) if role == "publish" else None
 
     def fetch(url: str) -> bytes:
@@ -58,8 +62,12 @@ def main(role: str) -> None:
     with connect(os.environ["GL_DATABASE_URL"]) as conn:
         if role == "publish" and not publish.lock(conn):
             raise RuntimeError("a second publisher holds this benchmark's database lock")
+        if restarted:
+            (STATE / f"restarted-{role}").touch()
         polled = 0
         while True:
+            if role != "poll" and not restarted and (STATE / "restart-clients").is_file():
+                return  # release DB connection and publisher lock before replacing this process
             stage = current_stage()
             if stage:
                 now = times[stage]
@@ -95,7 +103,8 @@ def main(role: str) -> None:
 if __name__ == "__main__":
     importlib.import_module("worker.__main__")  # include the production CLI’s eager imports
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], "--restarted" in sys.argv)
+        os.execv(sys.executable, [sys.executable, __file__, sys.argv[1], "--restarted"])
     except Exception:
         (STATE / "failed").touch()
         raise
