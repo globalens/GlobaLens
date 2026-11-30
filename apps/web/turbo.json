@@ -12,7 +12,7 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/ui/src/**", "!public/globe/**", "!out/**", "!test-results/**"]
     },
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/ui/src/**", "!public/globe/**", "!out/**", "!test-results/**"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/prov/sources.yml", "$TURBO_ROOT$/db/seedgen.py", "$TURBO_ROOT$/packages/ui/src/**", "!public/globe/**", "!out/**", "!test-results/**"],
       "outputs": ["out/**", "public/globe/**"]
     }
   }

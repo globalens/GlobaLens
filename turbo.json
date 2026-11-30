@@ -17,7 +17,10 @@
       "persistent": true
     },
     "e2e": {
-      "cache": false
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ]
     },
     "//#lint": {
       "inputs": [
@@ -28,7 +31,9 @@
         "!**/__pycache__/**",
         "!**/.ruff_cache/**",
         "deploy/**",
-        "packages/ui/scripts/**"
+        "packages/ui/scripts/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**"
       ]
     },
     "//#typecheck": {
@@ -41,7 +46,9 @@
         "!**/.ruff_cache/**",
         "deploy/**",
         "packages/ui/scripts/**",
-        "packages/gdelt/src/**"
+        "packages/gdelt/src/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**"
       ]
     },
     "//#test": {
@@ -64,7 +71,9 @@
         "packages/ui/src/fonts.json",
         "packages/ui/src/langs.json",
         "packages/ui/package.json",
-        "packages/gdelt/src/**"
+        "packages/gdelt/src/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**"
       ],
       "env": [
         "GLOBALENS_FIXTURE_WEEK"

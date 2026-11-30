@@ -30,6 +30,7 @@ from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -71,6 +72,13 @@ class Source:
 
 
 @dataclass(frozen=True)
+class RegistryEntry:
+    row: Source
+    name: str
+    terms_url: str
+
+
+@dataclass(frozen=True)
 class Gap:
     stream: str
     first_stamp: datetime
@@ -82,7 +90,7 @@ class Gap:
 # --- prov/sources.yml ----------------------------------------------------------------------
 
 
-def load_sources(path: Path) -> list[Source]:
+def load_registry(path: Path) -> list[RegistryEntry]:
     try:
         document: object = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as error:
@@ -95,11 +103,11 @@ def load_sources(path: Path) -> list[Source]:
     if not isinstance(entries, list) or not entries:
         raise SeedError(f"{path}: `sources` must be a list with at least one entry")
 
-    sources: list[Source] = []
+    sources: list[RegistryEntry] = []
     for number, entry in enumerate(cast("list[object]", entries), start=1):
         source = read_source(mapping(entry, f"{path}: entry {number}"), f"{path}: entry {number}")
-        if any(source.source_id == earlier.source_id for earlier in sources):
-            raise SeedError(f"{path}: source_id {source.source_id!r} appears twice")
+        if any(source.row.source_id == earlier.row.source_id for earlier in sources):
+            raise SeedError(f"{path}: source_id {source.row.source_id!r} appears twice")
         sources.append(source)
     return sources
 
@@ -114,7 +122,7 @@ def mapping(value: object, where: str) -> dict[str, object]:
     return cast("dict[str, object]", items)
 
 
-def read_source(entry: dict[str, object], where: str) -> Source:
+def read_source(entry: dict[str, object], where: str) -> RegistryEntry:
     missing = sorted((SOURCE_KEYS | OTHER_KEYS) - set(entry))
     unknown = sorted(set(entry) - SOURCE_KEYS - OTHER_KEYS)
     if missing:
@@ -137,7 +145,15 @@ def read_source(entry: dict[str, object], where: str) -> Source:
             f"{where}: source_id {text['source_id']!r} must be lower-case letters and digits,"
             " joined by `-` or `.`"
         )
-    return Source(
+    url = urlsplit(text["terms_url"])
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.password is not None
+    ):
+        raise SeedError(f"{where}: terms_url must be a public HTTPS URL")
+    row = Source(
         source_id=text["source_id"],
         licence=text["licence"],
         redistribute_ok=flags["redistribute_ok"],
@@ -146,6 +162,7 @@ def read_source(entry: dict[str, object], where: str) -> Source:
         attribution_text=text["attribution_text"],
         verified_on=verified_on,
     )
+    return RegistryEntry(row, text["name"], text["terms_url"])
 
 
 def text_value(value: object, where: str) -> str:
@@ -229,7 +246,7 @@ def stamp(text: str, path: Path) -> datetime:
 def load_rows(root: Path) -> dict[str, Sequence[Source | Gap]]:
     return {
         "ingest.known_gap": load_gaps(root / GAP_DIR),
-        "prov.source": load_sources(root / SOURCES),
+        "prov.source": [entry.row for entry in load_registry(root / SOURCES)],
     }
 
 
@@ -349,6 +366,7 @@ def main(arguments: list[str]) -> int:
     commands.add_parser("check", help="exit 1 if the migration's seed differs from its sources")
     commands.add_parser("write", help="rewrite the seed rows in the migration")
     commands.add_parser("json", help="print the rows as JSON")
+    commands.add_parser("credits", help="print source credits for the static attributions page")
     one_table = commands.add_parser("render", help="print the SQL for one table")
     one_table.add_argument("table", choices=TABLES)
     options = parser.parse_args(arguments)
@@ -364,6 +382,19 @@ def main(arguments: list[str]) -> int:
             return check(root)
         if command == "write":
             return write(root)
+        if command == "credits":
+            rows = [
+                {
+                    "source_id": entry.row.source_id,
+                    "name": entry.name,
+                    "terms_url": entry.terms_url,
+                    "licence": entry.row.licence,
+                    "attribution_text": entry.row.attribution_text,
+                }
+                for entry in load_registry(root / SOURCES)
+            ]
+            print(json.dumps(rows, ensure_ascii=False))
+            return 0
         if command == "json":
             print(json.dumps(as_data(root), indent=2, ensure_ascii=False))
             return 0

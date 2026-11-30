@@ -289,3 +289,14 @@ def test_a_repeated_source_id_is_an_error(copy: Path) -> None:
     result = seedgen("json", root=copy)
     assert result.returncode == 2
     assert "test-source" in result.stderr
+
+
+def test_web_credits_and_database_share_the_registry(copy: Path) -> None:
+    credits = seedgen("credits", root=copy)
+    assert credits.returncode == 0, credits.stderr
+    values = json.loads(credits.stdout)
+    seed = json.loads(seedgen("json", root=copy).stdout)["prov.source"]
+    assert [(v["source_id"], v["licence"], v["attribution_text"]) for v in values] == [
+        (row["source_id"], row["licence"], row["attribution_text"]) for row in seed
+    ]
+    assert all(v["name"] and v["terms_url"].startswith("https://") for v in values)

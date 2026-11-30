@@ -1,0 +1,22 @@
+.page { height: 100%; overflow: auto; background: var(--color-void); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 clamp(16px, 5vw, 72px); border-bottom: 1px solid var(--color-border-country); }
+.bar a { display: inline-flex; align-items: center; min-height: 48px; text-decoration: none; }
+.bar a:hover { text-decoration: underline; }
+.brand { gap: 8px; font: var(--type-headline-sm); }
+.brand i { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--color-lens-500); border-radius: 50%; }
+.brand i::after { content: ""; width: 4px; height: 4px; background: var(--color-lens-500); border-radius: 50%; }
+.bar nav { display: flex; gap: 20px; color: var(--color-text-2); font: var(--type-ui); }
+.content { max-width: 780px; margin: 0 auto; padding: clamp(40px, 9vh, 90px) 24px 72px; }
+.content h1 { margin: 0; font: 500 clamp(36px, 6vw, 62px)/1.06 var(--font-title); letter-spacing: -.025em; }
+.content .intro { margin: 22px 0 42px; max-width: 60ch; color: var(--color-text-2); font: 400 18px/1.55 var(--font-ui); }
+.content section, .sources > div { padding: 20px 0; border-top: 1px solid var(--color-border-country); }
+.content h2, .sources dt { margin: 0; font: var(--type-headline); }
+.content section p, .sources dd { color: var(--color-text-2); line-height: 1.6; }
+.content section p { max-width: 70ch; margin: 10px 0 0; }
+.content a { color: var(--color-lens-300); text-underline-offset: 3px; }
+.sources { margin: 0; }
+.sources dd { margin: 8px 0 0; }
+.sources dd p { margin: 0; }
+.sources dd a { display: inline-block; margin-top: 5px; }
+
+@media (max-width: 480px) { .bar { flex-wrap: wrap; gap: 0 12px; } .bar nav { gap: 12px; } }

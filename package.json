@@ -8,9 +8,9 @@
     "node": ">=26.13.0 <27"
   },
   "scripts": {
-    "lint": "uv run --no-sync ruff check .claude/hooks .github/tests bench db deploy packages/ui/scripts && uv run --no-sync ruff format --check .claude/hooks .github/tests bench db deploy packages/ui/scripts",
-    "typecheck": "pyright -p . .claude/hooks .github/tests bench db deploy packages/ui/scripts",
-    "test": "uv run --no-sync pytest .claude/hooks/tests .github/tests db/tests/unit deploy/tests/unit packages/ui/scripts/tests"
+    "lint": "uv run --no-sync ruff check .claude/hooks .github/tests apps/jobs bench db deploy packages/ui/scripts && uv run --no-sync ruff format --check .claude/hooks .github/tests apps/jobs bench db deploy packages/ui/scripts",
+    "typecheck": "pyright -p . .claude/hooks .github/tests apps/jobs bench db deploy packages/ui/scripts",
+    "test": "uv run --no-sync pytest .claude/hooks/tests .github/tests db/tests/unit apps/jobs deploy/tests/unit packages/ui/scripts/tests"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

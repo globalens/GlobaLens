@@ -81,6 +81,7 @@ export const strings = {
     paused: "Live updates paused; history and cached pages still work",
   },
   attribution: {
+    sources: "Sources",
     label: "Sources",
     gdelt: "GDELT",
     gdeltTitle: "Source: The GDELT Project",
@@ -139,3 +140,20 @@ export function dataAgeLabel(minutes: number): string {
   if (n < 1440) return `Data ${Math.floor(n / 60)} h old`;
   return `Data ${Math.floor(n / 1440)} d old`;
 }
+
+/** Copy for the static information pages. */
+export const information = {
+  about: "About GlobaLens",
+  sourcesHeading: "Sources and attributions",
+  sourcesIntro: "GDELT supplies the news records. The map combines public geographic data with tiles from the sources below.",
+  privacyHeading: "Privacy",
+  privacyIntro: "You can explore the globe without an account. The app sets no cookies and collects no browsing analytics.",
+  visitHeading: "Reading the globe",
+  requests: "Your browser asks the site and its data host for the map, coverage and headline files it needs. Filtering and ranking happen in your browser. The requested files can indicate which part of the world you are viewing.",
+  sharedLink: "A shared link includes the map centre, zoom and selected language. Anyone who receives the link can open that view.",
+  tilesHeading: "Map tiles",
+  tiles: "At detailed zoom levels, your browser requests tiles directly from OpenFreeMap. If the GlobaLens basemap is unavailable, OpenFreeMap can also supply the wider view. Its service receives your IP address and the tile coordinates it needs to return the map.",
+  providerPolicy: "Read OpenFreeMap’s privacy policy",
+  headlinesHeading: "Opening a headline",
+  headlines: "GlobaLens displays the original headline, outlet and source link from GDELT. Selecting a headline takes you to the publisher’s website, where its own privacy policy applies.",
+} as const;

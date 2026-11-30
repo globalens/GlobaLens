@@ -1,5 +1,6 @@
 // The credits on the map (plan §4 and §7: GDELT is attributed in the UI; prov/sources.yml). The
 // first paint draws Natural Earth's land; the basemap's own credits join with task 18.
+import Link from "next/link";
 import { strings } from "@globalens/ui";
 import { useGlobeStage } from "../globe/provider";
 
@@ -25,6 +26,7 @@ export function Attribution() {
         </> : <a href="https://protomaps.com/">{strings.attribution.protomaps}</a>}
         {" · "}<a href="https://www.openstreetmap.org/copyright">{strings.attribution.osm}</a>
       </>}
+      {" · "}<Link href="/attributions" prefetch={false}>{strings.attribution.sources}</Link>
     </p>
   );
 }
