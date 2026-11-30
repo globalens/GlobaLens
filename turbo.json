@@ -25,6 +25,7 @@
     "//#lint": {
       "inputs": [
         ".claude/hooks/**",
+        "metrics/**",
         ".github/tests/**",
         "bench/**",
         "db/**",
@@ -39,6 +40,7 @@
     "//#typecheck": {
       "inputs": [
         ".claude/hooks/**",
+        "metrics/**",
         ".github/tests/**",
         "bench/**",
         "db/**",
@@ -54,6 +56,8 @@
     "//#test": {
       "inputs": [
         ".claude/hooks/**",
+        "metrics/**",
+        "README.md",
         ".claude/settings.json",
         ".devcontainer/Dockerfile",
         ".github/**",
