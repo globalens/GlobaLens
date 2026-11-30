@@ -25,7 +25,7 @@ test("no data plane: the failed state, and Retry recovers", async ({ page }) => 
   // A first load that failed has no last good data to name.
   await expect(panel(page).getByText(/Showing data from/)).toHaveCount(0);
   fail = false;
-  await panel(page).getByRole("button", { name: STRINGS.retry }).click();
+  await panel(page).getByRole("button", { name: STRINGS.retry, exact: true }).click();
   await expect(panel(page).getByText(STRINGS.failed)).toHaveCount(0);
 });
 
@@ -54,7 +54,7 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
   await page.clock.fastForward(10_000);
   await expect(panel(page).getByText(STRINGS.failed)).toBeVisible();
   await expect(panel(page).locator("time")).toHaveAttribute("datetime", "2026-11-14T14:10:00.000Z");
-  await panel(page).getByRole("button", { name: STRINGS.retry }).click();
+  await panel(page).getByRole("button", { name: STRINGS.retry, exact: true }).click();
   await expect(panel(page).getByText(STRINGS.failed)).toHaveCount(0);
   expect(requests).toBe(3);
 });
