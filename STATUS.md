@@ -11,16 +11,14 @@ Last updated: 30 November 2026.
 
 **30 November 2026.** The owner authorizes Codex and its subagents to push branches and open pull requests. The owner alone merges, approves spending or a paid service, changes production (including applies, deployments and servers), and authorizes publication beyond a PR. Keep credentials and personal details out of commits, PRs and logs.
 
-| When | What the owner can decide | Recommendation and what it unlocks |
+| Priority | Owner action | Why / recommendation |
 |---|---|---|
-| First | [CI #14](https://github.com/globalens/GlobaLens/pull/14) and the GitHub settings | Review and merge CI first, then require `ci-ok` on main with the merge queue and install Renovate for this repo. GitHub shows main unprotected. The failed Claude review is advisory in the workflow. Refresh its private token if you want that review before merge. |
-| Product | [Data #16](https://github.com/globalens/GlobaLens/pull/16) and [shell #22](https://github.com/globalens/GlobaLens/pull/22) | Review the publisher fence line by line. Keep the write limits and measure split stamps over a longer local run before changing freshness or shard layout. Merge after conflicts and checks are resolved. The shell can be reviewed now. Confirm headers, unknown-story routing and preview URLs on an owner-authorized Cloudflare preview before accepting ADR-0006. |
-| Infrastructure review | [Storage #19](https://github.com/globalens/GlobaLens/pull/19) and [node #21](https://github.com/globalens/GlobaLens/pull/21) | Accept the infra workspace and policy checks, and prepare a protected CI apply workflow. Prefer one worker pending a measured memory budget including the publisher. These choices unblock integration of the node and buckets. |
-| Device | Name an available mid-range Android phone and confirm access for a measured run | Prefer a phone already available. This settles Q2, allows final sign-off on the P1 note and unlocks the renderer decision, ADR-0002 and the phase tag. |
-| Before hosting | Enable R2, escrow bootstrap keys, authorize the one-time bootstrap and protected CI storage apply, set up Healthchecks.io and approve the OVH order | Wait for a working local read path and the exact monthly quote against §14. R2 needs a card even inside its free allowance. These steps unlock the hosted checks, rebuild rehearsal, spend panel and seven-day soak. Keep the no-domain decision. |
-| At close | Review the kernel, polish and measured gates, record the explain-back, authorize the tag, devlog and other public artifacts | Authorize release once P1 §11 and the every-phase checklist have evidence. |
-
-Drafts [#23](https://github.com/globalens/GlobaLens/pull/23) and [#24](https://github.com/globalens/GlobaLens/pull/24) are with engineering. Bring them here for merge when their checks pass.
+| Tonight | Review [#31 into #14](https://github.com/globalens/GlobaLens/pull/31), then [#14 into main](https://github.com/globalens/GlobaLens/pull/14). Enable required `ci-ok`, merge queue and Renovate. | Unlocks CI for the other branches. #31 removes the expiring exception and passed `ci-ok`. The Claude review token is optional for this gate. |
+| Product | Review the [publisher fence](https://github.com/globalens/GlobaLens/pull/16) and [Lens cap math](https://github.com/globalens/GlobaLens/pull/33) line by line. | Keep the write limits while we measure late arrivals. Approve [the source-row identity revision](https://github.com/globalens/GlobaLens/pull/32) before P2 to preserve distinct articles. |
+| Integration | Review the stacked PRs in the table below, child before parent. | Accept the infra workspace and protected CI apply path. Prefer one worker pending the publisher’s memory measurement. Keep the shell hosting ADR proposed until hosted headers, 404 and previews pass. |
+| Device | Name a mid-range Android phone you own or can borrow and confirm access. | Unlocks the phone spike, final P1 design sign-off and renderer decision. |
+| Before hosting | Approve the R2 card and key escrow, bootstrap, protected CI apply, Healthchecks.io and the OVH order. | Wait for the local Lens and a current monthly quote within §14. Unlocks hosted measurements, rebuild, bill and seven-day soak. |
+| At close | Review polish and explain the kernel, then authorize release artifacts and tag. | Publish after P1 §11 and the every-phase checklist pass. |
 
 ## The project in brief
 
@@ -51,15 +49,17 @@ We are in **Phase 1 of 10, First Light**: a walking skeleton on real data.
 
 ### Open pull requests
 
-GitHub snapshot on 30 November. Only #14 reports check runs. The other PRs need checks on their integrated heads after CI lands.
+GitHub snapshot on 30 November. The basemap build on #30 and `ci-ok` on #31 passed on GitHub. Run the shared checks on each integrated head once CI lands on main. #26 holds this status update.
 
 | PR | Task | Current evidence |
 |---|---|---|
-| [#14](https://github.com/globalens/GlobaLens/pull/14) | 5, CI | `ci-ok` passed. Its dependencies are the affected checks, full tests, zizmor and OSV. Claude review runs independently and failed. |
-| [#16](https://github.com/globalens/GlobaLens/pull/16) | 11, data plane | Conflicts with main. Its ledger contains local-store replay and live-feed measurements. Late streams exceeded the planned write ceilings and some hourly title objects exceed one Lens read allowance. |
-| [#19](https://github.com/globalens/GlobaLens/pull/19) | 6, storage | Includes the protected buckets and source/plan policies. Its runbook defers the private exports bucket to P2, but the P1 rebuild needs a private backup destination. |
+| [#14](https://github.com/globalens/GlobaLens/pull/14) | 5, CI | `ci-ok` passed. Its dependencies are the affected checks, full tests, zizmor and OSV. Claude review runs independently and failed on #14. [#31](https://github.com/globalens/GlobaLens/pull/31) updates the lint dependencies and removes the minimatch exception. |
+| [#16](https://github.com/globalens/GlobaLens/pull/16) | 11, data plane | Conflicts with main. Late streams exceeded the planned write ceilings and some hourly title objects exceed one Lens read allowance. [#27](https://github.com/globalens/GlobaLens/pull/27) resumes oversized title objects. [#37](https://github.com/globalens/GlobaLens/pull/37) loads point and area shards within the tested mobile budgets. Hosted CORS, write limits and the complete title interaction remain open. |
+| [#19](https://github.com/globalens/GlobaLens/pull/19) | 6, storage | Includes the protected buckets and source/plan policies. Its runbook defers the private exports bucket to P2, but the P1 rebuild needs a private backup destination. [#29](https://github.com/globalens/GlobaLens/pull/29) defines it and passes local validation. |
 | [#21](https://github.com/globalens/GlobaLens/pull/21) | 7, paid node | Compose has the poller and two workers. The publisher service, its measured memory limit and the R2 object store still need integration. |
-| [#22](https://github.com/globalens/GlobaLens/pull/22) | 12, shell | Has the static export, first-paint SVG and feed status. Showing real place-specific headlines still needs layers and the Lens. |
+| [#22](https://github.com/globalens/GlobaLens/pull/22) | 12–14, shell and reader | [#28](https://github.com/globalens/GlobaLens/pull/28) handles stalled refresh and invalid timestamps. [#34](https://github.com/globalens/GlobaLens/pull/34) fixes an intermittent CSP browser test. [#35](https://github.com/globalens/GlobaLens/pull/35) serves real HTTP ranges in local preview. [#36](https://github.com/globalens/GlobaLens/pull/36) decodes point and area columns in the browser. App-level rendering and the headline drawer are in progress. |
+| [#32](https://github.com/globalens/GlobaLens/pull/32) | Plan revision 10 | The private fixture week confirms that multiple distinct articles can share an upstream record ID. The proposed key preserves the source occurrence through ingestion, joins and evaluation. A PostgreSQL replay checked retry and stream isolation. |
+| [#33](https://github.com/globalens/GlobaLens/pull/33) | 14, Lens kernel | Spherical membership verified against independent distance calculations at poles, the date line and ordinary positions. The kernel and walkthrough await owner review. |
 
 ### ADR numbers already claimed
 
@@ -72,27 +72,18 @@ GitHub snapshot on 30 November. Only #14 reports check runs. The other PRs need 
 | 0006, 0016 to 0020 | #22 |
 | 0021 | #23 (task 18) |
 
-A new ADR takes 0022 or later.
+0022 is on #36 for browser Arrow decoding. 0023 is reserved for the globe runtime. New work takes 0024 or later.
 
 ### Draft pull requests
 
 This is unfinished work, pushed so that any agent can continue it.
 
-- **[#23](https://github.com/globalens/GlobaLens/pull/23), task 18, the basemap.** The owner approved its plan: tippecanoe for the admin polygons, and a spare style past zoom 7 (no roads or built-up areas).
-  - Written so far: the style, its fallbacks, the build image and scripts, and the join to GDELT's location codes.
-  - 80 of 86 tests pass. The six failures wait on `pins.json`.
-  - Left to do:
-    - finish the Serbia code fix;
-    - fill `pins.json`;
-    - write the workflow and ADR-0021;
-    - add the `prov/sources.yml` entries;
-    - run `mise run check`.
-  - Its description is the full hand-over.
+- **[#23](https://github.com/globalens/GlobaLens/pull/23), basemap.** [#30](https://github.com/globalens/GlobaLens/pull/30) completes the local build, verified pins, geometry aliases and provenance. Both archive builds matched. Chromium exercised the zoom seam and single-source fallbacks. The hosted build passed. Merge the child before the draft parent after reviewing the pins and ADR-0021. Add `basemap.yml` to #14’s workflow inventory when integrating. The reviewed archives are also preserved in the project’s private local fixture cache. R2 delivery and app-level rendering remain open.
 - **[#24](https://github.com/globalens/GlobaLens/pull/24), uv's rolling `exclude-newer`.** It lets Renovate's PyPI updates lock, and touches ADR-0001, ADR-0008, `pyproject.toml` and `uv.lock`. It waits for #14. Then it needs a rebase and the two small edits listed in its description.
 
 ### Phase 1 acceptance
 
-At main commit `4c8bb30`, the uncached `mise run check` passed with the private fixture week enabled. The SQL suite passed on disposable PostgreSQL 18. The desktop summary was recalculated from its saved run files.
+At main commit `4c8bb30`, the uncached `mise run check` passed with the private fixture week enabled. The full `mise run test` passed, including both the migration and worker crash-history suites on disposable PostgreSQL 18. The desktop summary was recalculated from its saved run files. A local Chromium decode of the publisher's compressed Arrow streams matched PyArrow for points, areas and titles. #27's full database suite also passed. #35's preview served exact slices of a real PMTiles archive and a country title object. Local replay of the point-window loader stayed within the mobile point and increment budgets across two complete days. Historical pointers for those incremental passes were reconstructed from the preserved manifests. The final pointers came from the publisher. Hosted delivery and mobile interaction still need measurement.
 
 Use [the six P1 gates and close checklist](docs/design/p1.md#11-definition-of-done). Each gate is open.
 
@@ -105,15 +96,24 @@ Use [the six P1 gates and close checklist](docs/design/p1.md#11-definition-of-do
 | Lens | A reader can rotate to a covered place, distinguish points from areas, read deduplicated titles and open their sources. |
 | Render decision | The checked-in desktop measurements reproduce with `node lab/p1-render/tools/summarise.mjs desktop`. The reference phone, measured mobile runs and ADR-0002 are outstanding. |
 
+### Integrating the open branches
+
+A local checkout combining the seven original PRs and their follow-ups through #36 passed the uncached `mise run check` with the private week. The shared branches still need these resolutions as they land.
+
+- Preserve the thin `CLAUDE.md` pointer on main and carry #16's publisher-fence rule into `AGENTS.md`.
+- Combine root check scripts, Turbo inputs, mise tasks and package exports from both parents. Regenerate the lockfiles from the resulting manifests.
+- When the basemap joins CI, include `basemap.yml` in the tested workflow inventory. When #21 joins CI, its `db/Dockerfile` becomes the PostgreSQL pin that Renovate tracks. The SQL test builds that file. Retire the custom scanner for the former Python pin and test this relationship.
+- When #24 joins CI, reconcile the Renovate description and ADR-0011 with uv's rolling release cutoff.
+
 ## What's next
 
-1. Integrate CI first. Reconcile each branch with main in its own checkout, carry #16's publisher rule into `AGENTS.md`, and run the whole gate on the revised head. Resolve #14's minimatch exception before it expires on 14 December.
+1. Integrate CI first. Reconcile each branch with main in its own checkout, carry #16's publisher rule into `AGENTS.md`, and run the whole gate on the revised head. Use #31 to retire the exception before it expires on 14 December.
 2. In parallel, exercise the publisher-to-browser path locally. Check the actual Arrow schemas, correct feed failure/retry behaviour, range reads for large title objects, multilingual text direction, and point versus area rendering. Use the shell and producer PR heads while their merges wait. Build layers, the Lens and controls in that order.
-3. Finish the basemap pins, provenance, dual-architecture build support and the overzoom check on a separate branch. Confirm the asset bytes before changing pins.
+3. Connect the reproducible basemap from #30 to the app. Check the overzoom fallback through the normal browser entry point and keep the phone timing gate open.
 4. Join the publisher, object store and node, measure their combined memory use, and make the private backup/restore path testable. Author the CI workflows as code. Hosted measurements, deploy, rebuild and the soak follow owner authorization.
-5. Finish the pages, cost panel and close checklist. Resolve translated record-ID collisions before introducing P2's article uniqueness constraint.
+5. Finish the pages, cost panel and close checklist. Apply the reviewed identity decision in #32 before introducing P2’s article uniqueness constraint.
 
-**Tool choices for this handoff.** Keep the existing desktop spike, publisher fixtures and static shell. They can prove the interfaces locally. Cloudflare documents a [local public bucket endpoint](https://developers.cloudflare.com/r2/buckets/public-buckets/) for HTTP behaviour. Live headers, routing, range responses and costs still need a hosted check. Use [GitHub required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) as the shared merge gate. In Codex, run the reviewed `mise run check` before calling work verified and record the command and any skips in the PR. The Claude production guard and stop hook run only in Claude. Codex follows the same production restrictions explicitly. Restrict production credentials to protected environments; a local command hook alone cannot enforce them across tools.
+**Tool choices for this handoff.** Keep the desktop spike, publisher fixtures and static shell. Exercise HTTP ranges locally with #35. Cloudflare's [public bucket documentation](https://developers.cloudflare.com/r2/buckets/public-buckets/) describes the rate-limited, uncached `r2.dev` endpoint. Hosted checks must still cover headers, routing, range responses and cost. Use [GitHub required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) as the shared merge gate. In Codex, run the reviewed `mise run check` before calling work verified and record the command and any skips in the PR. The Claude production guard and stop hook run only in Claude. Codex follows the production restrictions explicitly. Keep production credentials in protected CI environments.
 
 ## The phases
 
