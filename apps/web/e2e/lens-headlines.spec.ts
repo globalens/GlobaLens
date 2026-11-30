@@ -123,3 +123,30 @@ for (const reduced of [false, true]) {
     expect(await page.locator("html").getAttribute("data-headline-exit")).toBe(reduced ? null : "seen");
   });
 }
+
+test("the copy count stays inside its disclosure when phone text is doubled", async ({page,isMobile}) => {
+  test.skip(!isMobile,"mobile user text scaling");
+  await page.setViewportSize({width:320,height:568});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const more = page.getByRole("button",{name:"Show more of the list"});
+  await more.press("Enter");
+  const copies = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await expect(copies).toBeAttached();
+  const original = await copies.evaluate(el => getComputedStyle(el).fontSize);
+  await page.evaluate(() => {
+    const sheet = document.styleSheets[0];
+    if (!sheet) throw new Error("Missing stylesheet");
+    sheet.insertRule("* { -webkit-text-size-adjust: 200% !important; text-size-adjust: 200% !important }",sheet.cssRules.length);
+  });
+  await expect.poll(() => copies.evaluate(el=>Number.parseFloat(getComputedStyle(el).fontSize)))
+    .toBeGreaterThan(Number.parseFloat(original)*1.95);
+  await expect.poll(() => copies.evaluate(el=>{
+    const bounds=el.getBoundingClientRect(), span=el.querySelector("span");
+    if (!span) return false;
+    const range=document.createRange();
+    range.selectNodeContents(span);
+    return [...range.getClientRects()].every(r=>r.top >= bounds.top-1 && r.bottom <= bounds.bottom+1 &&
+      r.left >= bounds.left-1 && r.right <= bounds.right+1);
+  })).toBe(true);
+});

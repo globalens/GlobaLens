@@ -76,6 +76,8 @@ a.title:focus-visible {
 
 summary.copies {
   position: relative;
+  height: auto;
+  max-width: 100%;
   cursor: pointer;
   min-height: 24px;
   width: fit-content;
