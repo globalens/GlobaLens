@@ -27,7 +27,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
-EXPECTED_WORKFLOWS = {"ci.yml", "claude-review.yml", "codeql.yml", "release-please.yml"}
+EXPECTED_WORKFLOWS = {
+    "basemap.yml",
+    "ci.yml",
+    "claude-review.yml",
+    "codeql.yml",
+    "release-please.yml",
+}
 
 # GitHub's permission scopes for GITHUB_TOKEN, and the only write access any job may hold.
 SCOPES = {

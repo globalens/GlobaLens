@@ -125,9 +125,9 @@ as pnpm's `minimumReleaseAge` (ADR-0001), with explicit rules for npm, PyPI and 
 actions; an update still in its cooldown gets no branch. Updates arrive on Monday mornings
 (UTC) in groups: the actions, the CI tools, npm minor and patch, PyPI minor and patch, and
 mise, pnpm and Node.js each kept equal across the files that pin them. Majors come one at a
-time. Nothing merges by itself. Custom managers track the pins Renovate cannot find alone: the
-PostgreSQL image in `db/tests/pg/test_0001_ingest.py` (ADR-0007 asked for this), mise in
-`ci.yml` and in the devcontainer, and the zizmor and OSV-Scanner versions. `lab/` is never
+time. Each update needs review. Renovate’s Dockerfile manager tracks the PostgreSQL image in
+`db/Dockerfile`, which the SQL tests build. Custom managers track mise in CI and the
+devcontainer and the zizmor and OSV-Scanner versions. `lab/` is never
 touched: the render spike is pre-registered.
 
 **release-please** (`.github/release-please-config.json`): the whole repository is one
@@ -200,10 +200,8 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
   workflows from events made with a workflow's own token), so `ci-ok` never reports on it. At
   the phase's close, close and reopen the release pull request: a person's event starts the
   workflows. A GitHub App token would remove the step; it is not worth an app before P1 closes.
-- *PyPI updates and `exclude-newer`.* uv refuses anything newer than the fixed date in
-  `pyproject.toml`, and Renovate does not move it, so a PyPI update newer than that date fails
-  its lockfile update until the date is moved in the same pull request. Follow-up: a rolling
-  `exclude-newer = "7 days"` (uv 0.13 accepts it), which would match Renovate's cooldown.
+- *PyPI updates.* uv’s rolling seven-day release cutoff matches Renovate’s cooldown when
+  resolving a new lockfile (ADR-0001).
 - *Image updates from registries with no release dates* (GHCR, used by the devcontainer's
   Docker-in-Docker feature) wait forever under Renovate's default, which requires a date. They
   show on the Dependency Dashboard, where they can be started by hand.
