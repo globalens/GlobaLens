@@ -31,7 +31,7 @@ function manifest(basemapSha = BASEMAP_SHA, build = "20261128.pmtiles"): Manifes
 }
 
 const COMMENT = "kept as it is";
-const current = { $comment: COMMENT, ...applyManifest({ $comment: COMMENT }, manifest()).pins };
+const current = applyManifest({ $comment: COMMENT }, manifest()).pins;
 
 describe("applyManifest: what the bot pull request writes to pins.json", () => {
   test("takes each file's key, digest, size, zoom range and source from the manifest", () => {

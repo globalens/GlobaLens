@@ -46,7 +46,7 @@ export const OPENFREEMAP_TILEJSON = `https://${OPENFREEMAP_HOST}/planet`;
 const osm = (text: string): string => `<a href="https://www.openstreetmap.org/copyright">${text}</a>`;
 export const ATTRIBUTION = {
   // OpenStreetMap's credit is required (ODbL); Protomaps asks for none.
-  protomaps: `<a href="https://protomaps.com/">Protomaps</a> ${osm("© OpenStreetMap")}`,
+  protomaps: `<a href="https://protomaps.com/">Protomaps</a> ${osm("© OpenStreetMap contributors")}`,
   // OpenFreeMap's homepage gives this credit; its own part is optional, and OpenMapTiles' design
   // licence (CC BY 4.0) asks for "© OpenMapTiles" linked to openmaptiles.org.
   openmaptiles: `<a href="https://openfreemap.org/">OpenFreeMap</a> <a href="https://openmaptiles.org/">© OpenMapTiles</a> Data from ${osm("OpenStreetMap")}`,

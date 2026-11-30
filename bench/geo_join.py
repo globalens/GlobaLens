@@ -22,7 +22,7 @@ import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import cast
+from typing import NotRequired, TypedDict, cast
 
 from gdelt import find_gkg_files, parse_gkg, read_gkg_bytes
 
@@ -56,9 +56,18 @@ def count_week(week: Path, workers: int) -> dict[str, int]:
     return dict(total)
 
 
+class CodeIndex(TypedDict):
+    countries: list[str]
+    adm1: list[str]
+    aliases: NotRequired[dict[str, dict[str, str]]]
+
+
 def load_codes(path: Path) -> dict[str, set[str]]:
-    data = cast("dict[str, list[str]]", json.loads(path.read_text(encoding="utf-8")))
-    return {layer: set(data[layer]) for layer in ("countries", "adm1")}
+    data = cast("CodeIndex", json.loads(path.read_text(encoding="utf-8")))
+    known = {"countries": set(data["countries"]), "adm1": set(data["adm1"])}
+    for layer, aliases in data.get("aliases", {}).items():
+        known[layer].update(alias for alias, target in aliases.items() if target in known[layer])
+    return known
 
 
 def report(counts: dict[str, int], codes: dict[str, set[str]], top: int) -> dict[str, object]:
@@ -86,12 +95,16 @@ def report(counts: dict[str, int], codes: dict[str, set[str]], top: int) -> dict
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--week", type=Path, help="a folder of GKG files (.gkg.csv.zip)")
     source.add_argument("--counts", type=Path, help="counts saved by an earlier --save-counts")
     parser.add_argument("--save-counts", type=Path, help="write the counts here (with --week)")
-    parser.add_argument("--codes", type=Path, default=DEFAULT_CODES, help=f"default: {DEFAULT_CODES}")
+    parser.add_argument(
+        "--codes", type=Path, default=DEFAULT_CODES, help=f"default: {DEFAULT_CODES}"
+    )
     parser.add_argument("--top", type=int, default=15, help="how many missing codes to list")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args(argv)
@@ -103,8 +116,14 @@ def main(argv: list[str] | None = None) -> int:
             save.parent.mkdir(parents=True, exist_ok=True)
             save.write_text(json.dumps(counts, sort_keys=True) + "\n", encoding="utf-8")
     else:
-        counts = cast("dict[str, int]", json.loads(cast("Path", args.counts).read_text(encoding="utf-8")))
-    print(json.dumps(report(counts, load_codes(cast("Path", args.codes)), cast("int", args.top)), indent=2))
+        counts = cast(
+            "dict[str, int]", json.loads(cast("Path", args.counts).read_text(encoding="utf-8"))
+        )
+    print(
+        json.dumps(
+            report(counts, load_codes(cast("Path", args.codes)), cast("int", args.top)), indent=2
+        )
+    )
     return 0
 
 

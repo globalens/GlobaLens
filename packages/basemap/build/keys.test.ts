@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { keyAdmin, type KeyedFeature } from "./keys.ts";
+import { codeIndex, keyAdmin, type KeyedFeature } from "./keys.ts";
 
 const square = (x: number, y: number) => ({
   type: "Polygon",
@@ -41,7 +41,7 @@ describe("countries: FIPS 10-4 codes, as GDELT writes them", () => {
       collection([country("ISR", "-99", "Israel"), country("NOR", "-99", "Norway"), country("SDS", "-99", "South Sudan"), country("SRB", "RI", "Serbia")]),
       collection([]),
     );
-    expect(codes(countries.features)).toEqual(["IS", "NO", "OD", "RB"]);
+    expect(codes(countries.features)).toEqual(["IS", "NO", "OD", "RI"]);
   });
 
   test("a country with no code GDELT uses is dropped, and the report says why", () => {
@@ -54,6 +54,7 @@ describe("countries: FIPS 10-4 codes, as GDELT writes them", () => {
     const { countries } = keyAdmin(
       collection([country("PSX", "-99", "Palestine"), country("FRA", "FR", "France")]),
       collection([
+        region({ adm0_a3: "NOR", iso_3166_2: "NO-21", name: "Svalbard" }),
         region({ adm0_a3: "FRA", iso_3166_2: "FR-RE", name: "La Réunion" }),
         region({ adm0_a3: "FRA", iso_3166_2: "FR-GP", name: "Guadeloupe" }),
         region({ adm0_a3: "PSX", iso_3166_2: "PS-GZZ", name: "Gaza Strip" }),
@@ -66,6 +67,7 @@ describe("countries: FIPS 10-4 codes, as GDELT writes them", () => {
       ["GP", "Guadeloupe"],
       ["GZ", "Gaza Strip"],
       ["RE", "La Réunion"],
+      ["SV", "Svalbard"],
       ["WE", "West Bank"],
     ]);
   });
@@ -150,6 +152,13 @@ describe("the output", () => {
     );
     expect(report.countries.shared).toEqual({ NT: 2 });
     expect(list).toEqual({ countries: ["AR", "NT"], adm1: ["UP01"] });
+  });
+
+  test("an alias in the emitted code index resolves to exactly one existing polygon code", () => {
+    const codes = { countries: ["RI"], adm1: [] };
+    expect(codeIndex(codes)).toEqual({ ...codes, aliases: { countries: { RB: "RI" }, adm1: {} } });
+    expect(() => codeIndex({ countries: ["RB"], adm1: [] })).toThrow(/RI/);
+    expect(() => codeIndex({ countries: ["RI", "RB"], adm1: [] })).toThrow(/RB/);
   });
 
   test("refuses input that is not a GeoJSON feature collection", () => {

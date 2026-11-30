@@ -17,12 +17,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { CODE_ALIASES } from "../src/codes.ts";
+
 /** Countries Natural Earth leaves without a FIPS 10-4 code, or gives another code than GDELT's. By ADM0_A3. */
 export const COUNTRY_CODES: Readonly<Record<string, string>> = {
   ISR: "IS", // Israel: FIPS_10 is -99 in Natural Earth 5.1.2
   NOR: "NO", // Norway: -99
   SDS: "OD", // South Sudan: -99
-  SRB: "RB", // Serbia: Natural Earth has RI, the code before Montenegro's independence; GDELT writes RB
 };
 
 /** Countries whose own polygon is not keyed, because GDELT splits it between codes drawn below. */
@@ -39,6 +40,7 @@ export const COUNTRIES_FROM_ADM1: Readonly<Record<string, string>> = {
   "FR-MQ": "MB", // Martinique
   "FR-RE": "RE", // Réunion
   "FR-YT": "MF", // Mayotte
+  "NO-21": "SV", // Svalbard
   "PS-GZZ": "GZ", // Gaza Strip
   "PS-WBK": "WE", // West Bank
 };
@@ -211,6 +213,18 @@ export function keyAdmin(neCountries: unknown, neAdm1: unknown): Keyed {
   };
 }
 
+/** Fail the full build if new upstream geometry leaves a runtime alias ambiguous or orphaned. */
+export function codeIndex(codes: Keyed["codes"]): Keyed["codes"] & { aliases: typeof CODE_ALIASES } {
+  for (const layer of ["countries", "adm1"] as const) {
+    const ids = new Set(codes[layer]);
+    for (const [alias, target] of Object.entries(CODE_ALIASES[layer])) {
+      if (!ids.has(target)) throw new Error(`${layer}: ${alias} points to missing polygon ${target}`);
+      if (ids.has(alias)) throw new Error(`${layer}: alias ${alias} already has a polygon`);
+    }
+  }
+  return { ...codes, aliases: CODE_ALIASES };
+}
+
 function main(): void {
   const { values } = parseArgs({ options: { countries: { type: "string" }, adm1: { type: "string" }, out: { type: "string" } } });
   if (values.countries === undefined || values.adm1 === undefined || values.out === undefined) {
@@ -218,10 +232,11 @@ function main(): void {
   }
   const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
   const keyed = keyAdmin(read(values.countries), read(values.adm1));
+  const index = codeIndex(keyed.codes);
   mkdirSync(values.out, { recursive: true });
   writeFileSync(join(values.out, "countries.geojson"), JSON.stringify(keyed.countries));
   writeFileSync(join(values.out, "adm1.geojson"), JSON.stringify(keyed.adm1));
-  writeFileSync(join(values.out, "codes.json"), `${JSON.stringify(keyed.codes)}\n`);
+  writeFileSync(join(values.out, "codes.json"), `${JSON.stringify(index)}\n`);
   writeFileSync(join(values.out, "keys-report.json"), `${JSON.stringify(keyed.report, null, 2)}\n`);
   const { countries, adm1 } = keyed.report;
   process.stdout.write(
