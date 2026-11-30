@@ -8,6 +8,7 @@ import type { CameraSample } from "./interactive-map";
 import type { BasemapMode } from "@globalens/basemap";
 
 import { useNowFeed } from "../data/use-now";
+import { readView, replaceView, withLanguage } from "./view-state";
 import { useCoverage } from "./coverage";
 import type { AreaCode } from "../lens/areas";
 
@@ -27,6 +28,9 @@ export interface GlobeStageApi {
   setMapMode(mode: BasemapMode): void;
   feed: ReturnType<typeof useNowFeed>;
   coverage: ReturnType<typeof useCoverage>;
+  language: number | null;
+  selectLanguage(language: number | null): void;
+  shared: [number, number] | null;
   place: string | null;
   setPlace(name: string | null): void;
   areaCodes: readonly AreaCode[];
@@ -54,6 +58,22 @@ function firstPaintLongitude(): number {
 }
 
 export function GlobeProvider({ children }: { children: ReactNode }) {
+  const [shared, setShared] = useState<[number, number] | null>(null);
+  const [language, setLanguage] = useState<number | null>(null);
+  const selectLanguage = useCallback((next: number | null) => {
+    setLanguage(next);
+    replaceView(url => withLanguage(url, next));
+  }, []);
+  useEffect(() => {
+    const restore = () => {
+      const view = readView(new URL(location.href));
+      setLanguage(view.language);
+      setShared(view.center);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const feed = useNowFeed();
   const now = feed.data.phase === "ready" ? feed.data.now : feed.data.phase === "failed" ? feed.data.lastGood : null;
   const coverage = useCoverage(now);
@@ -85,8 +105,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ view: { lon, lat: GLOBE_LATITUDE }, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace }),
-    [lon, webgl, webglContainer, detent, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place],
+      detent, setDetent, camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
+    [lon, webgl, webglContainer, detent, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (

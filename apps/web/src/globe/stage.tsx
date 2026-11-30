@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import type { mountMap } from "./interactive-map";
+import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
@@ -13,31 +14,31 @@ import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
 export function GlobeStage() {
-  const { setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace } = useGlobeStage();
+  const { setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language } = useGlobeStage();
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
     for (const entry of windowData?.entries ?? []) {
       const areas = entry.data.areas;
-      for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0) count += areas.n[i] as number;
+      for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0 && (language === null || areas.lang[i] === language)) count += areas.n[i] as number;
     }
     return count;
-  }, [windowData]);
+  }, [windowData, language]);
   const legend = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (legend.current) legend.current.open = matchMedia("(min-width: 768px)").matches;
   }, []);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
-    if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries);
-  }, [runtime, coverage.windowData]);
+    if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
+  }, [runtime, coverage.windowData, language]);
   const viewport = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   // A page loaded from the server ran the inline script already. After a navigation inside the
   // app (from the not-found page, say) it did not: run the same code now.
   useEffect(() => {
     const img = document.getElementById(FIRST_PAINT_IMG_ID);
-    if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe);
+    if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe, sharedCenter(new URLSearchParams(location.search).get("ll")));
   }, []);
   useEffect(() => {
     const container = webglContainer, visible = viewport.current, reticle = ring.current;

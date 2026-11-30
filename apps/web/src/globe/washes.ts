@@ -32,10 +32,11 @@ export function createWashes(map: MapLibre) {
     });
   }
 
-  function update(entries: readonly Entry[]): void {
+  function update(entries: readonly Entry[], language: number | null = null): void {
     const next = new Map<string, Wash>();
     for (const {data:{areas}} of entries) {
       for (let i = 0; i < areas.kind.length; i++) {
+        if (language !== null && areas.lang[i] !== language) continue;
         const kind = areas.kind[i], raw = areas.code[i], count = areas.n[i];
         if ((kind !== 1 && kind !== 2 && kind !== 5) || !raw || !count) continue;
         const layer = kind === 1 ? "countries" : "adm1";

@@ -21,7 +21,7 @@ export function vectorsFor({data}: CoverageEntry): Float32Array {
 }
 
 export function useCoverage(now: NowDoc | null) {
-  const [windowData, setData] = useState<Coverage | null>(null);
+  const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const previous = useRef<Coverage | null>(null);
@@ -54,7 +54,7 @@ export function useCoverage(now: NowDoc | null) {
         // Validate and normalize before publishing a window for queries or rendering.
         for (const entry of next.entries) vectorsFor(entry);
         previous.current = next;
-        setData(next);
+        setSnapshot({windowData: next, now: pointer});
       } catch {
         if (!signal.aborted && current === version) setFailed(true);
       }
@@ -67,5 +67,5 @@ export function useCoverage(now: NowDoc | null) {
       media.removeEventListener("change", load);
     };
   }, [now, attempt]);
-  return { windowData, failed, retry };
+  return { windowData: snapshot?.windowData ?? null, shownNow: snapshot?.now ?? null, failed, retry };
 }

@@ -9,3 +9,5 @@ export { Time, type TimeProps } from "./primitives/Time";
 export { directionOf, langByIndex, LANGS, type Direction, type Lang } from "./lang";
 export { copiesLabel, interpolate, staleCopy, strings, type Stream } from "./strings";
 export { formatClock, formatUtc, formatUtcClock } from "./time";
+
+export { dataAgeLabel } from "./strings";
