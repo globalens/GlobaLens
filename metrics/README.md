@@ -29,5 +29,8 @@ no edge and no cache, which their `detail.store` says. The same measurements on 
 
 ## `claims.yml`
 
-The claims the README and `/stats` make, each pointing at a ledger line. It arrives with the
-first page that shows a number (Phase 1 task 17).
+Each entry selects one measured ledger line by its metric name and the SHA-256 of that line’s original UTF-8 bytes, excluding the newline. The label and measurement conditions are editorial. The number, unit and input classification come directly from the selected line. The public README links to the current line number. A changed or ambiguous receipt requires review.
+
+Run `uv run python metrics/readme.py --write` to regenerate the marked README table. Running the command without arguments checks it. The workspace test also checks the committed README and its receipts. A benchmark appends new measurements, and a reviewed change to `claims.yml` selects which ones to show. The live operational and billing feeds on `/stats` carry their own reporting cutoffs.
+
+The repository already uses Python and PyYAML for checked-in generated data. A static table needs neither a template engine nor an execution step inside the README. [Cog’s embedded-code model](https://cog.readthedocs.io/en/latest/) · [GitHub Markdown table syntax](https://github.github.com/gfm/#tables-extension-)
