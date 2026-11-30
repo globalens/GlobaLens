@@ -25,7 +25,7 @@ def test_split_stamp_with_a_simultaneous_cut_and_its_restart(tmp_path: Path) -> 
     result = writes(
         [
             event(["stamp"], {"points": 1, "now": 1}),
-            event(["stamp"], {"late-titles": 2, "late-manifest": 1, "now": 2, "hour-index": 1}),
+            event(["stamp"], {"titles": 2, "unit-manifest": 1, "now": 2, "hour-index": 1}),
             event([], {"manifest": 1, "now": 1}),
         ],
         raw,

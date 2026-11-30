@@ -124,26 +124,31 @@ def test_every_published_interval_in_the_window_is_reachable_through_two_manifes
         assert cold.intervals == {(i.stream, i.stamp) for i in ledger.published()}
         assert cold.now.seq == seq
         # Each cell's titles are reachable too.
-        for unit in cold.manifest.open:
-            for ref in unit.titles.cells.values():
+        assert cold.hourly is not None
+        for entry in cold.hourly.hours:
+            data = ledger.store.objects["cdn/" + entry.titles.key]
+            _, titles = manifest.read_title_index(data)
+            for ref in titles.cells.values():
                 assert ledger.store.get("cdn/" + ref.key) is not None
-    # At 14:53 the cut is 14:15: 12:00 and 13:00 are compacted, 14:00 is open.
     cold = dataplane.cold_start(ledger.store.get)
     assert cold.hourly is not None
     assert [h.hour for h in cold.hourly.hours] == [
         HOUR - timedelta(hours=2),
         HOUR - timedelta(hours=1),
+        *([HOUR] * 4),
     ]
-    assert {u.stamp for u in cold.manifest.open} == {HOUR + n * Q for n in range(4)}
+    assert [h.stamps[Stream.ENGLISH] for h in cold.hourly.hours[-4:]] == [
+        (HOUR + n * Q,) for n in range(4)
+    ]
 
 
-def test_a_closed_hour_is_compacted_at_the_cut_and_leaves_the_open_list() -> None:
+def test_the_cut_replaces_four_indexed_units_with_one_compaction() -> None:
     ledger = Ledger()
     plane = plane_for(ledger)
     for n in range(4):
         run(ledger, plane, both(ledger, HOUR + n * Q), n + 1, HOUR + n * Q + timedelta(minutes=8))
     before = dataplane.cold_start(ledger.store.get)
-    assert before.hourly is None and len(before.manifest.open) == 4
+    assert before.hourly is not None and len(before.hourly.hours) == 4
 
     # 15:15: the cut closes 14:00 to 14:59.
     plan = run(ledger, plane, [], 5, HOUR + timedelta(hours=1, minutes=15))
@@ -165,12 +170,12 @@ def test_a_closed_hour_is_compacted_at_the_cut_and_leaves_the_open_list() -> Non
 def test_a_compaction_holds_exactly_the_rows_of_its_hours_units() -> None:
     ledger = Ledger()
     plane = plane_for(ledger)
-    units: list[manifest.Unit] = []
+    units: list[manifest.Hour] = []
     for n in range(4):
         plan = run(
             ledger, plane, both(ledger, HOUR + n * Q), n + 1, HOUR + n * Q + timedelta(minutes=8)
         )
-        units.append(plan.open[-1])
+        units.append(plan.hours[-1])
     run(ledger, plane, [], 5, HOUR + timedelta(hours=1, minutes=15))
     cold = dataplane.cold_start(ledger.store.get)
     assert cold.hourly is not None
@@ -201,7 +206,8 @@ def test_a_compaction_holds_exactly_the_rows_of_its_hours_units() -> None:
         compacted |= {(row.iv, row.key) for row in shards.read_titles(data)}
     unit_titles: set[tuple[int, int]] = set()
     for unit in units:
-        for ref in {ref.key: ref for ref in unit.titles.cells.values()}.values():
+        _, titles = manifest.read_title_index(ledger.store.objects["cdn/" + unit.titles.key])
+        for ref in {item.key: item for item in titles.cells.values()}.values():
             data = ledger.store.get("cdn/" + ref.key)
             assert data is not None
             unit_titles |= {(row.iv, row.key) for row in shards.read_titles(data)}
@@ -232,21 +238,10 @@ def test_late_rows_get_an_immutable_hour_entry_without_rewriting_sealed_rows() -
     # on-time exposure of the same sources. The namespace and index object may differ.
     reference = plane_for(ledger).plan(seq=1, now=late_stamp, ready=late, published=[])
     write(ledger.store, reference)
-    assert ledger.store.get("cdn/" + extra.points.ref.key) == ledger.store.get(
-        "cdn/" + reference.open[0].points.ref.key
-    )
-    index_data = ledger.store.get("cdn/" + extra.titles.key)
-    assert index_data is not None
-    _, titles = manifest.read_title_index(index_data)
-    for cell, ref in titles.cells.items():
-        assert ledger.store.get("cdn/" + ref.key) == ledger.store.get(
-            "cdn/" + reference.open[0].titles.cells[cell].key
-        )
-    if titles.country:
-        assert reference.open[0].titles.country is not None
-        assert ledger.store.get("cdn/" + titles.country.key) == ledger.store.get(
-            "cdn/" + reference.open[0].titles.country.key
-        )
+    assert extra == reference.hours[0]
+    _, titles = manifest.read_title_index(ledger.store.objects["cdn/" + extra.titles.key])
+    assert all(ledger.store.get("cdn/" + ref.key) for ref in titles.cells.values())
+    assert titles.country and ledger.store.get("cdn/" + titles.country.key)
 
 
 def test_a_late_stream_is_a_unit_of_its_own() -> None:
@@ -257,9 +252,10 @@ def test_a_late_stream_is_a_unit_of_its_own() -> None:
     translated = ledger.load(Stream.TRANSLATED, HOUR)
     run(ledger, plane, [translated], 2, HOUR + timedelta(minutes=40))
     cold = dataplane.cold_start(ledger.store.get)
-    assert [(u.stamp, u.streams) for u in cold.manifest.open] == [
-        (HOUR, (Stream.ENGLISH,)),
-        (HOUR, (Stream.TRANSLATED,)),
+    assert cold.hourly is not None
+    assert [h.stamps for h in cold.hourly.hours] == [
+        {Stream.ENGLISH: (HOUR,), Stream.TRANSLATED: ()},
+        {Stream.ENGLISH: (), Stream.TRANSLATED: (HOUR,)},
     ]
 
 
@@ -402,5 +398,7 @@ def test_split_units_and_compactions_reserve_room_for_retries() -> None:
     assert sum(1 for p in unit.puts if p.kind == "titles") == 25
     cut = run(ledger, plane, [], 2, HOUR + timedelta(hours=1, minutes=15))
     kinds = [p.kind for p in cut.puts]
-    assert kinds.count("hour-titles") == dataplane.HOURLY_TITLE_SHARDS == 57
+    _, index = manifest.read_title_index(ledger.store.objects["cdn/" + cut.hours[0].titles.key])
+    assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 57
+    assert kinds.count("hour-titles") <= dataplane.HOURLY_TITLE_SHARDS
     assert len(cut.puts) + 1 + 2 <= 65  # pointer, plus two extra attempts

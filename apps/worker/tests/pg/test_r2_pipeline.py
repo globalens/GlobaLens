@@ -50,7 +50,8 @@ def test_published_pointer_reaches_both_streams_over_bucket_scoped_http(
         assert result.outcome is publish.Outcome.PUBLISHED
         assert state.puts[-1] == ("cdn/now.json", 200)
         first = public.read_pointer()
-        assert first is not None and first.etag == tag(state.objects["cdn/now.json"])
+        captured = state.store.get("cdn/now.json")
+        assert captured is not None and first is not None and first.etag == tag(captured)
         assert state.conditions == [("*", None)]
         snapshot = dataplane.cold_start(public.get)
         assert snapshot.now.seq == result.seq

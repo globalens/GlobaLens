@@ -236,8 +236,8 @@ The publisher's (task 11):
    the streams of that stamp published under the same pass number.
 2. Include eligible units in the preceding hour's scheduled compaction. Rebuild an older
    canonical hour only when a committed receipt shows a publisher reached its seal. A missed
-   seal keeps its original units in `pass.open` through expiry. A late unit is its own hourly
-   entry and has its own title index. Every entry names disjoint (stream, stamp) coverage.
+   seal keeps the original indexed units through expiry. From first publication every v2
+   unit has a separate title index in the existing v1 hourly format. Every entry names disjoint (stream, stamp) coverage.
 3. Keep a pre-upgrade publisher's active entries by loading its last committed immutable pass
    manifest, its hourly manifest and the live hourly title indexes. Check content hashes,
    sequence and exact ledger coverage. Reuse those references unchanged. Missing metadata,
@@ -302,7 +302,8 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
   conditional refusal, crash or forced restart can spend more. The signed fixture replay in
   `tests/pg/replay_late_writes.py` counts every returned status at the origin. The receipts
   of finished SQL passes alone cannot count requests from processes that died. A long outage
-  can also leave original open units and their larger inline title indexes until window expiry.
+  may return a partial point window under the render and transfer caps. An upgraded writer
+  preserves any already oversized inline metadata from the old writer until its intervals expire.
 - **The fence lives in one database.** A second publisher on another database (P2's promoted
   standby) has its own `publish_pass`, and the pass number fences nothing across the two. That is
   what P2's ledger epoch is for.

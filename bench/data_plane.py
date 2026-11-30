@@ -76,11 +76,10 @@ TIER1_PREFIXES = ("raw/", "lake/")
 UPDATE_KINDS = (
     "points",
     "hour-points",
-    "late-points",
     "manifest",
     "now",
     "hour-manifest",
-    "late-manifest",
+    "unit-manifest",
 )
 STORE_NOTE = (
     "local folder store: object sizes as stored, no HTTP overhead, no edge, no cache; "
@@ -149,7 +148,16 @@ def cold_start(store: FolderStore) -> dict[str, Any]:
         "point_bytes": points,
         "point_objects": len(cold.points),
         "point_rows": sum(ref.ref.rows for _, ref in cold.points),
-        "closed_hours": 0 if cold.hourly is None else len(cold.hourly.hours),
+        "closed_hours": 0
+        if cold.hourly is None
+        else len(
+            {
+                h.hour
+                for h in cold.hourly.hours
+                if h.hour < dataplane.floor_hour(dataplane.cut_of(cold.now.written_at))
+            }
+        ),
+        "indexed_entries": 0 if cold.hourly is None else len(cold.hourly.hours),
         "open_units": len(cold.manifest.open),
         "intervals": len(cold.intervals),
         "newest": None if newest is None else manifest.time_text(newest),
@@ -193,6 +201,7 @@ def title_shards(objects: Iterable[Stored]) -> dict[str, dict[str, float]]:
             where = "interval" if item.folder == "titles" else "hour"
             kind = "cell" if item.schema == "titles/1" else "country"
             classes.setdefault(f"{where} {kind}", []).append(item.size)
+            classes.setdefault(f"all {kind}", []).append(item.size)
     return {name: spread(sizes) for name, sizes in sorted(classes.items())}
 
 
@@ -348,10 +357,7 @@ def writes(found: Sequence[dict[str, Any]], write_log: Path | None) -> dict[str,
         "per_hour_ceiling": WRITES_PER_HOUR,
         "max_in_one_pass": max((p["writes"] for p in found), default=0),
         "title_objects_per_unit_pass": spread(
-            [
-                sum(p["puts"].get(k, {}).get("n", 0) for k in ("titles", "late-titles"))
-                for p in unit_passes
-            ]
+            [p["puts"].get("titles", {}).get("n", 0) for p in unit_passes]
         ),
         "publisher_by_kind": dict(sorted(by_kind.items())),
         "tier1_by_prefix": dict(sorted(tier1.items())),
@@ -431,7 +437,7 @@ def entries(result: dict[str, Any], dataset: str) -> list[dict[str, Any]]:
         ),
         (
             "data_plane_title_shard_bytes_p95",
-            result["title_shards"].get("interval cell", {}).get("p95", 0),
+            result["title_shards"].get("all cell", {}).get("p95", 0),
             "bytes",
             {**common, "by_class": result["title_shards"]},
         ),

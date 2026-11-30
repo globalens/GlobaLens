@@ -10,7 +10,9 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import psycopg
 import pytest
@@ -336,7 +338,7 @@ def test_a_crash_between_now_json_and_the_commit_is_published_again_under_the_ne
     step_to(steps, Point.COMMIT)  # now.json is written
     steps.close()  # and the publisher dies before its commit
     crashed = manifest.read_now(world.store.objects[NOW_KEY])
-    shard_keys = {k for k in world.store.puts if "/shards/" in k or "/titles/" in k}
+    shard_keys = {k for k in world.store.puts if k.endswith(".arrow")}
     assert crashed.seq == 1 and shard_keys
     assert row(EN, HOUR)["state"] == "loaded"
 
@@ -347,8 +349,10 @@ def test_a_crash_between_now_json_and_the_commit_is_published_again_under_the_ne
     assert {(i.stream, i.stamp) for i in result.published} == {(EN, HOUR), (TR, HOUR)}
     assert row(EN, HOUR)["seq"] == row(TR, HOUR)["seq"] == 2
     again = dataplane.cold_start(world.store.get)
-    unit = again.manifest.open[0]
-    named = {"cdn/" + unit.points.ref.key} | {"cdn/" + r.key for r in unit.titles.cells.values()}
+    assert again.hourly is not None
+    unit = again.hourly.hours[0]
+    _, titles = manifest.read_title_index(world.store.objects["cdn/" + unit.titles.key])
+    named = {"cdn/" + unit.points.ref.key} | {"cdn/" + ref.key for ref in titles.cells.values()}
     assert named <= shard_keys  # the same shard keys
     # Nothing that was already there was written again: only the manifest and now.json.
     assert result.plan is not None
@@ -660,7 +664,8 @@ def test_a_late_stream_is_published_on_its_own_in_a_later_pass(
     assert [(i.stream, i.stamp) for i in result.published] == [(TR, HOUR)]
     assert (row(EN, HOUR)["seq"], row(TR, HOUR)["seq"]) == (1, 2)
     cold = dataplane.cold_start(world.store.get)
-    assert [(u.stamp, u.streams) for u in cold.manifest.open] == [(HOUR, (EN,)), (HOUR, (TR,))]
+    assert cold.hourly is not None
+    assert [h.stamps for h in cold.hourly.hours] == [{EN: (HOUR,), TR: ()}, {EN: (), TR: (HOUR,)}]
 
 
 # --- The process ---------------------------------------------------------------------------
@@ -726,9 +731,20 @@ def test_upgrade_reuses_sealed_and_open_references_without_reencoding_legacy_row
         assert world.run(conn).outcome is Outcome.PUBLISHED
     world.now = HOUR + timedelta(hours=1, minutes=18)
     previous = world.run(conn)
-    assert previous.plan and previous.plan.hours and previous.plan.open
+    assert previous.seq is not None
+    # Exact old-writer bytes for these two stamps. Generated with test_dataplane.Ledger's
+    # synthetic inputs at b94cd153, including both kinds of original title reference.
+    with ZipFile(Path(__file__).parents[1] / "fixtures/publisher-v1.zip") as fixture:
+        old_objects = {key: fixture.read(key) for key in fixture.namelist()}
+    world.store.objects.update(old_objects)
+    old = dataplane.cold_start(world.store.get)
+    assert old.now.seq == previous.seq and old.hourly is not None and old.manifest.open
     world.admin.execute(
         "update ingest.publish_pass set objects = objects - 'layout' - 'compaction_hour'"
+    )
+    world.admin.execute(
+        "update ingest.publish_pass set manifest_key = %s where seq = %s",
+        ("cdn/" + old.now.manifest, old.now.seq),
     )
 
     def no_legacy_read(key: str) -> tuple[bytes, bytes]:
@@ -737,9 +753,12 @@ def test_upgrade_reuses_sealed_and_open_references_without_reencoding_legacy_row
     before = set(world.store.objects)
     world.store.puts.clear()
     advanced = world.run(conn, DataPlane(no_legacy_read))
-    assert previous.plan and advanced.plan
-    assert advanced.plan.hours == previous.plan.hours
-    assert advanced.plan.open == previous.plan.open
+    assert advanced.plan
+    assert advanced.plan.hours == old.hourly.hours
+    assert advanced.plan.open == old.manifest.open
+    for key, data in old_objects.items():
+        if key != NOW_KEY:
+            assert world.store.get(key) == data
     assert set(world.store.puts) == {advanced.plan.manifest_key, NOW_KEY}
     assert before <= set(world.store.objects)
     assert dataplane.cold_start(world.store.get).intervals == {
@@ -752,6 +771,10 @@ def test_a_pass_allocated_before_the_cut_keeps_its_membership_after_a_late_commi
 ) -> None:
     for stream in Stream:
         world.load(stream, HOUR)
+    world.now = HOUR + 3 * MINUTE
+    assert world.run(conn).outcome is Outcome.PUBLISHED
+    for stream in Stream:
+        world.load(stream, HOUR + Q)
     world.now = HOUR + timedelta(hours=1, minutes=14)
     steps = publish.run_pass(conn, world.store, world.plane(), clock=world.clock)
     step_to(steps, Point.COMMIT)
@@ -762,7 +785,8 @@ def test_a_pass_allocated_before_the_cut_keeps_its_membership_after_a_late_commi
     result = world.run(conn)
     assert result.plan and result.plan.hours and result.plan.open == ()
     assert {put.kind for put in result.plan.puts} >= {"hour-points", "hour-index"}
-    assert not any(put.kind.startswith("late-") for put in result.plan.puts)
+    assert len(result.plan.hours) == 1
+    assert result.plan.hours[0].stamps[EN] == (HOUR, HOUR + Q)
 
 
 def test_restart_after_two_seals_only_compacts_the_current_hour(
@@ -774,11 +798,14 @@ def test_restart_after_two_seals_only_compacts_the_current_hour(
             world.load(stream, stamp)
         world.now = stamp + 3 * MINUTE
         assert world.run(conn).outcome is Outcome.PUBLISHED
+    before = dataplane.cold_start(world.store.get)
+    assert before.hourly is not None
     world.now = HOUR + timedelta(hours=2, minutes=18)
     resumed = world.run(conn)
-    assert resumed.plan and [h.hour for h in resumed.plan.hours] == [stamps[1]]
-    assert [u.stamp for u in resumed.plan.open] == [stamps[0]]
-    assert sum(p.kind == "hour-index" for p in resumed.plan.puts) == 1
+    assert resumed.plan and [h.hour for h in resumed.plan.hours] == stamps
+    assert resumed.plan.hours[0] == before.hourly.hours[0]  # missed seal retains its original
+    assert not resumed.plan.open
+    assert sum(p.kind == "hour-index" for p in resumed.plan.puts) <= 1
     expected = {(s, t) for s in Stream for t in stamps}
     assert dataplane.cold_start(world.store.get).intervals == expected
     restarted_again = world.run(conn)

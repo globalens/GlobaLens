@@ -11,11 +11,12 @@ from urllib.parse import unquote
 
 from botocore.config import Config  # pyright: ignore[reportMissingTypeStubs]
 from botocore.session import Session  # pyright: ignore[reportMissingTypeStubs]
+from worker.store import MemoryStore, ObjectStore
 
 
 @dataclass
 class Capture:
-    objects: dict[str, bytes] = field(default_factory=dict[str, bytes])
+    store: ObjectStore
     puts: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
     conditions: list[tuple[str | None, str | None]] = field(
         default_factory=list[tuple[str | None, str | None]]
@@ -34,8 +35,8 @@ def key(path: str) -> str:
 
 
 @contextmanager
-def signed_bucket() -> Generator[tuple[Capture, Any]]:
-    state = Capture()
+def signed_bucket(objects: ObjectStore | None = None) -> Generator[tuple[Capture, Any]]:
+    state = Capture(store=MemoryStore() if objects is None else objects)
     lock = Lock()
 
     class Bucket(BaseHTTPRequestHandler):
@@ -71,14 +72,14 @@ def signed_bucket() -> Generator[tuple[Capture, Any]]:
                         .split(";")
                     )
                     assert ("if-none-match" if create else "if-match") in signed
-                existing = state.objects.get(key(self.path))
+                existing = state.store.get(key(self.path))
                 if (create == "*" and existing is not None) or (
                     match is not None and (existing is None or match != tag(existing))
                 ):
                     state.puts.append((path, 412))
                     self.reply(412, b"<Error><Code>PreconditionFailed</Code></Error>")
                     return
-                state.objects[path] = contents
+                state.store.put(path, contents)
                 if path == "cdn/now.json" and state.lose_pointer_reply:
                     state.lose_pointer_reply = False
                     state.puts.append((path, 500))
@@ -89,14 +90,14 @@ def signed_bucket() -> Generator[tuple[Capture, Any]]:
 
         def do_GET(self) -> None:
             with lock:
-                existing = state.objects.get(key(self.path))
+                existing = state.store.get(key(self.path))
             if existing is not None:
                 self.reply(200, existing, etag=tag(existing))
             else:
                 self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
 
         def do_HEAD(self) -> None:
-            self.reply(200 if key(self.path) in state.objects else 404)
+            self.reply(200 if state.store.exists(key(self.path)) else 404)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Bucket) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
