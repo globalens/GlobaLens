@@ -15,7 +15,7 @@ Last updated: 30 November 2026.
 |---|---|---|
 | Tonight | Review [#31 into #14](https://github.com/globalens/GlobaLens/pull/31), then [#14 into main](https://github.com/globalens/GlobaLens/pull/14). Enable required `ci-ok`, merge queue and Renovate. | Unlocks CI for the other branches. #31 removes the expiring exception and passed `ci-ok`. The Claude review token is optional for this gate. |
 | Product | Review the [publisher fence](https://github.com/globalens/GlobaLens/pull/16) and [Lens cap math](https://github.com/globalens/GlobaLens/pull/33) line by line. | Keep the write limits while we measure late arrivals. Approve [the source-row identity revision](https://github.com/globalens/GlobaLens/pull/32) before P2 to preserve distinct articles. |
-| Integration | Review the stacked PRs in the table below, child before parent. | Accept the infra workspace and protected CI apply path. Test the one-worker configuration first. The preliminary two-worker measurement exceeded its allowance. Keep the hosting ADR proposed until hosted headers, 404 and previews pass. |
+| Integration | Review the stacked PRs below, child before parent. | Accept the protected CI apply path. Prefer one worker. Under the same total allowance without swap, the local one-worker trial finished and the tested two-worker split lost a worker to OOM. Verify R2 headroom and hosted headers before deployment. |
 | Device | Name a mid-range Android phone you own or can borrow and confirm access. | Unlocks the phone spike, final P1 design sign-off and renderer decision. |
 | Before hosting | Approve the R2 card and key escrow, bootstrap, protected CI apply, Healthchecks.io and the OVH order. | Wait for the local Lens and a current monthly quote within §14. Unlocks hosted measurements, rebuild, bill and seven-day soak. |
 | At close | Review polish and explain the kernel, then authorize release artifacts and tag. | Publish after P1 §11 and the every-phase checklist pass. |
@@ -100,7 +100,7 @@ In a separate local integration, Chromium rendered the real pinned geography and
 
 ### Integrating the open branches
 
-A local checkout combining the seven original PRs and their follow-ups through #36 passed the uncached `mise run check` with the private week. The same checkout passed the full `mise run test`, including the database, worker and disposable node suites, and `mise run web:check`. Desktop Chrome and its mobile viewport passed the export's browser suite with one intentional skip. These results cover the assembled shell before the new globe and Lens were connected. The shared branches still need these resolutions as they land.
+A local checkout combining the seven original PRs and their follow-ups through #36 passed the uncached `mise run check` with the private week. The same checkout passed the full `mise run test`, including the database, worker and disposable node suites, and `mise run web:check`. The two clean exports matched byte for byte and the shipped fonts passed the full fixture-week coverage check. Desktop Chrome and its mobile viewport passed the export's browser suite with one intentional skip. These results cover the assembled shell before the new globe and Lens were connected. The resolved rehearsal is preserved on the local branch `codex/local-p1-integration-rehearsal`. The shared branches still need these resolutions as they land.
 
 - Preserve the thin `CLAUDE.md` pointer on main and carry #16's publisher-fence rule into `AGENTS.md`.
 - Combine root check scripts, Turbo inputs, mise tasks and package exports from both parents. Regenerate the lockfiles from the resulting manifests.
@@ -108,6 +108,8 @@ A local checkout combining the seven original PRs and their follow-ups through #
 - When #24 joins CI, reconcile the Renovate description and ADR-0011 with uv's rolling release cutoff.
 
 ## What's next
+
+Keep the globe and original-language Lens as the first release. Prioritize a reader's trip from a place to its sources, including the physical-phone test, before commissioning the node. The later Exposure work already has a validation gate against an attention-only baseline and a fallback if that comparison fails. Preserve that gate before investing in the longer historical replay and launch features. Revision 10 in #32 brings one later decision forward because the current source files already disprove the proposed article identity.
 
 1. Integrate CI first. Reconcile each branch with main in its own checkout, carry #16's publisher rule into `AGENTS.md`, and run the whole gate on the revised head. Use #31 to retire the exception before it expires on 14 December.
 2. In parallel, exercise the publisher-to-browser path locally. Check the actual Arrow schemas, correct feed failure/retry behaviour, range reads for large title objects, multilingual text direction, and point versus area rendering. Use the shell and producer PR heads while their merges wait. Build layers, the Lens and controls in that order.
