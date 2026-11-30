@@ -401,3 +401,17 @@ def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> Non
         mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
         == "chrome"
     )
+
+
+def test_node_image_download_hosts_are_allowed_only_in_the_architecture_tests() -> None:
+    required = {
+        "ghcr.io:443",
+        "pkg-containers.githubusercontent.com:443",
+        "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
+    }
+    for name, job in by_name("ci.yml").jobs().items():
+        allowed = set(endpoints(steps(job, name)[0]))
+        if name == "test":
+            assert required <= allowed
+        else:
+            assert required.isdisjoint(allowed)
