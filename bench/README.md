@@ -16,6 +16,28 @@ works and is not a result. For a result, give it real GKG files and, to record i
 Real GKG files are public and free, and they are never committed: keep them outside the
 repository.
 
+## Lens cold title reads
+
+Install the render spike’s locked build tool once with `npm ci --prefix lab/p1-render` and
+the web app’s browser with `pnpm --dir apps/web exec playwright install chromium`.
+The synthetic smoke run uses only invented titles.
+
+    mise run bench:title-settle
+    mise run bench:title-settle -- --data /path/to/frozen/cdn --production --ledger metrics/ledger.jsonl
+
+Pass a frozen publisher output directory containing `now.json` and its immutable `live/` objects.
+The script fingerprints the pointer, serves the folder on loopback and blocks off-origin browser
+traffic. The browser loads the actual phone point window and decoder once. Each of 100 seeded
+uniform-area globe centres and 100 seeded located rows then gets an independent cold query at
+the 3,000 km aperture. Browser caching is disabled for every title and hourly-index request.
+The output reports counts and aggregate timing bytes. It contains no headlines, links or coordinates.
+
+Pass `--production` for publisher output derived from real source data; other runs are labelled synthetic.
+The ledger value is nearest-rank p95 of decoded HTTP bodies, including indices. Encoded bodies
+and Chromium’s transfer-size estimate are separate detail fields. Results describe the selected
+snapshot, its point window and the local range origin. Hosted CDN behavior, rendering time, and
+subsequent `Load older` steps require separate measurements.
+
 ## Research scripts
 
 `measure_gkg.py`, `backfill_size.py` and `analyze_masterlist.py` produced the numbers in

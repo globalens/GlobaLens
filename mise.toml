@@ -102,6 +102,11 @@ description = "The data plane's bytes and R2 writes against the P1 budgets: `mea
 depends = ["install"]
 run = "uv run --no-sync python bench/data_plane.py"
 
+[tasks."bench:title-settle"]
+description = "Cold title fetch bytes for two seeded samples on a loopback replay (bench/README.md)."
+depends = ["install"]
+run = "node bench/title-settle.mjs"
+
 [tasks."tofu:validate"]
 description = "fmt -check, init -backend=false and validate for every stack under infra/live. Needs no credentials, but downloads the providers each stack's lock file pins, so it is not part of check."
 run = """
