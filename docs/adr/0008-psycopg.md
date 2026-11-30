@@ -45,9 +45,9 @@ driver: a need for asyncio in the worker.
 
 Add `psycopg[binary]==3.3.8` as a dependency of `globalens-worker` (`apps/worker/pyproject.toml`),
 pinned exactly. It brings two packages, `psycopg` and `psycopg-binary`, both 3.3.8 and both
-released on 2026-11-04, which is inside the cooldown ADR-0001 sets (`exclude-newer` is
-2026-11-08). On Windows it would also bring `tzdata`; `uv.lock` records it and neither node
-installs it.
+released on 2026-11-04, which is inside the cooldown ADR-0001 sets (`exclude-newer` was then
+2026-11-08; it has been a rolling 7 days since 2026-11-20). On Windows it would also bring
+`tzdata`; `uv.lock` records it and neither node installs it.
 
 How it is used:
 
