@@ -13,3 +13,4 @@ export { formatClock, formatUtc, formatUtcClock } from "./time";
 export { dataAgeLabel } from "./strings";
 
 export { costCopy } from "./cost-strings";
+export { statsCopy } from "./stats-strings";
