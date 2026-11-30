@@ -1,18 +1,5 @@
-// #16 writes two consecutive Arrow IPC streams: city points, then grouped area counts.
-// Each buffer is compressed separately. HTTP decompression cannot decode these buffers.
-import { CompressionType, setCompressionCodec, tableFromIPC, Type, type Table } from "@uwdata/flechette";
-import { decompress } from "fzstd";
-
-setCompressionCodec(CompressionType.ZSTD, {
-  decode(bytes, length) {
-    const raw = decompress(bytes);
-    if (raw.length !== length) throw new Error("Incorrect zstd buffer length");
-    return raw;
-  },
-  encode() {
-    throw new Error("The Lens only reads Arrow data");
-  },
-});
+import { Type, type Table } from "@uwdata/flechette";
+import { integers, readTable } from "./arrow-table";
 
 type Segment = readonly [offset: number, length: number];
 
@@ -20,23 +7,6 @@ export interface PointShardRef {
   bytes: number;
   rows: number;
   segments: { points: Segment; areas: Segment };
-}
-
-type Integers = Int16Array | Uint8Array | Int32Array | Uint32Array;
-function integers<T extends Integers>(
-  table: Table, name: string, ArrayType: { new(length: number): T },
-): T {
-  const col = table.getChild(name);
-  if (!col || col.type.typeId !== Type.Int || !Object.is(col.type.values, ArrayType) || col.nullCount) {
-    throw new Error(`Invalid integer column ${name}`);
-  }
-  // PyArrow represents an empty table by a schema and no record batches.
-  if (table.numRows === 0 && col.length === 0) return new ArrayType(0);
-  const values: unknown = col.toArray();
-  if (!(values instanceof ArrayType) || values.length !== table.numRows) {
-    throw new Error(`Invalid integer values in ${name}`);
-  }
-  return values;
 }
 
 function codes(table: Table): string[] {
@@ -53,15 +23,6 @@ function codes(table: Table): string[] {
   return values;
 }
 
-function readTable(bytes: Uint8Array, [offset, length]: Segment, schema: string): Table {
-  const table = tableFromIPC(bytes.subarray(offset, offset + length));
-  const metadata = table.schema.metadata;
-  if (metadata?.get("gl.schema") !== schema || metadata.get("gl.langs") !== "1") {
-    throw new Error(`Incompatible ${schema} shard or language table`);
-  }
-  return table;
-}
-
 /** Decode one immutable point object using its v1 pass or hourly manifest reference.
  * Coordinates stay in producer int16 form until the globe normalizes them for the CPU and GPU.
  * The area result contains aggregate counts and has no coordinate columns. */
@@ -74,7 +35,7 @@ export function decodePointShard(bytes: Uint8Array, ref: PointShardRef) {
     throw new Error("Point shard size or segments disagree with the manifest");
   }
 
-  const p = readTable(bytes, pointSegment, "points/1");
+  const p = readTable(bytes.subarray(0, pointSegment[1]), "points/1");
   if (p.numRows !== ref.rows) throw new Error("Point row count disagrees with the manifest");
   const points = {
     x: integers(p, "x", Int16Array),
@@ -92,7 +53,7 @@ export function decodePointShard(bytes: Uint8Array, ref: PointShardRef) {
     throw new Error("Invalid city precision or base cell in point data");
   }
 
-  const a = readTable(bytes, areaSegment, "areas/1");
+  const a = readTable(bytes.subarray(areaSegment[0]), "areas/1");
   const areas = {
     kind: integers(a, "kind", Uint8Array),
     code: codes(a),

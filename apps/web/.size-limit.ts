@@ -4,7 +4,7 @@
 //
 // The files are the ones out/index.html loads: its scripts, its script preloads and its
 // stylesheets. A nomodule script is left out: browsers that run modules never fetch it.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const html = readFileSync(new URL("./out/index.html", import.meta.url), "utf8");
 const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="(\/_next\/[^"]+)"[^>]*>/g)]
@@ -18,4 +18,17 @@ const files = [...new Set([...scripts, ...preloads, ...styles])].map((path) => `
 
 if (files.length === 0) throw new Error(".size-limit.ts: out/index.html loads no files; build first");
 
-export default [{ name: "initial route: the JS and CSS that / loads", path: files, gzip: true, limit: "200 kB" }];
+// Budget every remaining route chunk, together with the first-party MapLibre worker.
+// This slightly overcounts unrelated lazy routes and makes the check insensitive to chunk names.
+const chunks = readdirSync(new URL("./out/_next/static/chunks/", import.meta.url))
+  .filter(name => /\.(js|css)$/.test(name))
+  .map(name => "out/_next/static/chunks/" + name)
+  .filter(path => !files.includes(path) && !html.includes(path.slice(3)));
+const workers = readdirSync(new URL("./out/globe/", import.meta.url)).filter(name => /^worker-.*\.js$/.test(name));
+if (!chunks.length || workers.length !== 1) throw new Error("Deferred globe assets missing");
+
+export default [
+  { name: "initial route", path: files, gzip: true, limit: "200 kB" },
+  { name: "deferred globe, data readers and worker", path: [...chunks, ...workers.map(name => "out/globe/" + name)],
+    gzip: true, limit: "800 kB" },
+];

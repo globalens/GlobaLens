@@ -12,11 +12,11 @@ export const STRINGS = {
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** A version 1 now.json (pull request 16's shape), with stamps the given minutes before `now`. */
-export function nowJson(now: number, { stampAgo = 10, writtenAgo = 2 }: { stampAgo?: number; writtenAgo?: number } = {}) {
+export function nowJson(now: number, { stampAgo = 10, writtenAgo = 2, seq = 412 }: { stampAgo?: number; writtenAgo?: number; seq?: number } = {}) {
   const stamp = now - stampAgo * 60_000;
   return {
-    manifest: "live/dt=2026-11-14/manifest/0f1e2d3c.json",
-    seq: 412,
+    manifest: `live/dt=2026-11-14/manifest/${seq.toString(16).padStart(32, "0")}.json`,
+    seq,
     streams: {
       english: { listed_at: iso(stamp + 4 * 60_000), stamp: iso(stamp) },
       translated: { listed_at: iso(stamp + 6 * 60_000), stamp: iso(stamp) },
