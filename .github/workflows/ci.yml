@@ -4,8 +4,7 @@
 # fails if any of them failed or was cancelled. A new job in this file must be added to its
 # `needs` (.github/tests/test_workflows.py checks that, and the other rules of this file).
 #
-# Waiting for P1 task 12, which builds apps/web and its static export: size-limit, the
-# third-party-script check, and the header and script-policy check on the built export.
+# The x64 check also builds the site, enforces its export budgets and opens the same files in Chrome.
 name: ci
 
 on:
@@ -34,9 +33,9 @@ env:
 
 jobs:
   check:
-    name: lint, types and unit tests (affected)
+    name: affected packages, web export and browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -85,6 +84,15 @@ jobs:
         env:
           TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: mise exec -- pnpm exec turbo run lint typecheck test --affected
+
+
+      - name: Build the static site and check its headers, scripts, fonts and size budgets
+        run: mise run web:check
+
+      - name: Run the desktop and phone viewport suites against that export
+        env:
+          GLOBALENS_BROWSER_CHANNEL: chrome
+        run: mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1
 
   test:
     # Every suite on both architectures: the unit tests, the GDELT contract tests among them,
