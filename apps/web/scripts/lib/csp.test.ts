@@ -26,6 +26,17 @@ describe("inlineScripts", () => {
     expect(scripts[2]).toContain("\\u003c/script\\u003e");
   });
 
+  test("hashes script text in the document and leaves inert markup out", () => {
+    const html = [
+      "<!-- <script>comment</script> -->",
+      "<textarea><script>example</script></textarea>",
+      "<template><script>template text</script></template>",
+      "<script type='application/json'>1</script>",
+      "<script type='module' data-label='a > b'>/* café &amp; */\r\n/* next */</script>",
+    ].join("");
+    expect(inlineScripts(html)).toEqual(["/* café &amp; */\n/* next */"]);
+  });
+
   test("ignores external scripts and JSON data blocks", () => {
     expect(inlineScripts('<script src="/a.js"></script><script type="application/json">{"a":1}</script>')).toEqual([]);
   });

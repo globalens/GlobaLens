@@ -1,27 +1,31 @@
 // The Content Security Policy of plan §9, applied by the mechanism design note Q21 chose: a <meta>
 // policy in each exported page, carrying the hashes of that page's inline scripts, written by a
 // step that runs after `next build`. Nothing renders per request, so there are no nonces.
-//
-// Next's export is regular, machine-written HTML: every inline script it emits escapes "</" in
-// its text, so a regular expression finds each <script> element exactly. The browser test checks
-// the result independently: a hash this step got wrong is a CSP violation there.
 import { createHash } from "node:crypto";
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from "parse5";
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const CSP_META = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"\s*\/?>/gi;
 const CHARSET = /<meta\s+charset="[^"]*"\s*\/?>/i;
 const EXECUTABLE = /^(?:text\/javascript|application\/javascript|module)$/i;
 
-/** The text of every inline <script> a browser would run, exactly as written. */
+/** The parser-normalized text used to hash the static export's inline scripts. */
 export function inlineScripts(html: string): string[] {
   const scripts: string[] = [];
-  for (const match of html.matchAll(SCRIPT)) {
-    const attributes = match[1] ?? "";
-    if (/\ssrc\s*=/i.test(attributes)) continue;
-    const type = /\stype\s*=\s*"([^"]*)"/i.exec(attributes)?.[1];
-    if (type !== undefined && type !== "" && !EXECUTABLE.test(type)) continue; // a data block
-    scripts.push(match[2] ?? "");
+  function visit(parent: DefaultTreeAdapterTypes.ParentNode): void {
+    for (const node of parent.childNodes) {
+      if (!defaultTreeAdapter.isElementNode(node)) continue;
+      if (node.tagName !== "script") {
+        // Template contents live in a separate, inert fragment outside childNodes.
+        visit(node);
+        continue;
+      }
+      if (node.attrs.some((attr) => attr.name === "src")) continue;
+      const type = node.attrs.find((attr) => attr.name === "type")?.value.trim();
+      if (type && !EXECUTABLE.test(type)) continue;
+      scripts.push(node.childNodes.filter(defaultTreeAdapter.isTextNode).map((text) => text.value).join(""));
+    }
   }
+  visit(parse(html));
   return scripts;
 }
 
