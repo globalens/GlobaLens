@@ -21,6 +21,7 @@ test("settling shows linked city titles and leaves country titles behind their g
     return route.abort();
   });
   await page.goto("/");
+  await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible({timeout: 15_000});
   const list = page.getByRole("region",{name:"Headlines in the Lens"});
   const title = list.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(title).toHaveCount(1);

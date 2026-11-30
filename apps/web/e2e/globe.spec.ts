@@ -86,6 +86,8 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   test.skip(info.project.name !== "phone", "this gesture requires a touch viewport");
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
+  const globe = page.getByRole("region", { name: "Interactive globe" });
+  await expect(globe).toBeVisible({ timeout: 15_000 });
   const centre = page.getByLabel("Lens centre");
   await expect(centre).toHaveText("20.00° N 30.00° E");
   const cdp = await page.context().newCDPSession(page);
@@ -98,5 +100,6 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   await expect(centre).not.toHaveText("20.00° N 30.00° E");
   const settled = await centre.innerText();
   await page.reload();
+  await expect(globe).toBeVisible({ timeout: 15_000 });
   await expect(centre).toHaveText(settled);
 });
