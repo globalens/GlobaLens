@@ -41,6 +41,8 @@ test("number keys filter city lights and area headlines without rereading the po
   expect(new URL(page.url()).hash).toBe("#details");
   await page.keyboard.press("1");
   await expect(city).toHaveCount(1);
+  // The completed city object from the initial All query can serve English locally.
+  expect(titleReads.length).toBe(titles);
   await expect(page.getByRole("button",{name:/Country-level coverage/})).toHaveCount(1);
   await expect.poll(hasLight).toBe(true);
   await expect(page.getByText("Typical crawl lag ≈ 2 h")).toBeVisible();
