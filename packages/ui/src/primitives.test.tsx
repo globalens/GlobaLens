@@ -69,6 +69,15 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain("rel=\"noopener noreferrer\"");
   });
 
+  test("unknown-language title text is isolated inside either a link or a plain title", () => {
+    const title = "Synthetic تقرير";
+    for (const href of ["https://source.example/story", ""]) {
+      const out = html(<ListRow title={title} lang="und" href={href} outlet="source.example" at={t} now={t} />);
+      expect(out).toContain(`<bdi>${title}</bdi>${href ? "</a>" : "</span>"}`);
+      expect(out).toContain('lang="und" dir="auto"');
+    }
+  });
+
   test("outlet and time sit in <bdi> so they never reorder", () => {
     const out = row("ar");
     expect(out).toContain("<bdi>akhbar-alnil.example</bdi>");
