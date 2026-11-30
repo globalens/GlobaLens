@@ -1,0 +1,4 @@
+{
+  "production": { "site": "*.workers.dev", "dataPlane": null },
+  "preview": { "siteSuffix": ".workers.dev", "dataPlane": null }
+}
