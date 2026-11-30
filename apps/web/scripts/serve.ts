@@ -1,7 +1,7 @@
-// Serve the static export the way Cloudflare Workers Static Assets is configured to (ADR-0006),
+// Serve the static export and local data fixtures for browser checks (ADR-0006),
 // so the browser tests run against a local build:
 //
-// - auto-trailing-slash HTML handling: /x is x.html or x/index.html;
+// - resolve page URLs to flat HTML files or directory indexes;
 // - the 404 page for anything else, with status 404 (not_found_handling = "404-page");
 // - the response headers of out/_headers, which is not itself served;
 // - gzip for text, as Cloudflare compresses what it serves, so timings measured here are fair;
@@ -9,8 +9,8 @@
 //
 //   node scripts/serve.ts [--port 4321] [--data DIR]
 //
-// It binds 127.0.0.1 only. How Cloudflare really treats the headers file and the not-found page
-// is confirmed at setup, before ADR-0006 is accepted.
+// It binds 127.0.0.1 only. Use mise run web:hosting for native canonical redirects, headers
+// and not-found handling. Hosted delivery is checked again after owner approval.
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createGzip } from "node:zlib";

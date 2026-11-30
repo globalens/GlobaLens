@@ -77,6 +77,11 @@ description = "Browser checks on the built export, in the installed Google Chrom
 depends = ["web:build"]
 run = "pnpm --filter @globalens/web run e2e"
 
+[tasks."web:hosting"]
+description = "Check the export in the native Cloudflare Static Assets runtime with desktop and phone Chrome"
+depends = ["web:check"]
+run = "pnpm --filter @globalens/web exec playwright test --config playwright.hosting.config.ts"
+
 [tasks."web:repro"]
 description = "Build the site twice from clean and check that the two exports differ only in pre-rendered HTML and data."
 depends = ["install"]

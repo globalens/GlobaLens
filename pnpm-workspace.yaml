@@ -11,3 +11,7 @@ minimumReleaseAge: 10080
 
 # Fail the install when the running Node does not satisfy package.json "engines".
 engineStrict: true
+
+allowBuilds:
+  esbuild: false
+  workerd: false
