@@ -38,3 +38,14 @@ for role in work publish work publish work publish; do
     --entrypoint python "$R2_IMAGE" /probe.py "$role"
 done
 ```
+
+## Transfer-inclusive client memory
+
+Build the same three local image tags with the bucket-scoped worker adapter included. Run the profile from an empty database and store, with one process per ingest role. Each invocation starts a separate disposable project. The second command replaces the worker and publisher Python processes after the first eight source intervals are published. They reopen their database sessions, pool and SDK clients before the second hour arrives. The container cgroups stay alive across this process restart so the kernel records the entire run. Omit `--no-swap` to examine Docker’s default per-role swap allowance separately.
+
+```sh
+python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 284 168 --no-swap --transfer
+python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 284 168 --no-swap --transfer --restart-roles
+```
+
+The worker and publisher use the production SDK constructor, endpoint, signing, TLS checks and transport. A temporary self-signed certificate matches the synthetic account hostname. Docker resolves it to a local HTTPS object store on the internal benchmark network. Each role mounts only its own bucket credentials and the public certificate. The server, database and output verifier run outside the ingest cgroup. Receipts count request bodies and successful response bodies per role, bucket, method and status. They contain no object keys or payloads. The usual read-only verification follows the published pointer, checks its content hashes and compares the result with PostgreSQL. The storage service models whole-object behavior and conditional creates. Provider latency, rate limits and managed-storage behavior require their own evidence.

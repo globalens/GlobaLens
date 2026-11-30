@@ -77,6 +77,8 @@ def profile(
     workers: int,
     caps: list[int],
     no_swap: bool,
+    transfer: bool = False,
+    restart_roles: bool = False,
 ) -> dict[str, Any]:
     project = "glcapacity" + uuid.uuid4().hex[:12]
     with tempfile.TemporaryDirectory(prefix=project) as temp:
@@ -129,6 +131,12 @@ def profile(
             "-f",
             str(HERE / "compose.yaml"),
         ]
+
+        if transfer:
+            from transfer import prepare
+
+            env.update(prepare(folder_temp))
+            command += ["-f", str(HERE / "transfer.yaml")]
 
         def compose(*args: str) -> str:
             return run([*command, *args], env=env)
@@ -186,12 +194,31 @@ def profile(
 
                 wait_for(published, f"phase {stage} publication")
                 durations[stage] = round(time.monotonic() - start, 3)
+                if restart_roles and stage == 1:
+                    (state / "restart-clients").touch()
+                    wait_for(
+                        lambda: all(
+                            (state / f"restarted-{r}").exists() for r in ("work", "publish")
+                        ),
+                        "fresh client processes after first hour",
+                        30,
+                    )
             # Keep the roles and their cgroups alive until the observer reads exact kernel peaks.
             (state / "stop-observing").touch()
             wait_for(lambda: (state / "memory.json").is_file(), "observer result", 10)
             memory = json.loads((state / "memory.json").read_bytes())
             verified = json.loads(compose("run", "--rm", "-T", "--no-deps", "verify"))
+            transport = {}
+            if transfer:
+                from transfer import summarize
+
+                transport = {
+                    "store": "local HTTPS with bucket-scoped R2 clients",
+                    "restart_roles_after_first_hour": restart_roles,
+                    "transfers": summarize(state / "transfers.jsonl"),
+                }
             return {
+                **transport,
                 "workers": workers,
                 "swap_allowed": not no_swap,
                 "limits_mib": dict(zip(("poll", "work", "publish"), caps, strict=True)),
@@ -262,7 +289,17 @@ def main() -> None:
     parser.add_argument(
         "--ledger", type=Path, help="append each verified profile to the metrics ledger"
     )
+    parser.add_argument(
+        "--transfer", action="store_true", help="use the R2 adapter with a local TLS server"
+    )
+    parser.add_argument(
+        "--restart-roles",
+        action="store_true",
+        help="restart both client processes after the first hour",
+    )
     args = parser.parse_args()
+    if args.restart_roles and (not args.transfer or args.workers != [1]):
+        parser.error("--restart-roles requires --transfer --workers 1")
     host = os.environ.get("DOCKER_HOST")
     if not host or os.environ.get("DOCKER_CONTEXT"):
         host = run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
@@ -304,6 +341,8 @@ def main() -> None:
                 n,
                 args.caps_mib,
                 args.no_swap,
+                args.transfer,
+                args.restart_roles,
             )
             for n in args.workers
         ],
