@@ -43,7 +43,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
-  const [display, setDisplay] = useState<RankedTitle[]>([]);
+  const display = useMemo(() => (page?.rows ?? []).filter(row =>
+    language == null || row.lang === language), [page, language]);
   const [status, setStatus] = useState<"busy" | "ready" | "error">("busy");
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -65,13 +66,13 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     try {
       const next = await selection.query.next(selection.abort.signal);
       if (!selection.abort.signal.aborted) {
-        if (next.rows.length || !next.more) {
-          const signal = selection.abort.signal;
-          const positions = await prepareRows(list.current, displayed.current, next.rows, signal);
-          if (signal.aborted) return;
-          motion.current = positions ? {positions, signal} : null;
-          setDisplay(next.rows);
-        }
+        const signal = selection.abort.signal;
+        // An incomplete first batch has no current rows yet. Clear the previous view as
+        // soon as that result arrives; keep motion only when there is a replacement ranking.
+        const positions = next.more && !next.rows.length ? null :
+          await prepareRows(list.current, displayed.current, next.rows, signal);
+        if (signal.aborted) return;
+        motion.current = positions ? {positions, signal} : null;
         setPage(next);
         setClock(Date.now());
         setStatus("ready");
@@ -101,7 +102,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 
   const copy = strings.headlines;
   return (
-    <div className={styles.results}>
+    <div className={styles.results} aria-busy={moving || status === "busy"}>
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map(row => (
@@ -122,7 +123,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       )}
       {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
       {!moving && status === "ready" && page && !page.rows.length && (
-        <p role="status">{page.more ? (display.length ? copy.previous : copy.continue) : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
+        <p role="status">{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
@@ -141,7 +142,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
-    <section aria-label={copy.list}>
+    <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
       <ResultsPage key={view.language ?? "all"} {...view} cache={cache} />
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
