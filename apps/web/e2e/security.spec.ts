@@ -72,7 +72,7 @@ test("an inline script whose hash is not in the policy is blocked", async ({ pag
     const response = await route.fetch();
     const html = (await response.text()).replace("</body>", "<script>window.__planted = 1</script></body>");
     await route.fulfill({ response, body: html });
-  });
+  }, { times: 1 }); // Only the initial navigation uses the modified document.
   await page.goto("/");
   expect(await page.evaluate(() => (window as unknown as { __planted?: number }).__planted)).toBeUndefined();
   expect((await violations(page)).some((v) => v.directive === "script-src-elem" && v.disposition === "enforce")).toBe(true);
