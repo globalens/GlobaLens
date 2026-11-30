@@ -7,11 +7,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./cap": "./src/kernel/cap.ts"
+    "./cap": "./src/kernel/cap.ts",
+    "./point-shard": "./src/point-shard.ts"
   },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@uwdata/flechette": "2.8.0",
+    "fzstd": "0.1.1"
   }
 }
