@@ -148,3 +148,23 @@ def test_cli_selects_one_backend_and_preserves_folder_logging(
     monkeypatch.setenv("GL_R2_SECRETS_DIR", str(tmp_path / "empty"))
     with pytest.raises(ValueError, match="credential"):
         configured_store("publish")
+
+
+def test_private_ping_file_is_read_only_for_the_publisher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from worker.__main__ import healthcheck_url
+
+    monkeypatch.delenv("GL_HEALTHCHECK_URL", raising=False)
+    path = tmp_path / "ping"
+    monkeypatch.setenv("GL_HEALTHCHECK_URL_FILE", str(path))
+    with pytest.raises(ValueError, match="unreadable"):
+        healthcheck_url()
+    path.write_text("https://health.example/test-only\n")
+    assert healthcheck_url() == "https://health.example/test-only"
+    path.write_text("invalid-private-fixture-value")
+    with pytest.raises(ValueError, match="^invalid Healthchecks URL file$"):
+        healthcheck_url()
+    monkeypatch.setenv("GL_HEALTHCHECK_URL", "https://health.example/old")
+    with pytest.raises(ValueError, match="configure only one"):
+        healthcheck_url()

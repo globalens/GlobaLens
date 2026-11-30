@@ -56,7 +56,7 @@ ENV PATH=/app/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001:10001
-ENTRYPOINT ["globalens-entrypoint", "python", "-m", "worker"]
+ENTRYPOINT ["globalens-entrypoint", "node-worker"]
 
 FROM worker AS edge
 COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared

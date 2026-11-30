@@ -67,6 +67,7 @@ def run_guard(tmp_path: Path, database: Database) -> Guard:
 
     def run(
         *,
+        service: str = "cloudflared",
         lock: str = 'primary = "paid"\n',
         now: dict[str, object] | None = None,
         dsn: str | None = None,
@@ -86,7 +87,7 @@ def run_guard(tmp_path: Path, database: Database) -> Guard:
         }
         command = [sys.executable, "-c", COMMAND, str(marker)]
         done = subprocess.run(
-            [sys.executable, "-m", "worker.guard", "cloudflared", "--", *command],
+            [sys.executable, "-m", "worker.guard", service, "--", *command],
             env=environ,
             capture_output=True,
             encoding="utf-8",
@@ -139,3 +140,43 @@ def test_a_guard_that_cannot_confirm_runs_nothing(
     assert done.returncode == guard.EXIT_REFUSED, done.stderr
     assert "refused" in done.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("service", ["poll", "work", "publish"])
+def test_initial_ingest_can_start_before_the_first_pointer(
+    service: str, run_guard: Guard, admin: Connection
+) -> None:
+    admin.execute("insert into ingest.publish_pass(seq) values (5)")
+    done, marker = run_guard(service=service)
+    assert done.returncode == 0, done.stderr
+    assert marker.is_file()
+
+
+def test_a_missing_pointer_after_publication_stops_ingest(
+    run_guard: Guard, admin: Connection
+) -> None:
+    admin.execute("insert into ingest.publish_pass(seq, finished_at) values (5, now())")
+    done, marker = run_guard(service="publish")
+    assert done.returncode == guard.EXIT_REFUSED, done.stderr
+    assert not marker.exists()
+
+
+def test_an_unknown_epoch_schema_cannot_bootstrap(run_guard: Guard, admin: Connection) -> None:
+    admin.execute("create table ingest.epoch (epoch bigint not null)")
+    try:
+        done, marker = run_guard(service="publish")
+        assert done.returncode == guard.EXIT_REFUSED
+        assert not marker.exists()
+    finally:
+        admin.execute("drop table ingest.epoch")
+
+
+@pytest.mark.parametrize("public_seq,allowed", [(5, True), (6, False)])
+def test_writer_cannot_rewind_a_visible_pass_after_recovery(
+    public_seq: int, allowed: bool, run_guard: Guard, admin: Connection
+) -> None:
+    # A crash can leave the public pointer visible before the local pass is marked finished.
+    admin.execute("insert into ingest.publish_pass(seq) values (5)")
+    done, marker = run_guard(service="publish", now={"seq": public_seq})
+    assert done.returncode == (0 if allowed else guard.EXIT_REFUSED), done.stderr
+    assert marker.exists() == allowed
