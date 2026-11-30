@@ -4,7 +4,7 @@ import hashlib
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Lock, Thread
 from typing import Any
 
 import psycopg
@@ -32,13 +32,25 @@ def test_published_pointer_reaches_both_streams_over_bucket_scoped_http(
     objects: dict[str, bytes] = {}
     puts: list[str] = []
 
+    pointer_path = "/globalens-cdn/now.json"
+    conditions: list[tuple[str | None, str | None]] = []
+    lock = Lock()
+
+    def tag(body: bytes) -> str:
+        # Opaque on purpose. Only the origin knows how its version validators are made.
+        return '"' + hashlib.sha256(body).hexdigest()[:16] + '-v1"'
+
     class Bucket(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def reply(self, status: int, body: bytes = b"") -> None:
+        def reply(self, status: int, body: bytes = b"", *, etag: str | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
+            if etag is not None:
+                self.send_header("ETag", etag)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -46,16 +58,33 @@ def test_published_pointer_reaches_both_streams_over_bucket_scoped_http(
         def do_PUT(self) -> None:
             assert self.headers.get("Authorization", "").startswith("AWS4-HMAC-SHA256 ")
             contents = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.headers.get("If-None-Match") == "*" and self.path in objects:
-                self.reply(412, b"<Error><Code>PreconditionFailed</Code></Error>")
-                return
-            objects[self.path] = contents
-            puts.append(self.path)
+            create = self.headers.get("If-None-Match")
+            match = self.headers.get("If-Match")
+            with lock:
+                if self.path == pointer_path:
+                    conditions.append((create, match))
+                    signed = (
+                        self.headers["Authorization"]
+                        .split("SignedHeaders=")[1]
+                        .split(",")[0]
+                        .split(";")
+                    )
+                    assert ("if-none-match" if create else "if-match") in signed
+                existing = objects.get(self.path)
+                if (create == "*" and existing is not None) or (
+                    match is not None and (existing is None or match != tag(existing))
+                ):
+                    self.reply(412, b"<Error><Code>PreconditionFailed</Code></Error>")
+                    return
+                objects[self.path] = contents
+                puts.append(self.path)
             self.reply(200)
 
         def do_GET(self) -> None:
-            if self.path in objects:
-                self.reply(200, objects[self.path])
+            with lock:
+                existing = objects.get(self.path)
+            if existing is not None:
+                self.reply(200, existing, etag=tag(existing))
             else:
                 self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
 
@@ -95,10 +124,26 @@ def test_published_pointer_reaches_both_streams_over_bucket_scoped_http(
             plane = dataplane.DataPlane(dataplane.lake_reader(public.get))
             result = finish(publish.run_pass(conn, public, plane, clock=lambda: now))
             assert result.outcome is publish.Outcome.PUBLISHED
-            assert puts[-1] == "/globalens-cdn/now.json"
+            assert puts[-1] == pointer_path
+            first = public.read_pointer()
+            assert first is not None and first.etag == tag(objects[pointer_path])
+            assert conditions == [("*", None)]
             snapshot = dataplane.cold_start(public.get)
             assert snapshot.now.seq == result.seq
             assert snapshot.intervals == {(stream, stamp) for stream in Stream}
+            cut = now + timedelta(hours=2)
+            second = finish(publish.run_pass(conn, public, plane, clock=lambda: cut))
+            assert (
+                second.outcome is publish.Outcome.PUBLISHED
+                and second.seq is not None
+                and result.seq is not None
+                and second.seq > result.seq
+            )
+            assert not public.put_pointer_if(first.data, first.etag).applied
+            assert conditions == [("*", None), (None, first.etag), (None, first.etag)]
+            latest = dataplane.cold_start(public.get)
+            assert latest.now.seq == second.seq
+            assert latest.intervals == snapshot.intervals
             assert {p.split("/")[1] for p in puts} == {
                 "globalens-raw",
                 "globalens-lake",

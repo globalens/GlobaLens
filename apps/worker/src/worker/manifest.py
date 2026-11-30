@@ -26,6 +26,7 @@ The JSON has sorted keys and no spaces, so the same content gives the same bytes
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -275,6 +276,19 @@ def _load(data: bytes) -> dict[str, Any]:
 
 def read_now(data: bytes) -> Now:
     value = _load(data)
+    # A publisher must recognize the current v1 pointer before it may replace it.
+    if (
+        type(value["v"]) is not int
+        or type(value.get("seq")) is not int
+        or value["seq"] <= 0
+        or not isinstance(value.get("manifest"), str)
+        or not re.fullmatch(
+            r"live/dt=[0-9]{4}-[0-9]{2}-[0-9]{2}/manifest/[0-9a-f]{32}\.json", value["manifest"]
+        )
+        or not isinstance(value.get("streams"), dict)
+        or set(value["streams"]) != {stream.value for stream in Stream}
+    ):
+        raise ValueError("invalid public pointer")
     streams: dict[Stream, StreamClock | None] = {}
     for stream, clock in value["streams"].items():
         streams[Stream(stream)] = (

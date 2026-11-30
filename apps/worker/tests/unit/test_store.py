@@ -114,3 +114,95 @@ def test_a_put_that_fails_is_not_logged(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         store.put("../outside", b"x")
     assert not log.exists() or log.read_text() == ""
+
+
+def test_competing_folder_clients_can_only_replace_one_predecessor(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    creator = FolderStore(tmp_path)
+    assert creator.read_pointer() is None
+    assert creator.put_pointer_if(b"first", None).applied
+    assert not creator.put_pointer_if(b"duplicate create", None).applied
+    current = creator.read_pointer()
+    assert current and current.data == b"first"
+    rendezvous = Barrier(4)
+
+    def contender(index: int) -> tuple[bytes, bool]:
+        store = FolderStore(tmp_path)
+        candidate = f"candidate-{index}".encode()
+        rendezvous.wait(timeout=5)
+        return candidate, store.put_pointer_if(candidate, current.etag).applied
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        winners = [body for body, won in pool.map(contender, range(4)) if won]
+    latest = creator.read_pointer()
+    assert latest and winners == [latest.data] and latest.etag != current.etag
+
+
+def test_plain_folder_put_takes_the_same_directory_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    guarded = FolderStore(tmp_path)
+    plain = FolderStore(tmp_path)
+    in_compare, release, attempting = Event(), Event(), Event()
+    read = guarded.read_pointer
+
+    def hold_comparison():
+        version = read()
+        in_compare.set()
+        assert release.wait(timeout=5)
+        return version
+
+    def plain_write() -> None:
+        attempting.set()
+        plain.put("cdn/now.json", b"plain")
+
+    monkeypatch.setattr(guarded, "read_pointer", hold_comparison)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cas = pool.submit(guarded.put_pointer_if, b"guarded", None)
+        assert in_compare.wait(timeout=5)
+        direct = pool.submit(plain_write)
+        assert attempting.wait(timeout=5)
+        try:
+            with pytest.raises(TimeoutError):
+                direct.result(timeout=0.05)
+        finally:
+            release.set()
+        assert cas.result(timeout=5).applied
+        direct.result(timeout=5)
+    assert plain.get("cdn/now.json") == b"plain"
+
+
+def test_write_log_counts_each_returned_attempt_including_rejected_writes(tmp_path: Path) -> None:
+    from worker.store import ConditionalWrite
+
+    class Retried(MemoryStore):
+        def put_pointer_if(self, data: bytes, etag: str | None) -> ConditionalWrite:
+            result = super().put_pointer_if(data, etag)
+            return ConditionalWrite(result.applied, 2)
+
+    path = tmp_path / "writes.jsonl"
+    logged = LoggingStore(Retried(), path)
+    assert logged.put_pointer_if(b"first", None).applied
+    assert not logged.put_pointer_if(b"rejected", None).applied
+    assert logged.read_pointer()
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [entry["bytes"] for entry in entries] == [5, 5, 8, 8]
+    assert all(entry["key"] == "cdn/now.json" for entry in entries)
+
+
+def test_write_log_counts_attempts_reported_on_an_operational_failure(tmp_path: Path) -> None:
+    from worker.store import ConditionalWrite, PointerWriteError
+
+    class Locked(MemoryStore):
+        def put_pointer_if(self, data: bytes, etag: str | None) -> ConditionalWrite:
+            raise PointerWriteError("ObjectLockedByBucketPolicy", 2)
+
+    path = tmp_path / "writes.jsonl"
+    with pytest.raises(PointerWriteError):
+        LoggingStore(Locked(), path).put_pointer_if(b"unchanged", '"origin-validator"')
+    assert [json.loads(line)["bytes"] for line in path.read_text().splitlines()] == [9, 9]

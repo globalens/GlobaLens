@@ -16,7 +16,8 @@ A pass:
 4. PUTs every object of its plan (`worker.dataplane`): shards, compactions, title indexes, the
    hourly manifest, the pass manifest, each after everything it names. Every key must be the
    hash of its bytes; an object already in the store is not PUT again.
-5. Checks that it is still the newest pass, then PUTs `now.json`, last.
+5. Reads the public pointer and its ETag together, checks the newest pass, then exposes its
+   pointer with an atomic compare-and-replace (create-only when no pointer exists).
 6. Commits, in one transaction: the ready intervals become `published` with the pass's `seq`
    and `published_at`, and the pass records its manifest and its writes. Both statements name
    the pass number: they change rows only while no later pass exists.
@@ -36,9 +37,8 @@ names the last complete pass; between steps 5 and 6, it names this pass, whose o
 exist, and the intervals are still `loaded`: the next pass publishes them again under a new
 number, with the same shard keys.
 
-`now.json` is a plain PUT in P1. A publisher that is paused between its check (step 5) and its
-PUT while another pass runs could still write an older `now.json`; the conditional PUT and the
-ledger epoch of P2 close that.
+A delayed request applies only to the predecessor it observed. A newer public pointer is never
+replaced by an older pass. The SQL fence still guards the commit after a successful exposure.
 
 Time is the database's. `clock` is for tests only, as in `worker.ledger.tier1`.
 
@@ -54,9 +54,10 @@ from typing import Any, LiteralString
 from gdelt import Stream
 from psycopg.types.json import Jsonb
 
-from worker.dataplane import NOW_KEY, DataPlane, Interval, Plan, is_content_key, window_start
+from worker.dataplane import DataPlane, Interval, Plan, is_content_key, window_start
 from worker.ledger import fence
 from worker.ledger.fence import Connection
+from worker.manifest import read_now
 from worker.store import ObjectStore
 
 __all__ = [
@@ -261,6 +262,7 @@ class Point(StrEnum):
     NUMBERED = "numbered"  # the pass number is taken; nothing is written
     STORED = "stored"  # an object is in the store and more follow
     WRITTEN = "written"  # every object is in the store; the check and now.json are next
+    CHECKED = "checked"  # the pointer snapshot and newest-pass check precede the atomic PUT
     COMMIT = "commit"  # now.json is written; the commit is next
 
 
@@ -284,9 +286,10 @@ class Outcome(StrEnum):
 @dataclass(slots=True)
 class Writes:
     """What a pass did to the store: PUTs by object class (Class A operations), the HEADs it
-    asked first (Class B), and the objects it found already there."""
+    asked first and pointer observations (Class B), and the objects it found already there."""
 
     heads: int = 0
+    pointer_reads: int = 0
     skipped: int = 0
     puts: dict[str, list[int]] = field(default_factory=dict[str, list[int]])
 
@@ -298,6 +301,7 @@ class Writes:
     def json(self) -> dict[str, Any]:
         return {
             "heads": self.heads,
+            "pointer_reads": self.pointer_reads,
             "skipped": self.skipped,
             "puts": {
                 kind: {"n": n, "bytes": size} for kind, (n, size) in sorted(self.puts.items())
@@ -316,6 +320,37 @@ class Result:
 
 def _database_time() -> datetime | None:
     return None
+
+
+# Each CAS rejection can reveal a slightly newer predecessor. Stop rather than fight an
+# external writer indefinitely. A final read can still acknowledge a lost successful response.
+_MAX_POINTER_WRITES = 3
+
+
+def _expose(
+    conn: Connection, store: ObjectStore, plan: Plan, seq: int, writes: Writes
+) -> Generator[At, None, bool]:
+    previous_seq = -1
+    for attempt in range(_MAX_POINTER_WRITES + 1):
+        observed = store.read_pointer()
+        writes.pointer_reads += 1
+        existing = read_now(observed.data).seq if observed is not None else 0
+        if not is_newest(conn, seq) or existing > seq:
+            return False
+        if existing == seq:
+            if observed is None or observed.data != plan.now:
+                raise ValueError("public pointer already has this sequence with different bytes")
+            return True
+        if existing <= previous_seq or attempt == _MAX_POINTER_WRITES:
+            raise RuntimeError("public pointer did not converge after a rejected conditional write")
+        previous_seq = existing
+        yield At(Point.CHECKED, seq)
+        result = store.put_pointer_if(plan.now, observed.etag if observed else None)
+        for _ in range(result.attempts):
+            writes.put("now", len(plan.now))
+        if result.applied:
+            return True
+    raise AssertionError("unreachable pointer retry state")
 
 
 def run_pass(
@@ -347,15 +382,12 @@ def run_pass(
         yield At(Point.STORED, seq, put.key)
     yield At(Point.WRITTEN, seq)
 
-    # No yield between the check and the PUT: see the module docstring.
-    if not is_newest(conn, seq):
-        return Result(Outcome.FENCED, seq)
-    store.put(NOW_KEY, plan.now)
-    writes.put("now", len(plan.now))
+    if not (yield from _expose(conn, store, plan, seq, writes)):
+        return Result(Outcome.FENCED, seq, writes=writes)
     yield At(Point.COMMIT, seq)
 
     if not commit(conn, seq, intervals, plan.manifest_key, writes.json(), now=clock()):
-        return Result(Outcome.FENCED, seq)
+        return Result(Outcome.FENCED, seq, writes=writes)
     plane.committed(plan)
     return Result(Outcome.PUBLISHED, seq, tuple(intervals), plan, writes)
 

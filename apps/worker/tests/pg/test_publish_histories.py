@@ -25,13 +25,8 @@ Checked after every step, and again once one clean publisher has published every
 At the end, every loaded interval is published exactly once, and the data plane is what a
 fresh publisher would build from the final ledger: the same objects under the same keys.
 
-What it does not model: a publisher that stalls between its newest-pass check and the moment
-its `now.json` lands (a pause there, or a PUT still in flight). Steps are whole yields, and
-there is no yield between the two, so 5a and 5e hold here by construction. That case can put
-an older, complete `now.json` back until the next pass: the known limit that
-`test_publish.py::test_known_limit_a_now_json_put_that_lands_after_a_newer_pass_goes_back_until_the_next`
-shows, and P2's conditional PUT closes.
-
+The CHECKED yield separates the ledger freshness check from the store's conditional PUT.
+A held request can land after a competing pass exposes a pointer or after its SQL commit.
 The last test removes the pass-number fence from the commit and runs the same histories. They
 must find a violation: a property test that cannot fail proves nothing.
 """
@@ -64,7 +59,7 @@ from worker import dataplane, lake, manifest
 from worker.dataplane import NOW_KEY, DataPlane
 from worker.ledger import keys, publish
 from worker.ledger.publish import At, Outcome, Point, Result
-from worker.store import MemoryStore
+from worker.store import ConditionalWrite, MemoryStore
 
 Connection = psycopg.Connection[tuple[Any, ...]]
 Build = Callable[..., bytes]
@@ -245,6 +240,18 @@ class Histories(RuleBasedStateMachine):
         self.env.tally[f"passes {result.outcome}"] += 1
         if committing:
             self.judge(result, before)
+
+    @precondition(lambda self: any(p is not None for p in self.slots))
+    @rule(slot=SOME_SLOT)
+    def hold_pointer_after_check(self, slot: int) -> None:
+        publisher = self.slots[slot]
+        if publisher is None:
+            return
+        if publisher.at is not None and publisher.at.point is Point.CHECKED:
+            return
+        self.advance(slot)
+        while publisher.at is not None and publisher.at.point not in (Point.CHECKED, Point.COMMIT):
+            self.advance(slot)
 
     def judge(self, result: Result, before: dict[Key, dict[str, Any]]) -> None:
         assert result.seq is not None
@@ -577,3 +584,26 @@ def test_without_the_fence_the_same_histories_find_a_violation(
     with capsys.disabled():
         print(f"\nwithout the fence: {found.value}\n  " + "\n  ".join(shortest))
     assert "not the newest" in str(found.value)
+
+
+def test_without_the_conditional_put_the_pointer_invariant_detects_the_rewind(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unconditional(store: Store, data: bytes, etag: str | None) -> ConditionalWrite:
+        store.put(NOW_KEY, data)
+        return ConditionalWrite(True)
+
+    monkeypatch.setattr(Store, "put_pointer_if", unconditional)
+    Histories.env = env
+    history = Histories()
+    try:
+        history.opening(first=[(s, 0) for s in Stream], rogue=True)
+        history.hold_pointer_after_check(0)
+        history.rush_one(1)
+        history.advance(1)
+        history.now_json_never_goes_back()
+        history.advance(0)
+        with pytest.raises(Violation, match="now.json went back from 2 to 1"):
+            history.now_json_never_goes_back()
+    finally:
+        history.teardown()

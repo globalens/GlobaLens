@@ -11,6 +11,7 @@ from botocore.exceptions import ClientError  # pyright: ignore[reportMissingType
 from botocore.response import StreamingBody  # pyright: ignore[reportMissingTypeStubs]
 from botocore.stub import Stubber  # pyright: ignore[reportMissingTypeStubs]
 from worker.r2 import R2Store, bucket_client, role_store
+from worker.store import PointerWriteError
 
 
 @contextmanager
@@ -168,3 +169,75 @@ def test_private_ping_file_is_read_only_for_the_publisher(
     monkeypatch.setenv("GL_HEALTHCHECK_URL", "https://health.example/old")
     with pytest.raises(ValueError, match="configure only one"):
         healthcheck_url()
+
+
+def test_pointer_reads_return_the_native_opaque_etag_with_the_body() -> None:
+    with bucket("cdn") as (store, stub):
+        params = {"Bucket": "globalens-cdn", "Key": "now.json"}
+        stub.add_client_error(
+            "get_object", "NoSuchKey", http_status_code=404, expected_params=params
+        )
+        assert store.read_pointer() is None
+        opaque = '"opaque-multipart-14"'
+        for validator in (opaque, 'W/"weak"', "unquoted", None):
+            body = BytesIO(b"previous")
+            response: dict[str, Any] = {"Body": StreamingBody(body, 8)}
+            if validator is not None:
+                response["ETag"] = validator
+            stub.add_response("get_object", response, params)
+            if validator == opaque:
+                version = store.read_pointer()
+                assert version and version.data == b"previous" and version.etag == opaque
+            else:
+                with pytest.raises(ValueError, match="ETag"):
+                    store.read_pointer()
+            assert body.closed
+        stub.add_client_error(
+            "get_object", "NoSuchBucket", http_status_code=404, expected_params=params
+        )
+        with pytest.raises(ClientError):
+            store.read_pointer()
+
+
+def test_only_a_real_pointer_precondition_failure_allows_reobservation() -> None:
+    with bucket("cdn") as (store, stub):
+        params = {
+            "Bucket": "globalens-cdn",
+            "Key": "now.json",
+            "Body": b"x",
+            "ContentType": "application/json",
+            "CacheControl": "public, max-age=15, s-maxage=15",
+        }
+        stub.add_response(
+            "put_object", {"ResponseMetadata": {"RetryAttempts": 2}}, {**params, "IfNoneMatch": "*"}
+        )
+        created = store.put_pointer_if(b"x", None)
+        assert created.applied and created.attempts == 3
+        opaque = '"opaque-multipart-14"'
+        match = {**params, "IfMatch": opaque}
+        stub.add_client_error(
+            "put_object",
+            "PreconditionFailed",
+            http_status_code=412,
+            expected_params=match,
+            response_meta={"RetryAttempts": 1},
+        )
+        refused = store.put_pointer_if(b"x", opaque)
+        assert not refused.applied and refused.attempts == 2
+        for code, status in (
+            ("ObjectLockedByBucketPolicy", 409),
+            ("AccessDenied", 403),
+            ("SlowDown", 503),
+        ):
+            stub.add_client_error(
+                "put_object", code, http_status_code=status, expected_params=match
+            )
+            with pytest.raises(PointerWriteError, match=code) as caught:
+                store.put_pointer_if(b"x", opaque)
+            assert caught.value.attempts == 1 and isinstance(caught.value.__cause__, ClientError)
+
+
+@pytest.mark.parametrize("etag", ["*", 'W/"weak"', '"a", "b"', "bad", '"a\tb"'])
+def test_invalid_pointer_precondition_never_reaches_the_client(etag: str) -> None:
+    with bucket("cdn") as (store, _), pytest.raises(ValueError, match="ETag"):
+        store.put_pointer_if(b"new", etag)
