@@ -25,9 +25,7 @@ import time
 from pathlib import Path
 from types import FrameType
 
-from worker import feed, poller, publisher
 from worker.db import connect
-from worker.ledger import tier1
 from worker.store import FolderStore, LoggingStore, ObjectStore
 
 log = logging.getLogger("worker")
@@ -54,6 +52,9 @@ def configured_store(role: str) -> ObjectStore:
 
 
 def _work(dsn: str, store: ObjectStore, stop: threading.Event) -> None:
+    from worker import feed
+    from worker.ledger import tier1
+
     with connect(dsn) as conn:
         while not stop.is_set():
             try:
@@ -71,8 +72,26 @@ def _work(dsn: str, store: ObjectStore, stop: threading.Event) -> None:
 
 
 def _poll(dsn: str, stop: threading.Event) -> None:
+    from worker import poller
+
     with connect(dsn) as conn:
         poller.run(conn, stop)
+
+
+def healthcheck_url() -> str | None:
+    path = os.environ.get("GL_HEALTHCHECK_URL_FILE")
+    value = os.environ.get("GL_HEALTHCHECK_URL")
+    if not path:
+        return value or None
+    if value:
+        raise ValueError("configure only one Healthchecks URL source")
+    try:
+        value = Path(path).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        raise ValueError("unreadable Healthchecks URL file") from None
+    if not value.startswith("https://") or any(char.isspace() for char in value):
+        raise ValueError("invalid Healthchecks URL file")
+    return value
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,10 +126,14 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.role == "work":
         _work(dsn, store, stop)
         return 0
+    from worker import publisher
+
+    try:
+        ping = healthcheck_url()
+    except ValueError as exc:
+        parser.error(str(exc))
     with connect(dsn) as conn:
-        return publisher.serve(
-            conn, store, stop, healthcheck_url=os.environ.get("GL_HEALTHCHECK_URL") or None
-        )
+        return publisher.serve(conn, store, stop, healthcheck_url=ping)
 
 
 if __name__ == "__main__":

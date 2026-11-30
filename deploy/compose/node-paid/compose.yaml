@@ -1,5 +1,5 @@
 # The paid node's stack in Phase 1 (docs/design/p1.md §4): PostgreSQL 18, the migration step,
-# the poller, two tier-1 workers, and cloudflared behind the role guard.
+# one poller, one tier-1 worker, one publisher, and cloudflared. Their entrypoints guard startup.
 #
 # No port is published. Nothing on the node listens to the outside: the first boot's firewall
 # denies all inbound traffic (deploy/firstboot), and cloudflared has no public hostname until the
@@ -20,28 +20,12 @@
 #   GL_SECRETS_DIR  the folder of the node's secret files, written by its first boot
 #                   (docs/secrets.md)
 #   GL_NOW_JSON     where the role guard reads the published now.json: in production the data
-#                   plane's public https:// address of cdn/now.json, never this node's own copy
-#                   (apps/worker/src/worker/guard.py); a file under /data/store only while one
-#                   node publishes to its local store
+#                   plane's public HTTPS address of cdn/now.json
+#   GL_R2_ACCOUNT_ID  the account containing the three configured data buckets
 #
-# Memory, configuration S (§4: a 4 GB node with 2 GB of swap), as `mem_limit`s:
-#   postgres 1200m                     the plan's Postgres line
-#   poll 64m + work 2 x 320m = 704m    the plan's line is 500m for the tier-1 workers and the
-#                                      publisher together. A worker peaks at 243 MiB on the
-#                                      largest file of the fixture week (16.0 MB zip, 4,145 rows)
-#                                      and the poller's imports take 43 MiB *(research)*: measured
-#                                      once, arm64, in the worker image, by no committed script
-#                                      (docs/adr/0014). So two workers do not fit the line. Phase 1
-#                                      leaves the tier-2, API and light-jobs lines (1.05 GB)
-#                                      unused; one worker would fit
-#   migrate 128m, cloudflared 128m     out of the 0.9 GB line of the system, Docker and the
-#                                      deployer
-# A container may also use swap up to its own limit (Docker's default when memswap_limit is
-# unset), so an outlier file slows a worker down instead of killing it.
-#
-# The publisher (task 11, pull request 16) joins as one more service of the worker image:
-#   publish: {<<: *ingest, command: [publish], mem_limit: <measured>}
-# with GL_HEALTHCHECK_URL from a secret file, in the same 500m line once it is decided.
+# The poller, worker and publisher share the 500 MiB line. The local folder replay in
+# bench/capacity exercised these limits. The frozen-feed R2 replay required usable host
+# swap at this split. memswap_limit is RAM plus swap. See ADR-0025.
 
 name: globalens
 
@@ -62,6 +46,13 @@ x-hardened: &hardened
     - no-new-privileges:true
   logging: *logging
 
+x-worker-env: &worker-env
+  GL_NODE: ${GL_NODE:?the node name set during first boot}
+  GL_PROD_LOCK: /etc/globalens/prod.lock
+  GL_NOW_JSON: ${GL_NOW_JSON:?the published pointer checked by the role guard}
+  GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
+  PGPASSWORD_FILE: /run/secrets/worker_password
+
 x-ingest: &ingest
   <<: *hardened
   image: ${GL_WORKER_IMAGE:?the worker image, from prod.lock or a local build}
@@ -69,13 +60,10 @@ x-ingest: &ingest
   depends_on:
     migrate:
       condition: service_completed_successfully
-  environment:
-    GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
-    PGPASSWORD_FILE: /run/secrets/worker_password
-    GL_STORE_DIR: /data/store
+  environment: *worker-env
   secrets: [worker_password]
   volumes:
-    - store:/data/store
+    - ../../prod.lock:/etc/globalens/prod.lock:ro
   stop_grace_period: 30s
 
 services:
@@ -127,14 +115,44 @@ services:
   poll:
     <<: *ingest
     command: [poll]
-    mem_limit: 64m
+    mem_limit: 48m
+    memswap_limit: 96m
 
   work:
     <<: *ingest
     command: [work]
-    mem_limit: 320m
-    deploy:
-      replicas: 2
+    mem_limit: 284m
+    memswap_limit: 568m
+    environment:
+      <<: *worker-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
+    secrets:
+      - worker_password
+      - r2_raw_access_key_id
+      - r2_raw_secret_access_key
+      - source: r2_lake_write_access_key_id
+        target: r2_lake_access_key_id
+      - source: r2_lake_write_secret_access_key
+        target: r2_lake_secret_access_key
+
+  publish:
+    <<: *ingest
+    command: [publish]
+    mem_limit: 168m
+    memswap_limit: 336m
+    environment:
+      <<: *worker-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
+      GL_HEALTHCHECK_URL_FILE: /run/secrets/healthcheck_url
+    secrets:
+      - healthcheck_url
+      - worker_password
+      - source: r2_lake_read_access_key_id
+        target: r2_lake_access_key_id
+      - source: r2_lake_read_secret_access_key
+        target: r2_lake_secret_access_key
+      - r2_cdn_access_key_id
+      - r2_cdn_secret_access_key
 
   cloudflared:
     <<: *hardened
@@ -156,11 +174,9 @@ services:
     secrets: [readonly_password, tunnel_token]
     volumes:
       - ../../prod.lock:/etc/globalens/prod.lock:ro
-      - store:/data/store:ro
 
 volumes:
   pgdata: {}
-  store: {}
 
 secrets:
   postgres_password:
@@ -173,3 +189,21 @@ secrets:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/readonly_password
   tunnel_token:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/tunnel_token
+  r2_raw_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_raw_access_key_id
+  r2_raw_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_raw_secret_access_key
+  r2_lake_write_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_write_access_key_id
+  r2_lake_write_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_write_secret_access_key
+  r2_lake_read_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_read_access_key_id
+  r2_lake_read_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_read_secret_access_key
+  r2_cdn_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_access_key_id
+  r2_cdn_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_secret_access_key
+  healthcheck_url:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/healthcheck_url

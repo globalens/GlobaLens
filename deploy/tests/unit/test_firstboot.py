@@ -454,3 +454,14 @@ def test_the_program_refuses_to_run_as_anyone_but_root(
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     assert fb.main(["check"]) == fb.EXIT_USAGE
     assert "root" in capsys.readouterr().err
+
+
+def test_bundle_accepts_the_scoped_r2_credentials_and_private_ping() -> None:
+    values = {
+        f"r2_{scope}_{field}": "synthetic"
+        for scope in ("raw", "lake_read", "lake_write", "cdn")
+        for field in ("secret_access_key", "access_key_id")
+    }
+    values.update(tunnel_token=TUNNEL_TOKEN, healthcheck_url="https://health.example/check")
+    data = bundle_of(**values)
+    assert fb.parse_bundle(data, hashlib.sha256(data).hexdigest()) == values

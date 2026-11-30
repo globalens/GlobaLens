@@ -389,3 +389,11 @@ def test_the_reasons_never_carry_the_password(
     run(setup)
     run(setup, argv=["cloudflared", "--", "cloudflared"])
     assert "the-readonly-password" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [301, 401, 403, 404, 500, 503])
+def test_only_a_definite_missing_object_can_bootstrap(status: int) -> None:
+    error = urllib.error.HTTPError(DATA_PLANE, status, "status", None, None)  # type: ignore[arg-type]
+    with pytest.raises(EpochUnreadable) as caught:
+        guard.read_now_json(DATA_PLANE, opener=Opener(error=error))
+    assert isinstance(caught.value, guard.PointerMissing) == (status == 404)

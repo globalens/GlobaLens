@@ -16,13 +16,19 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "deploy" / "compose" / "node-paid" / "compose.yaml"
 
-SERVICES = {"postgres", "migrate", "poll", "work", "cloudflared"}
+SERVICES = {"postgres", "migrate", "poll", "work", "publish", "cloudflared"}
 SECRET_NAMES = {
     "postgres_password",
     "migrator_password",
     "worker_password",
     "readonly_password",
     "tunnel_token",
+    "healthcheck_url",
+    *(
+        f"r2_{scope}_{field}"
+        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for field in ("access_key_id", "secret_access_key")
+    ),
 }
 NODE_MIB = 4096  # configuration S: OVH VPS-1, 4 GB (docs/design/p1.md §4)
 SYSTEM_LINE_MIB = 900  # the operating system, Docker, exporters, deployer and cloudflared
@@ -58,7 +64,8 @@ def test_the_stack_is_the_phase_1_paid_node(services: dict[str, dict[str, Any]])
     assert set(services) == SERVICES
     assert services["work"]["command"] == ["work"]
     assert services["poll"]["command"] == ["poll"]
-    assert replicas(services["work"]) == 2  # docs/design/p1.md §4, "Proposed"
+    assert replicas(services["work"]) == 1
+    assert services["publish"]["command"] == ["publish"]
 
 
 def test_nothing_is_published_or_shares_the_host(services: dict[str, dict[str, Any]]) -> None:
@@ -83,7 +90,7 @@ def test_every_variable_is_required(compose: dict[str, Any]) -> None:
     variables = re.findall(r"\$\{([^}]*)\}", text)
     assert variables
     for variable in variables:
-        assert re.fullmatch(r"GL_[A-Z_]+:\?.+", variable), variable
+        assert re.fullmatch(r"GL_[A-Z][A-Z0-9_]*:\?.+", variable), variable
 
 
 def test_every_container_has_a_memory_limit_and_together_they_fit_the_node(
@@ -98,12 +105,13 @@ def test_every_container_has_a_memory_limit_and_together_they_fit_the_node(
 def test_the_ingest_line_is_what_the_pull_request_states(
     services: dict[str, dict[str, Any]],
 ) -> None:
-    # 64m + 2 x 320m: over the plan's 500m line for workers and publisher together, because a
-    # worker peaks at 243 MiB (research) on the largest file of the fixture week (compose.yaml).
     ingest = sum(
-        mib(services[name]["mem_limit"]) * replicas(services[name]) for name in ("poll", "work")
+        mib(services[name]["mem_limit"]) * replicas(services[name])
+        for name in ("poll", "work", "publish")
     )
-    assert ingest == 704
+    assert ingest == 500
+    for name in ("poll", "work", "publish"):
+        assert mib(services[name]["memswap_limit"]) == 2 * mib(services[name]["mem_limit"])
 
 
 def test_postgres_is_protected_from_the_kernel_and_its_backends_are_not(
@@ -136,7 +144,7 @@ def test_the_schema_is_migrated_before_anything_uses_it(
     services: dict[str, dict[str, Any]],
 ) -> None:
     assert services["migrate"]["depends_on"] == {"postgres": {"condition": "service_healthy"}}
-    for name in ("poll", "work", "cloudflared"):
+    for name in ("poll", "work", "publish", "cloudflared"):
         assert services[name]["depends_on"] == {
             "migrate": {"condition": "service_completed_successfully"}
         }, name
@@ -167,7 +175,9 @@ def test_no_credential_is_written_into_the_stack(
             "file": f"${{GL_SECRETS_DIR:?the folder of the node's secret files}}/{name}"
         }
     for name, service in services.items():
-        assert set(service.get("secrets", [])) <= SECRET_NAMES, name
+        assert {
+            item if isinstance(item, str) else item["source"] for item in service.get("secrets", [])
+        } <= SECRET_NAMES, name
         for key, value in service.get("environment", {}).items():
             assert "PASSWORD" not in key or key.endswith("_FILE"), (name, key)
             assert "TOKEN" not in key or key.endswith("_FILE"), (name, key)
@@ -176,7 +186,30 @@ def test_no_credential_is_written_into_the_stack(
 
 def test_each_service_gets_only_the_secrets_it_uses(services: dict[str, dict[str, Any]]) -> None:
     assert services["postgres"]["secrets"] == ["postgres_password"]
-    assert set(services["migrate"]["secrets"]) == SECRET_NAMES - {"tunnel_token"}
+    assert set(services["migrate"]["secrets"]) == {
+        "postgres_password",
+        "migrator_password",
+        "worker_password",
+        "readonly_password",
+    }
     assert services["poll"]["secrets"] == ["worker_password"]
-    assert services["work"]["secrets"] == ["worker_password"]
+    for role, bucket, level in (("work", "raw", "write"), ("publish", "cdn", "read")):
+        mounted = {
+            item if isinstance(item, str) else item["target"]: item
+            if isinstance(item, str)
+            else item["source"]
+            for item in services[role]["secrets"]
+        }
+        expected = {"worker_password": "worker_password"}
+        for field in ("access_key_id", "secret_access_key"):
+            expected[f"r2_{bucket}_{field}"] = f"r2_{bucket}_{field}"
+            expected[f"r2_lake_{field}"] = f"r2_lake_{level}_{field}"
+        if role == "publish":
+            expected["healthcheck_url"] = "healthcheck_url"
+        assert mounted == expected
+        assert "GL_STORE_DIR" not in services[role]["environment"]
+    for role in ("poll", "work", "publish"):
+        assert "entrypoint" not in services[role]
+        assert "../../prod.lock:/etc/globalens/prod.lock:ro" in services[role]["volumes"]
+        assert set(services[role]["environment"]) >= {"GL_NODE", "GL_PROD_LOCK", "GL_NOW_JSON"}
     assert set(services["cloudflared"]["secrets"]) == {"readonly_password", "tunnel_token"}

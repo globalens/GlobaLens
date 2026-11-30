@@ -31,6 +31,11 @@ as root. A rebuild reinstalls the node and makes all of them anew.
 | `worker_password` | The role `worker`: the poller and the tier-1 workers (and the publisher, with task 11) | The first boot, on the node | `poll`, `work`; set by the migration step | As above | Read and write the ingest ledger, from inside the node | As above |
 | `readonly_password` | The role `readonly`: the role guard reads the ledger epoch; later `/stats` | The first boot, on the node | `cloudflared`'s role guard; set by the migration step | As above | Read the ledger, from inside the node | As above |
 | `tunnel_token` | cloudflared's credential for the node's Cloudflare Tunnel | Cloudflare, when the edge stack (task 6) creates the tunnel; delivered by the first boot's bundle | `cloudflared` (`TUNNEL_TOKEN_FILE`) | The edge stack from CI rotates the tunnel's secret; then a rebuild delivers the new token (from Phase 2 the deployer can) | Run a connector for our tunnel and receive the traffic of its public hostnames. Phase 1 has none, so: nothing, until the API arrives in Phase 3 | Rotate the tunnel's secret in Cloudflare (through the edge stack). That a rotation cuts off a connector still holding the old token is confirmed in Phase 2 task 17 |
+| `r2_raw_{access_key_id,secret_access_key}` and `r2_lake_write_{access_key_id,secret_access_key}` | Independent bucket credentials for raw and lake objects | Owner, in Cloudflare | Tier-1 worker | Owner through the protected rebuild bundle | Read and write the named bucket under its lock policy | Revoke that R2 key and replace its two files |
+| `r2_lake_read_{access_key_id,secret_access_key}` and `r2_cdn_{access_key_id,secret_access_key}` | Lake reads and public writes | Owner, in Cloudflare | Publisher | Owner through the protected rebuild bundle | Read the lake, or write the public bucket, depending on the credential | Revoke the affected R2 key and replace its two files |
+| `healthcheck_url` | Private ping destination for committed passes | Owner, in Healthchecks.io | Publisher | Owner through the protected rebuild bundle | Send a false liveness signal | Rotate the check's ping key |
+
+Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint belongs in node settings. The protected workflow must supply the public pointer URL and the four image digests with it.
 
 The four database passwords never leave the node: no copy exists anywhere else, and none is
 needed, because a rebuild restores the ledger from its export (`exports/`), not from a copy of the
@@ -56,6 +61,4 @@ names below are the ones those tasks use.
 | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude review of each pull request | A GitHub Actions secret of the repository | Task 5 (pull request 14) |
 | The OpenTofu state passphrase (`state_passphrase`) | Encrypting OpenTofu state and plans client-side | With the owner, escrowed | Task 6 |
 | Cloudflare API tokens | OpenTofu's `storage`, `edge` and `web` stacks | With the owner for the one-time bootstrap; then secrets of CI's protected `production` environment (plan §9) | Task 6 |
-| `GL_HEALTHCHECK_URL` | The publisher's dead-man ping to Healthchecks.io | On the paid node | Task 11 (pull request 16) and task 16 |
-| R2 access keys, one per bucket | The worker's and the publisher's writes to `raw`, `lake` and `cdn` | On the paid node | The task that brings the R2 store |
 | OVH API credentials | The `node-paid` stack and the rebuild workflow | A secret of the protected `production` environment | The rest of task 7 |

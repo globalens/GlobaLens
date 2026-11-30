@@ -7,7 +7,7 @@ or agent, deploys from here.
 | Path | What |
 |---|---|
 | `prod.lock` | Which node is primary (`primary = "paid"`) and any planned stoppage (`[drill]`), in TOML. The role guard reads both. Task 16 adds the image digests and the site's commit |
-| `compose/node-paid/compose.yaml` | The paid node's stack: PostgreSQL 18, the migration step, the poller, two tier-1 workers, cloudflared behind the role guard. No port is published |
+| `compose/node-paid/compose.yaml` | The paid node's stack: PostgreSQL 18, the migration step, one poller, one tier-1 worker, one publisher and cloudflared behind the role guard. No port is published |
 | `firstboot/` | What a node runs at its first boot: the deny-all-inbound firewall, then its secrets with a one-time token ([README](firstboot/README.md)) |
 | `tests/unit/` | The stack, the images and the first boot checked without Docker. Part of `mise run check` |
 | `tests/docker/` | The stack started, and the first boot run in a privileged container. Part of `mise run test` |
@@ -36,7 +36,7 @@ container's restart policy asks again. The same guard will front the API, the ta
 admin app, light jobs and timers as they arrive (CLAUDE.md, Roles).
 
 Until the publisher has written its first `now.json`, the guard cannot read the published epoch,
-so cloudflared stays down. In production `GL_NOW_JSON` is the data plane's public `https://`
+so cloudflared stays down. On a fresh pre-epoch ledger, poll, work and publish can start when the public pointer is confirmed absent. Once a pass has finished, the same missing object stops all four. A writer also stops when the public pass number is ahead of the database. See [ADR-0025](../docs/adr/0025-phase-one-node-publisher.md). In production `GL_NOW_JSON` is the data plane's public `https://`
 address of `cdn/now.json`, never the node's own copy.
 
 ## Running the stack locally
