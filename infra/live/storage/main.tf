@@ -154,3 +154,26 @@ resource "cloudflare_r2_bucket_lifecycle" "fixtures" {
     prevent_destroy = true
   }
 }
+
+# The P1 rebuild writes its ledger and provenance snapshot here before the paid VPS is reinstalled.
+# Keep the snapshot accessible to the protected rebuild workflow across the reinstall.
+resource "cloudflare_r2_bucket" "exports" {
+  account_id    = var.cloudflare_account_id
+  name          = "globalens-exports"
+  location      = local.location
+  storage_class = "Standard"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_r2_bucket_lifecycle" "exports" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.exports.name
+  rules       = [local.abort_incomplete_uploads]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}

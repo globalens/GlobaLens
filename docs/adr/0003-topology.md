@@ -66,10 +66,12 @@ from the plan's own figures:
 
 | | Compute | Data | Edge |
 |---|---|---|---|
-| **P1** | The paid node (OVH VPS-1, configuration S, US West): poller, tier-1 workers, publisher, PostgreSQL 18, cost job, deployer, cloudflared with no public hostname (design note §4) | R2 in Western North America (`wnam`, both nodes being in US West: plan §17, question 17): `globalens-raw`, `globalens-lake`, `globalens-cdn`, `globalens-fixtures`, and `globalens-tofu-state` | Cloudflare's free plan: the site on Workers Static Assets at its `workers.dev` address; the data plane at the `cdn` bucket's `r2.dev` address; no zone, no custom domain, no Cache Rules |
-| **P2** | The free node joins (Oracle Always Free Ampere A1, arm64) over WireGuard: model workers, heavy jobs, the hot standby; every image for amd64 and arm64 | The raw zips move to the free node's disk and the `raw` bucket goes; `exports` and `models` are added | As P1 until a domain is bought |
+| **P1** | The paid node (OVH VPS-1, configuration S, US West): poller, tier-1 workers, publisher, PostgreSQL 18, cost job, deployer, cloudflared with no public hostname (design note §4) | R2 in Western North America (`wnam`, both nodes being in US West: plan §17, question 17): `globalens-raw`, `globalens-lake`, `globalens-cdn`, `globalens-fixtures`, `globalens-exports`, and `globalens-tofu-state` | Cloudflare's free plan: the site on Workers Static Assets at its `workers.dev` address; the data plane at the `cdn` bucket's `r2.dev` address; no zone, no custom domain, no Cache Rules |
+| **P2** | The free node joins (Oracle Always Free Ampere A1, arm64) over WireGuard: model workers, heavy jobs, the hot standby; every image for amd64 and arm64 | The raw zips move to the free node's disk and the `raw` bucket goes; nightly exports begin and `models` is added | As P1 until a domain is bought |
 | **When the sizing trigger fires** | The paid node moves to VPS-2 (configuration M) and the Anthropic caps drop to M's in the same change (§14). The trigger is pre-registered: PSI "some" above 10% for an hour, or MemAvailable under 15% at p95 over 24 hours, or disk above 70% (§9) | — | — |
 | **If Oracle's node is lost for good** | "M alone": the paid node on M runs everything, with backups instead of a standby (§9, §14) | The backup repository moves to R2 | — |
+
+The private `exports` bucket starts in P1 because the in-place rebuild must recover the ledger and provenance across the reinstall (P1 design §11). Nightly backups start in P2.
 
 **Stacks.** Each is a root module with its own state, `<folder>/terraform.tfstate` in
 `globalens-tofu-state`, encrypted on the machine that runs OpenTofu (ADR-0013):
