@@ -2,20 +2,75 @@
 
 // The globe: the SVG first paint and, from task 13, the WebGL canvas above it.
 import { strings } from "@globalens/ui";
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { dataPlaneBase } from "../data/base";
+import { SITE_HOSTS } from "../data/hosts";
+import type { mountMap } from "./interactive-map";
+import { hasWebGL2 } from "./webgl";
 
-import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, pickGlobe } from "./first-paint";
+import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
 export function GlobeStage() {
-  const { setWebglContainer } = useGlobeStage();
+  const { setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace } = useGlobeStage();
+  const windowData = coverage.windowData;
+  const unlocated = useMemo(() => {
+    let count = 0;
+    for (const entry of windowData?.entries ?? []) {
+      const areas = entry.data.areas;
+      for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0) count += areas.n[i] as number;
+    }
+    return count;
+  }, [windowData]);
+  const legend = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (legend.current) legend.current.open = matchMedia("(min-width: 768px)").matches;
+  }, []);
+  const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
+  useEffect(() => {
+    if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries);
+  }, [runtime, coverage.windowData]);
+  const viewport = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLDivElement>(null);
   // A page loaded from the server ran the inline script already. After a navigation inside the
   // app (from the not-found page, say) it did not: run the same code now.
   useEffect(() => {
     const img = document.getElementById(FIRST_PAINT_IMG_ID);
     if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe);
   }, []);
+  useEffect(() => {
+    const container = webglContainer, visible = viewport.current, reticle = ring.current;
+    if (!container || !visible || !reticle) return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    async function start() {
+      const svg = document.getElementById(FIRST_PAINT_IMG_ID) as HTMLImageElement;
+      await svg.decode().catch(() => undefined);
+      // Give the browser a paint opportunity before parsing the renderer.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (!active) return;
+      if (!hasWebGL2(document)) { setWebGL("unavailable"); return; }
+      const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
+      if (!base) { setWebGL("lost"); return; }
+      const { mountMap } = await import("./interactive-map");
+      if (!active) return;
+      const initial = pickGlobe(new Date().getTimezoneOffset());
+      const runtime = mountMap({
+        container: container as HTMLDivElement, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
+        base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onMode: setMapMode,
+        onAreas: setAreaCodes, onPlace: setPlace,
+        onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
+      });
+      setRuntime(runtime);
+      dispose = () => {
+        setRuntime(null);
+        runtime.destroy();
+      };
+    }
+    void start().catch(() => { if (active) setWebGL("lost"); });
+    return () => { active = false; dispose?.(); };
+  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace]);
   return (
     <div className={styles.stage}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
@@ -28,7 +83,27 @@ export function GlobeStage() {
         elementtiming="first-paint-globe"
         suppressHydrationWarning
       />
-      <div ref={setWebglContainer} className={styles.webgl} aria-hidden="true" />
+      <div ref={setWebglContainer} className={styles.webgl}
+        aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
+      <div ref={viewport} className={styles.viewport}>
+        <div ref={ring} className={styles.ring} aria-hidden="true" />
+        {webgl === "ready" && camera && <div className={styles.hud}>
+          <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
+          <small>{strings.globe.auto}</small>
+        </div>}
+        {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
+          {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
+        </div>}
+        <details ref={legend} className={styles.legend} hidden={webgl !== "ready"}>
+          <summary>{strings.globe.key}</summary>
+          <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
+          <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
+          <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
+            {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
+        </details>
+        {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
+        {webgl === "ready" && mapMode === "own-only" && <p className={styles.notice}>{strings.globe.coarse}</p>}
+      </div>
     </div>
   );
 }

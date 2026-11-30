@@ -1,13 +1,15 @@
-"""Regenerate the synthetic point-shard goldens using #16's installed worker package.
+"""Regenerate the synthetic point and title goldens using #16's installed worker package.
 
 Run this file with the Python environment from the data-plane branch. PyArrow supplies the
 expected rows independently of the browser decoder. No fixture-week input is read.
 """
 
 import json
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 
-from worker.shards import Article, point_shard, read_areas, read_points
+from worker.shards import Article, point_shard, read_areas, read_points, title_shards
 
 HERE = Path(__file__).resolve().parent
 
@@ -59,6 +61,29 @@ def main() -> None:
             "areas": [row._asdict() for row in read_areas(shard.data, shard.areas)],
         }
     (HERE / "point-shards.json").write_text(json.dumps(expected, indent=2) + "\n")
+
+
+    titles = [
+        (1, "Synthetic morning report", "first.example", 100),
+        (2, "Synthetic morning report", "second.example", 95),
+        (3, "تقرير تجريبي", "first.example", 90),
+        (4, "Synthetic outside point", "other.example", 110),
+    ]
+    title_rows = [
+        replace(
+            article(key, 4, lat=48, lon=33),
+            t=time,
+            title=title,
+            title_hash=sha256(title.encode()).digest()[:8],
+            outlet=outlet,
+            url=None if key == 3 else f"https://{outlet}/example",
+            lang=255 if key == 3 else 0,
+        )
+        for key, title, outlet, time in titles
+    ]
+    cells, country = title_shards(title_rows)
+    assert len(cells) == 1 and country is None
+    (HERE / "titles.arrow").write_bytes(cells[0].data)
 
 
 if __name__ == "__main__":

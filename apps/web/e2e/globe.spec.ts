@@ -1,0 +1,82 @@
+import { expect, test } from "@playwright/test";
+import { nowJson, serveNow } from "./support";
+
+test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await serveNow(page, { body: nowJson(Date.now()) });
+  await page.goto("/");
+  const globe = page.getByRole("region", { name: "Interactive globe" });
+  await expect(globe).toBeVisible({ timeout: 15_000 });
+  const aperture = page.getByLabel("Lens radius");
+  await expect(aperture).toContainText(/3,?000 km/);
+  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByText("Fixture region, Fixture country")).toBeVisible();
+  await globe.focus();
+  await globe.press("[");
+  await expect(aperture).not.toContainText(/3,?000 km/);
+  const coordinates = page.getByLabel("Lens centre");
+  const before = await coordinates.innerText();
+  await globe.press("ArrowLeft");
+  await expect(coordinates).not.toHaveText(before);
+  await expect(page.getByRole("link", { name: "OpenStreetMap contributors" })).toBeVisible();
+  await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
+});
+
+test("the city fixture draws a visible attention disc at the ring centre", async ({page}, info) => {
+  await page.goto("/");
+  const map = page.getByRole("region", {name:"Interactive globe"});
+  await expect(map).toBeVisible({timeout:15_000});
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toHaveCount(1);
+  const size = page.viewportSize();
+  if (!size) throw new Error("viewport missing");
+  const desktop = info.project.name === "desktop";
+  const x = desktop ? (size.width + 360) / 2 : size.width / 2;
+  const y = desktop ? (size.height + 44) / 2 : (size.height + 48 - 120) / 2;
+  await expect.poll(async () => {
+    const png = await page.screenshot({clip:{x:x-9,y:y-9,width:18,height:18},scale:"css"});
+    return page.evaluate(async bytes => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("2D context missing");
+      ctx.drawImage(bitmap,0,0);
+      const pixels = ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
+      let warm = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const r = pixels[i] as number, g = pixels[i+1] as number, b = pixels[i+2] as number;
+        if (r > 110 && r >= g && g >= b && r > 1.35 * b) warm++;
+      }
+      return warm;
+    }, Array.from(png));
+  }, {timeout:8_000}).toBeGreaterThan(2);
+});
+
+test("the SVG returns if the active map loses its context", async ({ page }) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const map = page.getByRole("region", {name:"Interactive globe"});
+  await expect(map).toBeVisible();
+  await map.evaluate(element => {
+    const canvas = element as HTMLCanvasElement;
+    const extension = canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context");
+    if (!extension) throw new Error("missing context loss extension");
+    extension.loseContext();
+  });
+  await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toHaveCount(1);
+});
+
+test("aperture stops at the lower bound as high-zoom tiles fail", async ({page}) => {
+  let requests = 0;
+  await page.route("https://tiles.openfreemap.org/**", route => { requests++; return route.abort(); });
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const map = page.getByRole("region",{name:"Interactive globe"});
+  await expect(map).toBeVisible();
+  for (let i=0; i<22; i++) await map.press("[");
+  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 25 km");
+  await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
+  expect(requests).toBeGreaterThan(0);
+  await expect(page.getByRole("link",{name:"Protomaps"})).toBeVisible();
+});
