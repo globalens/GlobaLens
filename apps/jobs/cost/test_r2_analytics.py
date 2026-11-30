@@ -1,6 +1,7 @@
 """Offline GraphQL response envelopes for the project R2 usage collector."""
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -220,6 +221,13 @@ def test_first_day_of_new_month_has_no_complete_utc_day() -> None:
     assert result["last_good_at"] == "2030-03-03T10:00:00Z"
 
 
+@pytest.fixture
+def child_import_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pytest importlib mode does not put the fake provider's package on a fresh process's path.
+    monkeypatch.setattr(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path])
+
+
+@pytest.mark.usefixtures("child_import_path")
 def test_current_failure_preserves_last_success_across_jobs(tmp_path: Path) -> None:
     out = tmp_path / "observation.json"
     fake = Cloudflare()
@@ -282,3 +290,63 @@ def test_empty_grouped_data_needs_positive_confirmation_of_zero() -> None:
 
     result = r2.observe(with_zero, ACCOUNT, NOW, None)
     assert result["state"] == "available" and result["estimated_requests"]["class_a_attempts"] == 0
+
+
+class HungProvider:
+    def __init__(self, started: Path) -> None:
+        self.started = started
+
+    def __call__(self, _document: str, _variables: dict[str, object]) -> object:
+        from threading import Event
+
+        self.started.touch()
+        Event().wait()
+
+
+@pytest.mark.usefixtures("child_import_path")
+def test_hung_provider_releases_lock_and_preserves_prior_timestamp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+    from time import monotonic
+
+    output = tmp_path / "record.json"
+    good = r2.record_observation(output, Cloudflare(), ACCOUNT, NOW)
+    assert good["state"] == "available"
+    started = tmp_path / "provider-started"
+    monkeypatch.setattr(r2, "RUN_TIMEOUT", 1.5)
+    start = monotonic()
+    failed = r2.record_observation(
+        output, HungProvider(started), ACCOUNT, NOW + timedelta(minutes=1)
+    )
+    assert started.exists() and monotonic() - start < 8
+    assert failed["state"] == "unavailable" and failed["last_good_at"] == good["last_good_at"]
+    with (tmp_path / "record.json.lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(BlockingIOError):
+            r2.record_observation(output, Cloudflare(), ACCOUNT, NOW + timedelta(minutes=2))
+    assert json.loads(output.read_bytes()) == failed
+
+
+def test_request_ceiling_counts_pages_empty_confirmations_and_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = Cloudflare()
+    fake.ops = []
+    requests: list[str] = []
+
+    def explicit_zero(document: str, variables: dict[str, object]) -> dict[str, object]:
+        requests.append(document)
+        if "query OperationTotal" in document:
+            return account(rows=[{"sum": {"requests": 0}}])
+        return fake(document, variables)
+
+    assert r2.observe(explicit_zero, ACCOUNT, NOW, PREVIOUS)["state"] == "available"
+    assert len(requests) == 1 + 3 * len(r2.BUCKETS) == 19
+    fake = Cloudflare()
+    requests.clear()
+    monkeypatch.setattr(r2, "MAX_REQUESTS", 8)
+    assert r2.observe(explicit_zero, ACCOUNT, NOW, PREVIOUS)["state"] == "unavailable"
+    assert len(requests) == 8
+    assert any("query Storage" in q for q in requests)
+    assert any("OR" in cast("dict[str,object]", v.get("filter", {})) for _q, v in fake.queries)

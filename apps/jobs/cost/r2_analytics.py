@@ -3,12 +3,15 @@
 import fcntl
 import http.client
 import json
+import multiprocessing
 import os
 import re
 import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any, cast
 
@@ -55,6 +58,8 @@ CLASS_B = {
 FREE = {"DeleteObject", "DeleteBucket", "AbortMultipartUpload"}
 Query = Callable[[str, dict[str, object]], object]
 MAX_RESPONSE = 1024 * 1024
+MAX_REQUESTS = 240  # Leave headroom within the default 300 GraphQL queries per five minutes.
+RUN_TIMEOUT = 240.0  # Wall-clock seconds, including DNS, TLS, reads and every page.
 
 SETTINGS_QUERY = """query Settings($account: string!) {
   viewer { accounts(filter: {accountTag: $account}) { settings {
@@ -100,21 +105,25 @@ def cloudflare_query(token: str) -> Query:
         or any(c.isspace() for c in token)
     ):
         raise ValueError("invalid analytics credential")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    return _ProviderQuery(token)
 
-    def query(document: str, variables: dict[str, object]) -> object:
+
+@dataclass(frozen=True)
+class _ProviderQuery:
+    token: str = field(repr=False)
+
+    def __call__(self, document: str, variables: dict[str, object]) -> object:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         req = urllib.request.Request(
             "https://api.cloudflare.com/client/v4/graphql",
             data=json.dumps({"query": document, "variables": variables}).encode(),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"},
         )
         with opener.open(req, timeout=15) as response:
             data = response.read(MAX_RESPONSE + 1)
         if len(data) > MAX_RESPONSE:
             raise ValueError("oversized analytics response")
         return json.loads(data)
-
-    return query
 
 
 def _object(value: object) -> dict[str, Any]:
@@ -225,6 +234,18 @@ def _limits(settings: dict[str, Any], dataset: str, age_seconds: float) -> tuple
     return _integer(item["maxDuration"], 1), min(_integer(item["maxPageSize"], 1), 1000)
 
 
+def _unavailable(observed: str, previous: str | None) -> dict[str, Any]:
+    return {
+        "state": "unavailable",
+        "month": observed[:7],
+        "through": None,
+        "attempted_at": observed,
+        "last_good_at": previous,
+        "estimated_requests": None,
+        "storage_sample": None,
+    }
+
+
 def observe(
     query: Query, account: str, now: datetime, last_good_at: datetime | None
 ) -> dict[str, Any]:
@@ -238,19 +259,20 @@ def observe(
     end = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     start = end.replace(day=1)
     day = end - timedelta(days=1)
-    empty = {
-        "state": "unavailable",
-        "month": str(end.date())[:7],
-        "through": None,
-        "attempted_at": observed,
-        "last_good_at": previous,
-        "estimated_requests": None,
-        "storage_sample": None,
-    }
+    empty = _unavailable(observed, previous)
+    calls = 0
+
+    def issue(document: str, variables: dict[str, object]) -> object:
+        nonlocal calls
+        if calls >= MAX_REQUESTS:
+            raise ValueError("analytics request budget exhausted")
+        calls += 1
+        return query(document, variables)
+
     if start == end:
         return empty
     try:
-        settings = _object(_account(query, SETTINGS_QUERY, {"account": account})["settings"])
+        settings = _object(_account(issue, SETTINGS_QUERY, {"account": account})["settings"])
         op_duration, page = _limits(settings, OPS, (now - start).total_seconds())
         storage_duration, _ = _limits(settings, STORAGE, (now - day).total_seconds())
         # Whole-day windows keep the coverage cutoff unambiguous. Respect smaller plan limits.
@@ -274,11 +296,11 @@ def observe(
             cursor = start
             while cursor < end:
                 stop = min(cursor + timedelta(days=span), end)
-                _count(query, account, bucket, cursor, stop, page, totals)
+                _count(issue, account, bucket, cursor, stop, page, totals)
                 cursor = stop
             rows = _rows(
                 _account(
-                    query,
+                    issue,
                     STORAGE_QUERY,
                     {
                         "account": account,
@@ -325,6 +347,46 @@ def observe(
         return empty
 
 
+def _sample_child(
+    out: Connection, query: Query, account: str, now: datetime, previous: datetime | None
+) -> None:
+    with out:
+        try:
+            result = observe(query, account, now, previous)
+        except Exception:
+            # A job error must not emit raw provider data or credentials in a child traceback.
+            result = _unavailable(_timestamp(now), _timestamp(previous) if previous else None)
+        out.send(result)
+
+
+def _timed_sample(
+    query: Query, account: str, now: datetime, previous: datetime | None
+) -> dict[str, Any]:
+    # Socket timeouts cannot bound DNS or a server that trickles response bytes indefinitely.
+    # The protected sampler owns this disposable child and terminates it at the wall deadline.
+    context = multiprocessing.get_context("spawn")
+    receive, send = context.Pipe(duplex=False)
+    child = context.Process(target=_sample_child, args=(send, query, account, now, previous))
+    try:
+        child.start()
+        send.close()
+        if receive.poll(RUN_TIMEOUT):
+            try:
+                return _object(receive.recv())
+            except EOFError:
+                pass
+        return _unavailable(_timestamp(now), _timestamp(previous) if previous else None)
+    finally:
+        receive.close()
+        send.close()
+        if child.pid is not None:
+            if child.is_alive():
+                child.kill()
+            child.join(timeout=1)
+            if not child.is_alive():
+                child.close()
+
+
 def record_observation(path: Path, query: Query, account: str, now: datetime) -> dict[str, Any]:
     """Atomically replace one private job-state file and preserve its last good observation time."""
     attempted = _timestamp(now)
@@ -332,7 +394,7 @@ def record_observation(path: Path, query: Query, account: str, now: datetime) ->
     # invocation from replacing a newer healthy observation after a slow network response.
     lock = path.with_name(path.name + ".lock")
     with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR, 0o600), "r+b") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             old = _object(read_input(path))
             if old["attempted_at"] >= attempted:
@@ -344,7 +406,7 @@ def record_observation(path: Path, query: Query, account: str, now: datetime) ->
             )
         except FileNotFoundError:
             previous = None
-        observation = observe(query, account, now, previous)
+        observation = _timed_sample(query, account, now, previous)
         with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as output:
             temp = Path(output.name)
             try:
