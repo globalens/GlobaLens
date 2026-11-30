@@ -34,7 +34,10 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect.poll(hasLight).toBe(false);
   expect(pointReads.length).toBe(reads);
   expect(titleReads.length).toBe(titles);
-  expect(new URL(page.url()).searchParams.get("lang")).toBe("ar");
+  const shared = new URL(page.url());
+  expect(shared.searchParams.get("lang")).toBe("ar");
+  expect(shared.searchParams.get("ll")).toBe("20,30");
+  expect(Number(shared.searchParams.get("z"))).toBeGreaterThan(0);
   expect(new URL(page.url()).hash).toBe("#details");
   await page.keyboard.press("1");
   await expect(city).toHaveCount(1);

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
@@ -8,7 +8,7 @@ import type { CameraSample } from "./interactive-map";
 import type { BasemapMode } from "@globalens/basemap";
 
 import { useNowFeed } from "../data/use-now";
-import { readView, replaceView, withLanguage } from "./view-state";
+import { readView, replaceView, withCamera, withLanguage } from "./view-state";
 import { useCoverage } from "./coverage";
 import type { AreaCode } from "../lens/areas";
 
@@ -58,11 +58,15 @@ function firstPaintLongitude(): number {
 }
 
 export function GlobeProvider({ children }: { children: ReactNode }) {
+  const lastSettled = useRef<CameraSample | null>(null);
   const [shared, setShared] = useState<[number, number] | null>(null);
   const [language, setLanguage] = useState<number | null>(null);
   const selectLanguage = useCallback((next: number | null) => {
     setLanguage(next);
-    replaceView(url => withLanguage(url, next));
+    replaceView(url => {
+      if (lastSettled.current) withCamera(url, lastSettled.current);
+      withLanguage(url, next);
+    });
   }, []);
   useEffect(() => {
     const restore = () => {
@@ -96,7 +100,10 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       old.radiusKm === next.radiusKm && old.zoom === next.zoom ? old : next;
     setCamera(changed);
     setMoving(moving);
-    if (!moving) setSettled(changed);
+    if (!moving) {
+      lastSettled.current = next;
+      setSettled(changed);
+    }
   }, []);
 
   useEffect(() => {
