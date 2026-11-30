@@ -103,23 +103,28 @@ class ExportsReceipts:
 
     def read(self, name: str) -> bytes | None:
         key = _key(name)
+        return read_private_object(self._exports, key)
+
+
+def read_private_object(exports: Any, key: str) -> bytes | None:
+    """Bounded read from the private exports bucket, independent of write credentials."""
+    try:
+        response = exports.get_object(Bucket=_EXPORTS, Key=key)
+    except Exception as error:
+        if _matches(error, 404, "NoSuchKey"):
+            return None
+        raise ReceiptError("private rebuild receipt unavailable") from None
+    try:
+        body = response["Body"]
         try:
-            response = self._exports.get_object(Bucket=_EXPORTS, Key=key)
-        except Exception as error:
-            if _matches(error, 404, "NoSuchKey"):
-                return None
-            raise ReceiptError("private rebuild receipt unavailable") from None
-        try:
-            body = response["Body"]
-            try:
-                size = response["ContentLength"]
-                status = response["ResponseMetadata"]["HTTPStatusCode"]
-                if status == 200 and type(size) is int and 0 < size <= _LIMIT:
-                    data = body.read(size + 1)
-                    if isinstance(data, bytes) and len(data) == size:
-                        return data
-            finally:
-                body.close()
-        except Exception:
-            raise ReceiptError("private rebuild receipt unreadable") from None
-        raise ReceiptError("private rebuild receipt unavailable or invalid")
+            size = response["ContentLength"]
+            status = response["ResponseMetadata"]["HTTPStatusCode"]
+            if status == 200 and type(size) is int and 0 < size <= _LIMIT:
+                data = body.read(size + 1)
+                if isinstance(data, bytes) and len(data) == size:
+                    return data
+        finally:
+            body.close()
+    except Exception:
+        raise ReceiptError("private rebuild receipt unreadable") from None
+    raise ReceiptError("private rebuild receipt unavailable or invalid")
