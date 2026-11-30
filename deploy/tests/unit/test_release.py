@@ -33,13 +33,16 @@ def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def blob(directory: Path, body: dict[str, Any], kind: str) -> dict[str, Any]:
-    data = json.dumps(body).encode()
+def payload(directory: Path, data: bytes, media_type: str) -> dict[str, Any]:
     digest = hashlib.sha256(data).hexdigest()
     path = directory / "blobs/sha256" / digest
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    return {"mediaType": OCI + kind + ".v1+json", "digest": "sha256:" + digest, "size": len(data)}
+    return {"mediaType": media_type, "digest": "sha256:" + digest, "size": len(data)}
+
+
+def blob(directory: Path, body: dict[str, Any], kind: str) -> dict[str, Any]:
+    return payload(directory, json.dumps(body).encode(), OCI + kind + ".v1+json")
 
 
 def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
@@ -48,6 +51,7 @@ def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
         image = path / name
         manifests: list[dict[str, Any]] = []
         broken = fault if name == "edge" else ""
+        layer = payload(image, bytes(1024), OCI + "layer.v1.tar")
         for arch in ("amd64", "arm64"):
             actual = "amd64" if broken == "wrong-config" else arch
             config = blob(image, {"architecture": actual, "os": "linux"}, "config")
@@ -57,21 +61,28 @@ def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
                     "mediaType": OCI + "manifest.v1+json",
                     "schemaVersion": 2,
                     "config": config,
-                    "layers": [],
+                    "layers": [layer],
                 },
                 "manifest",
             )
             if broken == "one-platform" and arch == "arm64":
                 continue
             manifests.append({**manifest, "platform": {"os": "linux", "architecture": arch}})
-        attestation_config = blob(image, {"architecture": "unknown", "os": "unknown"}, "config")
+        attestation_config = payload(image, b"{}", "application/vnd.oci.empty.v1+json")
+        statement = payload(
+            image, b'{"_type":"https://in-toto.io/Statement/v1"}', "application/vnd.in-toto+json"
+        )
+        subject_ref = {key: manifests[0][key] for key in ("digest", "size", "mediaType")}
+        if broken == "wrong-subject-size":
+            subject_ref["size"] += 1
         attestation = blob(
             image,
             {
                 "mediaType": OCI + "manifest.v1+json",
                 "schemaVersion": 2,
                 "config": attestation_config,
-                "layers": [],
+                "layers": [statement],
+                "subject": subject_ref,
             },
             "manifest",
         )
@@ -105,6 +116,17 @@ def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
             },
             "index",
         )
+        layer_path = image / "blobs/sha256" / layer["digest"][7:]
+        if broken == "missing-layer":
+            layer_path.unlink()
+        if broken == "truncated-layer":
+            layer_path.write_bytes(b"x")
+        if broken == "corrupt-layer":
+            layer_path.write_bytes(b"x" * layer["size"])
+        if broken == "missing-attestation-config":
+            (image / "blobs/sha256" / attestation_config["digest"][7:]).unlink()
+        if broken == "missing-attestation-payload":
+            (image / "blobs/sha256" / statement["digest"][7:]).unlink()
         if broken == "changed-bytes":
             (image / "blobs/sha256" / index["digest"][7:]).write_bytes(b"{}")
         metadata[name] = {
@@ -157,6 +179,12 @@ def test_proposals_preserve_owner_fields_and_replay(tmp_path: Path) -> None:
         "wrong-source",
         "wrong-target",
         "outside-subject",
+        "wrong-subject-size",
+        "missing-layer",
+        "truncated-layer",
+        "corrupt-layer",
+        "missing-attestation-config",
+        "missing-attestation-payload",
         "changed-bytes",
         "child-digest",
         "wrong-registry",

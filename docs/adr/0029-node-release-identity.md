@@ -19,9 +19,10 @@ release command takes its source from Git, exports committed build inputs into a
 temporary directory, and uses a Bake overlay for OCI annotations and outputs. Each
 target writes an OCI layout and Bake writes its result to one metadata file. The proposal
 checks the tagged target name, index digest and size, source, revision and image title.
-It follows each runnable manifest to its hashed configuration and verifies linux/amd64 and
-linux/arm64. BuildKit's accompanying attestation manifests must refer to those runnable
-images. The same evidence reproduces the same lock proposal. A failed build can be
+It verifies linux/amd64 and linux/arm64 against their runnable configurations, and
+streams every referenced image layer through its size and SHA-256 checks. The same
+checks cover BuildKit attestation manifests, their configurations and payloads. Their
+subjects must match the runnable images. The same evidence reproduces the same lock proposal. A failed build can be
 retried in a new evidence directory. [Buildx Bake metadata](https://docs.docker.com/reference/cli/docker/buildx/bake/#metadata-file) · [OCI image index](https://github.com/opencontainers/image-spec/blob/main/image-index.md)
 
 The image source commit and the later commit approving the lock serve different purposes.

@@ -44,25 +44,52 @@ def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def read_blob(layout: Path, descriptor: object, kind: str) -> dict[str, Any]:
+def verify_blob(layout: Path, descriptor: object, captured: bytearray | None = None) -> None:
+    """Hash all bytes through a fixed buffer. Only JSON metadata readers request a copy."""
     ref = record(descriptor)
-    digest, size = ref.get("digest"), ref.get("size")
-    expected = OCI + kind + ".v1+json"
+    media, digest, size = ref.get("mediaType"), ref.get("digest"), ref.get("size")
     if (
-        ref.get("mediaType") != expected
+        not isinstance(media, str)
+        or not media
         or not isinstance(digest, str)
         or not DIGEST.fullmatch(digest)
         or type(size) is not int
-        or size <= 0
+        or size < 0
     ):
+        raise ValueError("invalid OCI blob descriptor")
+    path = layout / "blobs/sha256" / digest[7:]
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size != size:
+            raise ValueError("OCI blob size does not match its descriptor")
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+            if captured is not None:
+                captured.extend(chunk)
+    if hasher.hexdigest() != digest[7:]:
+        raise ValueError("OCI blob digest does not match its descriptor")
+
+
+def read_blob(layout: Path, descriptor: object, kind: str) -> dict[str, Any]:
+    expected = OCI + kind + ".v1+json"
+    if record(descriptor).get("mediaType") != expected:
         raise ValueError(f"invalid OCI {kind} descriptor")
-    body = (layout / "blobs/sha256" / digest[7:]).read_bytes()
-    if len(body) != size or hashlib.sha256(body).hexdigest() != digest[7:]:
-        raise ValueError(f"OCI {kind} does not match its size and digest")
+    body = bytearray()
+    verify_blob(layout, descriptor, body)
     doc = record(json.loads(body, object_pairs_hook=unique))
     if kind != "config" and (doc.get("mediaType") != expected or doc.get("schemaVersion") != 2):
         raise ValueError(f"invalid OCI {kind} content")
     return doc
+
+
+def checked_manifest(layout: Path, descriptor: object) -> dict[str, Any]:
+    manifest = read_blob(layout, descriptor, "manifest")
+    layers = manifest.get("layers")
+    if not isinstance(layers, list):
+        raise ValueError("OCI image manifest must declare its layers")
+    for layer in cast("list[object]", layers):
+        verify_blob(layout, layer)
+    return manifest
 
 
 def check_platforms(layout: Path, index: dict[str, Any]) -> None:
@@ -84,7 +111,17 @@ def check_platforms(layout: Path, index: dict[str, Any]) -> None:
                 or not DIGEST.fullmatch(subject)
             ):
                 raise ValueError("unrecognized non-runnable index entry")
-            read_blob(layout, descriptor, "manifest")
+            manifest = checked_manifest(layout, descriptor)
+            verify_blob(layout, manifest.get("config"))
+            if "subject" in manifest:
+                attached = record(manifest["subject"])
+                if (
+                    attached.get("digest") != subject
+                    or attached.get("mediaType") != OCI + "manifest.v1+json"
+                ):
+                    raise ValueError("attestation subject disagrees with the index")
+                # The matching runnable descriptor is traversed by this same loop.
+                verify_blob(layout, attached)
             subjects.add(subject)
             continue
         if (
@@ -94,7 +131,9 @@ def check_platforms(layout: Path, index: dict[str, Any]) -> None:
             or platform.get("variant") not in (None, "v1" if arch == "amd64" else "v8")
         ):
             raise ValueError("expected one linux/amd64 and one linux/arm64 image")
-        manifest = read_blob(layout, descriptor, "manifest")
+        manifest = checked_manifest(layout, descriptor)
+        if "subject" in manifest:
+            raise ValueError("a runnable node image must not be an attached artifact")
         config = read_blob(layout, manifest.get("config"), "config")
         if config.get("architecture") != arch or config.get("os") != "linux":
             raise ValueError("image configuration contradicts the index platform")
@@ -121,6 +160,8 @@ def build_release(evidence: Path, source: str) -> Release:
             raise ValueError(f"{name} Buildx digest disagrees with its descriptor")
         layout = evidence / name
         index = read_blob(layout, descriptor, "index")
+        if "subject" in index:
+            raise ValueError("the node release must be a standalone OCI index")
         annotations = record(index.get("annotations"))
         identity = {"source": REPOSITORY, "revision": source, "title": name}
         for key, value in identity.items():
