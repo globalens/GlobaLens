@@ -26,7 +26,7 @@
   }
 
   .app[data-detent="full"] {
-    --gl-inset-bottom: 92%;
+    --gl-inset-bottom: min(92%, calc(100% - var(--layout-top-bar)));
   }
 }
 
@@ -59,6 +59,8 @@
 .svg:not([src]) {
   visibility: hidden;
 }
+
+.stage[inert] .legend { display: none; }
 
 .stage .webgl {
   transform: translate(calc(var(--gl-inset-left) / 2), calc((var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));

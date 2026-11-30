@@ -1,6 +1,6 @@
 import { Badge, Chip, dataAgeLabel, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import type { NowDoc } from "../data/now";
 import { useGlobeStage } from "../globe/provider";
@@ -10,8 +10,7 @@ import styles from "./shell.module.css";
 
 const options = SHORTCUT_TAGS.map(tag => ({ tag, index: languageIndex(tag) as number }));
 
-
-export function TopBar({doc, nowMs, cached}: {doc: NowDoc | null; nowMs: number; cached: boolean}) {
+export function LanguageControls() {
   const {language, selectLanguage} = useGlobeStage();
   useEffect(() => {
     function key(event: KeyboardEvent) {
@@ -25,26 +24,35 @@ export function TopBar({doc, nowMs, cached}: {doc: NowDoc | null; nowMs: number;
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [selectLanguage]);
-  const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
   const name = language === null ? null : LANGS[language]?.tag;
+  return (
+    <div className={styles.languages} role="group" aria-label={copy.languages}
+      onFocus={event => event.target.scrollIntoView({block: "nearest", inline: "nearest"})}>
+      <Chip keyHint="0" pressed={language === null} onPress={() => selectLanguage(null)}>{copy.all}</Chip>
+      {options.map(({tag,index}, i) => <Chip key={tag} keyHint={String(i+1)}
+        onPress={() => selectLanguage(index)} pressed={index === language}>
+        <abbr title={LANGS[index]?.endonym}>{tag.toUpperCase()}</abbr>
+      </Chip>)}
+      <select aria-label={copy.more} value={name && !options.some(option => option.index === language) ? name : ""} onChange={event => selectLanguage(languageIndex(event.currentTarget.value))}>
+        <option value="" disabled>{copy.more}</option>
+        {LANGS.filter(lang => !options.some(option => option.tag === lang.tag)).map(lang => <option key={lang.tag} value={lang.tag} lang={lang.tag} dir={lang.dir}>{lang.endonym}</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function TopBar({doc, nowMs, cached, children}: {doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode}) {
+  const { language } = useGlobeStage();
+  const clock = globeClocks(doc, nowMs, language);
+  const copy = strings.controls;
   return (
     <header className={styles.topBar}>
       <Link href="/" className={styles.brand} aria-label={strings.brand.home}>
         <span className={styles.brandMark} aria-hidden="true" />
         {strings.brand.name}
       </Link>
-      <div className={styles.languages} role="group" aria-label={copy.languages}>
-        <Chip keyHint="0" pressed={language === null} onPress={() => selectLanguage(null)}>{copy.all}</Chip>
-        {options.map(({tag,index}, i) => <Chip key={tag} keyHint={String(i+1)}
-          onPress={() => selectLanguage(index)} pressed={index === language}>
-          <abbr title={LANGS[index]?.endonym}>{tag.toUpperCase()}</abbr>
-        </Chip>)}
-        <select aria-label={copy.more} value={name && !options.some(option => option.index === language) ? name : ""} onChange={event => selectLanguage(languageIndex(event.currentTarget.value))}>
-          <option value="" disabled>{copy.more}</option>
-          {LANGS.filter(lang => !options.some(option => option.tag === lang.tag)).map(lang => <option key={lang.tag} value={lang.tag} lang={lang.tag} dir={lang.dir}>{lang.endonym}</option>)}
-        </select>
-      </div>
+      {children}
       <details className={styles.clocks} onKeyDown={event => {
         if (event.key === "Escape") event.currentTarget.open = false;
       }}>
