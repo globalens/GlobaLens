@@ -16,3 +16,25 @@ Each profile creates a distinct internal Compose network, fresh database, local 
 Only the poller, worker replicas and publisher are in the measured cgroup. An observer reads its parent’s `memory.peak` for the exact simultaneous high-water mark. It also records each container's lifetime peak and samples `memory.current`, `memory.stat` and swap roughly every 20 ms. Each stage includes the sum of the sampled current values, the sum after subtracting `inactive_file`, and the individual roles’ values at that stage’s largest sampled total. The output records the longest sampling gap and the time to read a sample. The parent and per-role `memory.events` expose reclaim at the limit and OOM kills. Docker’s CLI subtracts inactive file cache from its memory figure. [Linux cgroup v2 memory controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory) · [Docker container statistics](https://docs.docker.com/reference/cli/docker/container/stats/)
 
 The workload warms two hours in an empty store. The local filesystem’s page cache is charged to these cgroups. Image page cache can be shared between containers or already resident. Use the results alongside a full-window soak and the target architecture and storage backend when setting deployment limits.
+
+## R2 client initialization
+
+Build the worker image with the bucket-scoped R2 adapter and set `R2_IMAGE` to its local tag. From the checkout containing this benchmark, measure one fresh container per role and repetition. The shell loop mounts dummy files read-only. `--network none` keeps the container offline. The probe measures Linux RSS and cgroup counters before and after constructing each role’s two clients. Object reads, writes, retries and TLS buffers require a separate transfer benchmark.
+
+```sh
+dummy=$(mktemp -d)
+chmod 755 "$dummy"
+for bucket in raw lake cdn; do
+  for field in access_key_id secret_access_key; do
+    printf '%s' synthetic-local-placeholder > "$dummy/r2_${bucket}_${field}"
+    chmod 444 "$dummy/r2_${bucket}_${field}"
+  done
+done
+for role in work publish work publish work publish; do
+  docker run --rm --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --mount "type=bind,src=$dummy,dst=/dummy,readonly" \
+    --mount "type=bind,src=$PWD/bench/capacity/client_init.py,dst=/probe.py,readonly" \
+    --entrypoint python "$R2_IMAGE" /probe.py "$role"
+done
+```
