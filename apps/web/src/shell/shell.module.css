@@ -131,6 +131,8 @@
 
 /* Credits on the map. */
 .attribution {
+  max-inline-size: calc(100% - 16px);
+  text-align: end;
   position: fixed;
   inset-inline-end: 16px;
   inset-block-end: calc(var(--gl-inset-bottom) + 14px);
