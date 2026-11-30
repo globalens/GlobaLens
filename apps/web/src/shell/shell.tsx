@@ -14,7 +14,7 @@ import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
 import { StateBlocks } from "./states";
 import styles from "./shell.module.css";
-import { TopBar } from "./top-bar";
+import { LanguageControls, TopBar } from "./top-bar";
 
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
@@ -36,7 +36,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children }: { children?: ReactNode }) {
-  const { webgl, detent, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
   const { data, retry } = feed;
   const cap = useMemo(() => {
     if ((webgl === "ready" || webgl === "lost") && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
@@ -56,32 +56,38 @@ export function Shell({ children }: { children?: ReactNode }) {
 
   return (
     <>
-      <TopBar doc={displayed} nowMs={now} cached={cached} />
+      <TopBar doc={displayed} nowMs={now} cached={cached}>
+        {!reading && <LanguageControls />}
+      </TopBar>
       <Panel
         label={strings.panel.label}
         className={styles.panel}
         header={
           <>
-            <button
-              type="button"
-              className={styles.grab}
-              aria-expanded={detent !== "peek"}
-              aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
-              onClick={() => setDetent(NEXT_DETENT[detent])}
-            >
-              <span className={styles.grabBar} aria-hidden="true" />
-              <span className={styles.detentAction} aria-hidden="true">
-                {detent === "full" ? strings.panel.less : strings.panel.more}
-              </span>
-            </button>
-            <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
-              {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
-            </h2>
-            {webgl === "ready" && place !== null && <p className={styles.place}>
-              {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
-            </p>}
+            <div className={styles.panelHeading}>
+              <button
+                type="button"
+                className={styles.grab}
+                aria-expanded={detent !== "peek"}
+                aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
+                onClick={() => setDetent(NEXT_DETENT[detent])}
+              >
+                <span className={styles.grabBar} aria-hidden="true" />
+                <span className={styles.detentAction} aria-hidden="true">
+                  {detent === "full" ? strings.panel.less : strings.panel.more}
+                </span>
+              </button>
+              <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+                {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              </h2>
+              {webgl === "ready" && place !== null && <p className={styles.place}>
+                {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+              </p>}
+            </div>
+            {reading && <LanguageControls />}
           </>
         }
+        footer={reading ? <Attribution /> : undefined}
       >
         <StateBlocks blocks={blocks} onRetry={retry} />
         {shared && (webgl === "unavailable" || (webgl === "lost" && !settled)) &&
@@ -95,7 +101,7 @@ export function Shell({ children }: { children?: ReactNode }) {
           cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
         {children}
       </Panel>
-      <Attribution />
+      {!reading && <Attribution />}
     </>
   );
 }

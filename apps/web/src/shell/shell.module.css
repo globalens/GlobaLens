@@ -174,37 +174,6 @@
     transition: height var(--motion-sheet) var(--ease-out);
   }
 
-  .panel > header {
-    padding: 0 16px 10px;
-  }
-
-  .grab {
-    position: relative;
-    display: block;
-    width: 64px;
-    height: 18px;
-    margin: 0 auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
-  }
-
-  .grab::after {
-    content: "";
-    position: absolute;
-    inset: -4px -8px -10px;
-  }
-
-  .grabBar {
-    display: block;
-    width: 36px;
-    height: 4px;
-    margin: 8px auto 6px;
-    border-radius: 2px;
-    background: var(--color-border-control);
-  }
-
   .attribution {
     inset-inline-end: 10px;
     inset-block-end: calc(var(--gl-inset-bottom) + 8px);
@@ -217,10 +186,16 @@
 .frozen { opacity: .70; }
 
 @media (max-width: 767px) {
-  .panel > header { position: relative; padding: 16px 16px 6px; }
-  .grab { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .grab::after { content: none; }
-  .grabBar { position: absolute; inset-block-start: 7px; inset-inline-start: calc(50% - 18px); margin: 0; }
+  .panel > header { padding: 0; }
+  .panelHeading { position: relative; padding: 16px 90px 6px 16px; overflow-wrap: anywhere; }
+  .grab {
+    display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+    border: 0; border-radius: 12px 12px 0 0; padding: 0; background: none; cursor: pointer;
+  }
+  .grabBar {
+    position: absolute; inset-block-start: 7px; inset-inline-start: calc(50% - 18px);
+    width: 36px; height: 4px; border-radius: 2px; background: var(--color-border-control);
+  }
   .detentAction {
     position: absolute;
     inset-block-end: 6px;
@@ -234,9 +209,14 @@
 .place { margin: 6px 0 0; font: 500 19px/1.25 var(--font-chrome); color: var(--color-text-1); }
 @media (max-width: 767px) {
   .place { margin: 1px 0 2px; font-size: 16px; }
-  [data-detent="peek"] .panel > header { padding-block: 15px 6px; }
-  [data-detent="peek"] .place { display: inline; margin: 0 72px 0 8px; font: var(--type-caption); }
-  [data-detent="peek"] .eyebrow { display: inline; }
+  [data-detent="peek"] .panelHeading {
+    display: flex; align-items: baseline; gap: 8px; padding-block: 15px 6px;
+  }
+  [data-detent="peek"] .eyebrow { flex: none; }
+  [data-detent="peek"] .place {
+    margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font: var(--type-caption);
+  }
 }
 
 .languages {
@@ -262,8 +242,30 @@
   .clocks { margin-inline-start: auto; }
 }
 @media (max-width: 767px) {
-  .clocks .lag { display:block; border:0; margin:0; padding:0; color:var(--color-text-3); }
-  .clocks summary > span { height:auto; min-height:32px; line-height:1.25; }
+  .clocks { flex: 0 1 auto; min-width: 0; }
+  .clocks .lag { display: block; border: 0; margin: 0; padding: 0; color: var(--color-text-3); }
+  .clocks summary > span {
+    max-width: 100%; min-height: 32px; padding: 2px 7px; gap: 5px;
+    font: var(--type-caption); white-space: normal; letter-spacing: normal; text-transform: none;
+  }
+  .panel .languages {
+    position: static; width: auto; max-width: none; margin: 0; padding: 3px 16px 8px;
+    background: none; scroll-padding-inline: 16px;
+  }
+  .panel > footer {
+    display: block; padding: 6px 16px max(6px, env(safe-area-inset-bottom));
+  }
+  .panel .attribution {
+    position: static; max-inline-size: none; padding: 0; text-align: start; background: none;
+    font: var(--type-caption);
+  }
+  .panel .attribution a { display: inline-block; line-height: 24px; }
+}
+
+@media (max-width: 359px) {
+  .topBar { gap: 6px; padding-inline: 8px; }
+  .brand { gap: 5px; }
+  .clocks summary > span { font-size: 12px; line-height: 14px; }
 }
 
 .clocks { position: relative; }

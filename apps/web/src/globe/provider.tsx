@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
@@ -39,6 +39,7 @@ export interface GlobeStageApi {
   webglContainer: HTMLDivElement | null;
   setWebglContainer(element: HTMLDivElement | null): void;
   detent: Detent;
+  reading: boolean;
   setDetent(detent: Detent): void;
 }
 
@@ -55,6 +56,15 @@ function firstPaintLongitude(): number {
   return Number.isFinite(recorded) && document.documentElement.dataset["globeLon"] !== undefined
     ? recorded
     : pickGlobe(new Date().getTimezoneOffset()).lon;
+}
+
+const phoneQuery = "(max-width: 767px)";
+const isPhone = () => window.matchMedia(phoneQuery).matches;
+const serverPhone = () => false;
+function subscribePhone(notify: () => void) {
+  const media = window.matchMedia(phoneQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
 }
 
 export function GlobeProvider({ children }: { children: ReactNode }) {
@@ -91,6 +101,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [webgl, setWebGLState] = useState<WebGLStatus>("pending");
   const [webglContainer, setWebglContainer] = useState<HTMLDivElement | null>(null);
   const [detent, setDetent] = useState<Detent>("peek");
+  const phone = useSyncExternalStore(subscribePhone, isPhone, serverPhone);
+  const reading = phone && detent === "full";
   const [camera, setCamera] = useState<CameraSample | null>(null);
   const [settled, setSettled] = useState<CameraSample | null>(null);
   const [moving, setMoving] = useState(false);
@@ -112,8 +124,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ view: { lon, lat: GLOBE_LATITUDE }, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, webgl, webglContainer, detent, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+      detent, setDetent, reading, camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
+    [lon, webgl, webglContainer, detent, reading, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (

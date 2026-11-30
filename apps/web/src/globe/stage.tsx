@@ -14,7 +14,7 @@ import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
 export function GlobeStage() {
-  const { setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language } = useGlobeStage();
+  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language } = useGlobeStage();
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
@@ -73,7 +73,7 @@ export function GlobeStage() {
     return () => { active = false; dispose?.(); };
   }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace]);
   return (
-    <div className={styles.stage}>
+    <div className={styles.stage} inert={reading} aria-hidden={reading || undefined}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
       <img
         id={FIRST_PAINT_IMG_ID}
