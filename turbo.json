@@ -27,7 +27,8 @@
         "db/**",
         "!**/__pycache__/**",
         "!**/.ruff_cache/**",
-        "deploy/**"
+        "deploy/**",
+        "packages/ui/scripts/**"
       ]
     },
     "//#typecheck": {
@@ -38,7 +39,9 @@
         "db/**",
         "!**/__pycache__/**",
         "!**/.ruff_cache/**",
-        "deploy/**"
+        "deploy/**",
+        "packages/ui/scripts/**",
+        "packages/gdelt/src/**"
       ]
     },
     "//#test": {
@@ -56,7 +59,24 @@
         "docker-bake.hcl",
         "apps/worker/Dockerfile",
         "apps/worker/Dockerfile.dockerignore",
-        "apps/worker/entrypoint.sh"
+        "apps/worker/entrypoint.sh",
+        "packages/ui/scripts/**",
+        "packages/ui/src/fonts.json",
+        "packages/ui/src/langs.json",
+        "packages/ui/package.json",
+        "packages/gdelt/src/**"
+      ],
+      "env": [
+        "GLOBALENS_FIXTURE_WEEK"
+      ]
+    },
+    "build": {
+      "outputs": [
+        "out/**",
+        "public/globe/**"
+      ],
+      "env": [
+        "GLOBALENS_BUILD_COMMIT"
       ]
     }
   }
