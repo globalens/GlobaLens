@@ -17,7 +17,8 @@ node configuration.
 Buildx Bake already defines the four targets and both Linux architectures. The local
 release command takes its source from Git, exports committed build inputs into a
 temporary directory, and uses a Bake overlay for OCI annotations and outputs. Each
-target writes an OCI layout and Bake writes its result to one metadata file. The proposal
+target writes an OCI layout and Bake writes its result to one metadata file. The
+layout must have one tagged image root whose name, revision and descriptor agree with Bake. The proposal
 checks the tagged target name, index digest and size, source, revision and image title.
 It verifies linux/amd64 and linux/arm64 against their runnable configurations, and
 streams every referenced image layer through its size and SHA-256 checks. The same

@@ -142,6 +142,32 @@ def check_platforms(layout: Path, index: dict[str, Any]) -> None:
         raise ValueError("missing architecture or unmatched attestation subject")
 
 
+def verify_layout_root(layout: Path, descriptor: dict[str, Any], tag: str, source: str) -> None:
+    def read_document(name: str) -> dict[str, Any]:
+        return record(json.loads((layout / name).read_bytes(), object_pairs_hook=unique))
+
+    if read_document("oci-layout").get("imageLayoutVersion") != "1.0.0":
+        raise ValueError("unsupported OCI layout version")
+    index = read_document("index.json")
+    roots = index.get("manifests")
+    if (
+        index.get("schemaVersion") != 2
+        or index.get("mediaType") != OCI + "index.v1+json"
+        or not isinstance(roots, list)
+        or len(cast("list[object]", roots)) != 1
+    ):
+        raise ValueError("the exported layout must have exactly one tagged image root")
+    root = record(cast("list[object]", roots)[0])
+    if any(root.get(key) != descriptor.get(key) for key in ("digest", "size", "mediaType")):
+        raise ValueError("exported OCI root disagrees with the Bake descriptor")
+    annotations = record(root.get("annotations"))
+    if (
+        annotations.get("io.containerd.image.name") != tag
+        or annotations.get("org.opencontainers.image.ref.name") != source
+    ):
+        raise ValueError("exported OCI root carries the wrong image name or revision tag")
+
+
 def build_release(evidence: Path, source: str) -> Release:
     if not COMMIT.fullmatch(source):
         raise ValueError("supply the full source commit")
@@ -154,11 +180,13 @@ def build_release(evidence: Path, source: str) -> Release:
     for name in IMAGES:
         build = record(metadata[name])
         descriptor = record(build.get("containerimage.descriptor"))
-        if build.get("image.name") != f"{IMAGE_PREFIX}{name}:{source}":
+        tag = f"{IMAGE_PREFIX}{name}:{source}"
+        if build.get("image.name") != tag:
             raise ValueError(f"{name} build output has the wrong repository, name or revision tag")
         if build.get("containerimage.digest") != descriptor.get("digest"):
             raise ValueError(f"{name} Buildx digest disagrees with its descriptor")
         layout = evidence / name
+        verify_layout_root(layout, descriptor, tag, source)
         index = read_blob(layout, descriptor, "index")
         if "subject" in index:
             raise ValueError("the node release must be a standalone OCI index")

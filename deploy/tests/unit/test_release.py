@@ -116,6 +116,24 @@ def evidence(path: Path, source: str = SOURCE, fault: str = "") -> None:
             },
             "index",
         )
+        tag = f"ghcr.io/globalens/{name}:{source}"
+        exported = {
+            **index,
+            "annotations": {
+                "io.containerd.image.name": tag,
+                "org.opencontainers.image.ref.name": source,
+            },
+        }
+        if broken == "wrong-layout-tag":
+            exported["annotations"]["org.opencontainers.image.ref.name"] = "other"
+        if broken == "wrong-layout-root":
+            exported["digest"] = manifests[0]["digest"]
+        roots = [exported, exported] if broken == "ambiguous-layout" else [exported]
+        (image / "index.json").write_text(
+            json.dumps({"schemaVersion": 2, "mediaType": OCI + "index.v1+json", "manifests": roots})
+        )
+        version = "2.0.0" if broken == "unknown-layout" else "1.0.0"
+        (image / "oci-layout").write_text(json.dumps({"imageLayoutVersion": version}))
         layer_path = image / "blobs/sha256" / layer["digest"][7:]
         if broken == "missing-layer":
             layer_path.unlink()
@@ -188,6 +206,10 @@ def test_proposals_preserve_owner_fields_and_replay(tmp_path: Path) -> None:
         "changed-bytes",
         "child-digest",
         "wrong-registry",
+        "wrong-layout-root",
+        "wrong-layout-tag",
+        "ambiguous-layout",
+        "unknown-layout",
         "missing",
         "extra",
     ],
