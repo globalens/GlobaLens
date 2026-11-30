@@ -180,8 +180,9 @@ def bake(checkout: Path, evidence: Path) -> str:
     # every selected descriptor against the Buildx result.
     evidence.mkdir(mode=0o700)
     with TemporaryDirectory() as directory:
-        work = Path(directory)
-        archive = work / "source.tar"
+        work = Path(directory) / "worktree"
+        work.mkdir()
+        archive = Path(directory) / "source.tar"
         subprocess.run(
             [
                 "git",
@@ -192,13 +193,10 @@ def bake(checkout: Path, evidence: Path) -> str:
                 "-o",
                 str(archive),
                 source,
-                "apps",
-                "db",
-                "packages",
-                "uv.lock",
-                "pyproject.toml",
-                "docker-bake.hcl",
-                "deploy/release-bake.hcl",
+                "--",
+                ".",
+                ":(exclude)docs/setup",
+                ":(exclude).claude/worktrees",
             ],
             check=True,
         )

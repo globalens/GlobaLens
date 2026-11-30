@@ -196,3 +196,51 @@ def test_guard_rejects_an_incomplete_release(tmp_path: Path, change: str) -> Non
         text += "\n[images]\n" + "\n".join(f'{n} = "{ref}"' for n, ref in images.items())
     with pytest.raises(guard.LockError):
         guard.parse_lock(text)
+
+
+def test_bake_uses_committed_build_inputs_and_keeps_retries_separate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "repo"
+    checkout.mkdir()
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    metrics = checkout / "metrics"
+    metrics.mkdir()
+    payload = metrics / "one-offs.json"
+    payload.write_text("checked-in")
+    subprocess.run(["git", "-C", str(checkout), "add", "metrics"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        check=True,
+    )
+    source = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True)
+    payload.write_text("unsaved change")
+    (checkout / "untracked.txt").write_text("local draft")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    docker = tools / "docker"
+    docker.write_text(
+        '#!/bin/sh\nset -eu\ntest "$1 $2" = "buildx bake"\n'
+        'test "$(cat metrics/one-offs.json)" = "checked-in"\n'
+        "test ! -e untracked.txt\ntest ! -e source.tar\n"
+        'case "$*" in *--push*) exit 1;; esac\n'
+    )
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
+    args = ("bake", "--checkout", checkout, "--evidence", tmp_path / "evidence")
+    built = run(*args)
+    assert built.returncode == 0, built.stderr
+    assert built.stdout == source
+    failed = run(*args)
+    assert failed.returncode and not failed.stdout
