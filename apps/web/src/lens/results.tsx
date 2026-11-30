@@ -2,10 +2,11 @@
 
 import { type LensCap } from "@globalens/lens/cap";
 import { langByIndex, ListRow, strings } from "@globalens/ui";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
+import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
 
 export interface LensResultsProps<T extends TitleEntry> {
@@ -45,6 +46,16 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [status, setStatus] = useState<"busy" | "ready" | "error">("busy");
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const displayed = useRef<RankedTitle[]>([]);
+  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
+  useLayoutEffect(() => {
+    displayed.current = display;
+    if (motion.current) {
+      finishRows(list.current, motion.current.positions, motion.current.signal);
+      motion.current = null;
+    }
+  }, [display]);
 
   async function advance(selection: Selection) {
     if (selection.busy || selection.abort.signal.aborted) return;
@@ -53,8 +64,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     try {
       const next = await selection.query.next(selection.abort.signal);
       if (!selection.abort.signal.aborted) {
+        if (next.rows.length || !next.more) {
+          const signal = selection.abort.signal;
+          const positions = await prepareRows(list.current, displayed.current, next.rows, signal);
+          if (signal.aborted) return;
+          motion.current = positions ? {positions, signal} : null;
+          setDisplay(next.rows);
+        }
         setPage(next);
-        if (next.rows.length || !next.more) setDisplay(next.rows);
         setClock(Date.now());
         setStatus("ready");
       }
@@ -85,7 +102,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   return (
     <div className={styles.results}>
       {display.length > 0 && (
-        <ul className={styles.rows} onKeyDown={focusHeadline}>
+        <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map(row => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={langByIndex(row.lang)?.tag ?? "und"} at={row.t * 60_000} now={clock}
