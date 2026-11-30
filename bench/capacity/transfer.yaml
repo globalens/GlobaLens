@@ -14,6 +14,8 @@ services:
   storage:
     image: ${GL_WORKER_IMAGE:?}
     entrypoint: [python, /bench/storage_server.py]
+    environment:
+      GL_TEST_REQUIRE_POINTER_CAS: ${GL_TEST_REQUIRE_POINTER_CAS:-0}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
