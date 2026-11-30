@@ -20,10 +20,26 @@
       "cache": false
     },
     "//#lint": {
-      "inputs": [".claude/hooks/**", ".github/tests/**", "bench/**", "db/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**"
+      ]
     },
     "//#typecheck": {
-      "inputs": [".claude/hooks/**", ".github/tests/**", "bench/**", "db/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**"
+      ]
     },
     "//#test": {
       "inputs": [
@@ -35,7 +51,12 @@
         "pnpm-workspace.yaml",
         "prov/**",
         "!**/__pycache__/**",
-        "!**/.ruff_cache/**"
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "docker-bake.hcl",
+        "apps/worker/Dockerfile",
+        "apps/worker/Dockerfile.dockerignore",
+        "apps/worker/entrypoint.sh"
       ]
     }
   }
