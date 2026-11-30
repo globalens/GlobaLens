@@ -242,3 +242,5 @@ def test_auth_error_is_distinct_from_missing_and_each_role_has_only_its_own_secr
         assert service["read_only"] and service["cap_drop"] == ["ALL"]
         assert service["mem_limit"] == "192m" and service["memswap_limit"] == "192m"
         assert "/var/run/docker.sock" not in str(service)
+        assert service["environment"]["GL_PROD_LOCK"] == "/etc/globalens/deploy/prod.lock"
+        assert "../..:/etc/globalens/deploy:ro" in service["volumes"]
