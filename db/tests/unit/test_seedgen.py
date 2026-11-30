@@ -1,4 +1,4 @@
-"""The seed rows inside db/migrations/0001_ingest.sql are generated, never typed.
+"""The latest marked seed rows match the registry and saved master-list output.
 
 `db/seedgen.py` renders them from `prov/sources.yml` and from the saved output of the master-list
 script. These tests run the generator the way a person does, as a command, against the
@@ -8,6 +8,7 @@ repository and against altered copies of it. They need no database, so they run 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 SEEDGEN = ROOT / "db" / "seedgen.py"
 MIGRATION = Path("db/migrations/0001_ingest.sql")
+REVIEW = Path("db/migrations/0002_provenance_review.sql")
 SOURCES = Path("prov/sources.yml")
 GAP_DIR = Path("db/seeds/known_gap")
 
@@ -86,7 +88,7 @@ def seed_json(root: Path = ROOT) -> dict[str, list[dict[str, Any]]]:
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
     """A copy of the files the generator reads and writes, free to alter."""
-    for relative in (MIGRATION, SOURCES):
+    for relative in (MIGRATION, REVIEW, SOURCES):
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / relative, target)
@@ -160,50 +162,41 @@ def test_check_fails_when_the_script_output_changes(copy: Path) -> None:
     assert "ingest.known_gap" in result.stderr
 
 
-def test_check_fails_when_the_seed_is_edited_by_hand(copy: Path) -> None:
-    replace_in(copy / MIGRATION, "'natural-earth'", "'natural-earth-2'")
-    result = seedgen("check", root=copy)
-    assert result.returncode == 1
-    assert "prov.source" in result.stderr
+def test_initial_migration_keeps_its_original_bytes() -> None:
+    assert hashlib.sha256((ROOT / MIGRATION).read_bytes()).hexdigest() == (
+        "ff6f15a63c52b03ddc6a6905ffd3cbfc30fcbc820d56301ff2c34b1ce9adff09"
+    )
 
 
-def test_write_repairs_a_changed_seed_and_then_changes_nothing(copy: Path) -> None:
-    migration = copy / MIGRATION
-    original = migration.read_bytes()
-    replace_in(migration, "'natural-earth'", "'natural-earth-2'")
+def test_0002_rollback_uses_the_same_historical_review_snapshot() -> None:
+    up, down = (ROOT / REVIEW).read_text(encoding="utf-8").split("-- migrate:down")
+    snapshots = [
+        section[section.index("with reviewed ") : section.index("update prov.source")]
+        for section in (up, down)
+    ]
+    assert snapshots[0] == snapshots[1]
 
+
+def test_check_and_write_preserve_migrations_when_sources_drift(copy: Path) -> None:
+    migrations = sorted((copy / MIGRATION.parent).glob("*.sql"))
+    before = [p.read_bytes() for p in migrations]
     assert seedgen("write", root=copy).returncode == 0
-    assert migration.read_bytes() == original
-    assert seedgen("write", root=copy).returncode == 0
-    assert migration.read_bytes() == original
+    replace_in(copy / SOURCES, "redistribute_ok: true", "redistribute_ok: false")
+    for command in ("check", "write"):
+        result = seedgen(command, root=copy)
+        assert result.returncode == 1
+        assert "new migration" in result.stderr
+    assert [p.read_bytes() for p in migrations] == before
+
+
+def test_newest_seed_block_matches_the_effective_registry(copy: Path) -> None:
+    replace_in(copy / REVIEW, "'natural-earth'", "'changed-source'")
+    assert seedgen("check", root=copy).returncode == 1
+    new_migration = copy / MIGRATION.parent / "0003_next.sql"
+    new_migration.write_bytes((ROOT / REVIEW).read_bytes())
     assert seedgen("check", root=copy).returncode == 0
-
-
-def test_write_keeps_everything_outside_the_seed_blocks(copy: Path) -> None:
-    write_sample_gaps(copy)
-    (copy / SOURCES).write_text(SAMPLE_SOURCES, encoding="utf-8")
-    before = (copy / MIGRATION).read_text(encoding="utf-8")
-
-    assert seedgen("write", root=copy).returncode == 0
-    after = (copy / MIGRATION).read_text(encoding="utf-8")
-
-    assert after != before
-    assert "'test-source'" in after and "'natural-earth'" not in after
-    assert outside_seed_blocks(after) == outside_seed_blocks(before)
-
-
-def outside_seed_blocks(text: str) -> list[str]:
-    kept: list[str] = []
-    inside = False
-    for line in text.splitlines():
-        if line.startswith("-- seed:begin "):
-            inside = True
-            kept.append(line)
-        elif line.startswith("-- seed:end "):
-            inside = False
-        if not inside:
-            kept.append(line)
-    return kept
+    replace_in(copy / SOURCES, "redistribute_ok: true", "redistribute_ok: false")
+    assert seedgen("check", root=copy).returncode == 1
 
 
 # --- reading the master-list script's output -----------------------------------------------

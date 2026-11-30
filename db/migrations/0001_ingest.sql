@@ -119,10 +119,10 @@ values
 insert into prov.source
   (source_id, licence, redistribute_ok, share_alike, nc, attribution_text, verified_on)
 values
-  ('gdelt-gkg-2.1', 'GDELT Terms of Use', true, false, false, 'Source: The GDELT Project (https://www.gdeltproject.org/)', date '2026-11-30'),
-  ('natural-earth', 'Public domain', true, false, false, 'Made with Natural Earth', date '2026-11-30'),
-  ('protomaps-basemap', 'ODbL-1.0', true, true, false, 'Protomaps © OpenStreetMap contributors', date '2026-11-30'),
-  ('openfreemap', 'ODbL-1.0', false, true, false, 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap', date '2026-11-30');
+  ('gdelt-gkg-2.1', 'GDELT Terms of Use', true, false, false, 'Source: The GDELT Project (https://www.gdeltproject.org/)', date '2026-10-28'),
+  ('natural-earth', 'Public domain', true, false, false, 'Made with Natural Earth', date '2026-10-28'),
+  ('protomaps-basemap', 'ODbL-1.0', true, true, false, 'Protomaps © OpenStreetMap contributors', date '2026-10-28'),
+  ('openfreemap', 'ODbL-1.0', false, true, false, 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap', date '2026-10-28');
 -- seed:end prov.source
 
 -- migrate:down
