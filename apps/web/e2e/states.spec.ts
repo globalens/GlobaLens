@@ -37,6 +37,28 @@ test("loading shows nothing for a second, then a skeleton", async ({ page }) => 
   await expect(panel(page).locator("[aria-busy=true]")).toHaveCount(0, { timeout: 6000 });
 });
 
+test("a stalled refresh keeps the last good stamp and Retry receives newer data", async ({ page }) => {
+  const start = Date.parse("2026-11-14T15:00:00Z");
+  await page.clock.install({ time: start });
+  let requests = 0;
+  await page.route("**/data/now.json", (route) => {
+    requests++;
+    if (requests === 2) return; // Leave this request pending until the browser aborts it.
+    const doc = nowJson(start, { stampAgo: requests === 1 ? 50 : 5 });
+    return route.fulfill({ json: { ...doc, seq: requests } });
+  });
+  await page.goto("/");
+  await expect(panel(page).getByText(/since 14:10 UTC/)).toBeVisible();
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => requests).toBe(2);
+  await page.clock.fastForward(10_000);
+  await expect(panel(page).getByText(STRINGS.failed)).toBeVisible();
+  await expect(panel(page).locator("time")).toHaveAttribute("datetime", "2026-11-14T14:10:00.000Z");
+  await panel(page).getByRole("button", { name: STRINGS.retry }).click();
+  await expect(panel(page).getByRole("status")).toBeEmpty();
+  expect(requests).toBe(3);
+});
+
 test("stale over 45 minutes: the warning badge names the last stamp in UTC", async ({ page }) => {
   const now = Date.parse("2026-11-14T14:50:00Z");
   await page.clock.setFixedTime(now);

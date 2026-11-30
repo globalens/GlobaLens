@@ -36,6 +36,13 @@ describe("parseNow", () => {
     ["no seq", { ...SAMPLE, seq: undefined }],
     ["a seq that is not a whole number", { ...SAMPLE, seq: 1.5 }],
     ["a time without a zone", { ...SAMPLE, written_at: "2026-11-14T14:08:30" }],
+    ["an invalid month", { ...SAMPLE, written_at: "2026-13-01T14:08:30Z" }],
+    ["an impossible leap day", { ...SAMPLE, streams: {
+      ...SAMPLE.streams, english: { ...SAMPLE.streams.english, stamp: "2026-02-29T00:00:00Z" },
+    } }],
+    ["an overflowing hour", { ...SAMPLE, streams: {
+      ...SAMPLE.streams, translated: { ...SAMPLE.streams.translated, listed_at: "2026-11-14T24:00:00Z" },
+    } }],
     ["a stream that is not an object", { ...SAMPLE, streams: { english: "x", translated: null } }],
     ["no streams", { ...SAMPLE, streams: undefined }],
     ["a manifest that is not a string", { ...SAMPLE, manifest: 7 }],
@@ -43,6 +50,11 @@ describe("parseNow", () => {
     ["null", null],
   ])("rejects %s", (_name, value) => {
     expect(parseNow(value)).toBeNull();
+  });
+
+  test("accepts a leap day in a leap year", () => {
+    const iso = "2024-02-29T23:59:59Z";
+    expect(parseNow({ ...SAMPLE, written_at: iso })?.writtenAt).toBe(at(iso));
   });
 });
 
