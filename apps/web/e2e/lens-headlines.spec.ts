@@ -40,6 +40,10 @@ test("settling shows linked city titles and leaves country titles behind their g
     await expect(copies).toBeFocused();
     await page.keyboard.press("Enter");
   }
+  await expect.poll(() => copies.evaluate(el => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return [-15.5,15.5].every(offset => el.contains(document.elementFromPoint(x, y + offset)));
+  })).toBe(true);
   const breakdown = list.getByRole("definition");
   await expect(breakdown).toHaveCount(2);
   await expect(breakdown.first()).toBeInViewport();

@@ -66,7 +66,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         <details className={styles.disclosure} onToggle={event => {
           if (event.currentTarget.open) onCopiesOpen?.();
         }}>
-          <summary className={styles.copies}>{label}</summary>
+          <summary className={styles.copies}><span>{label}</span></summary>
           <div className={styles.breakdown}>
             <div>{strings.headlines.loadedCopies}</div>
             <dl>

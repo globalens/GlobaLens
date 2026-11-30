@@ -75,10 +75,20 @@ a.title:focus-visible {
 }
 
 summary.copies {
+  position: relative;
   cursor: pointer;
   min-height: 24px;
   width: fit-content;
   list-style: none;
+}
+/* Pad the native disclosure's pointer target while retaining the compact drawn chip. */
+summary.copies > span::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: max(100%, var(--layout-target-min));
+  transform: translateY(-50%);
 }
 summary.copies::-webkit-details-marker { display: none; }
 summary.copies::after {
