@@ -12,20 +12,20 @@ x-report: &report
   security_opt: [no-new-privileges:true]
   environment: &report-env
     GL_NODE: ${GL_NODE:?the node name}
-    GL_PROD_LOCK: /etc/globalens/prod.lock
+    GL_PROD_LOCK: /etc/globalens/deploy/prod.lock
     GL_NOW_JSON: ${GL_NOW_JSON:?current public pointer on the uncached origin}
     PGHOST: postgres
     PGDATABASE: globalens
     PGPASSWORD_FILE: /run/secrets/readonly_password
   volumes:
-    - ../../prod.lock:/etc/globalens/prod.lock:ro
+    - ../..:/etc/globalens/deploy:ro
 
 services:
   report-generate:
     <<: *report
     secrets: [readonly_password]
     volumes:
-      - ../../prod.lock:/etc/globalens/prod.lock:ro
+      - ../..:/etc/globalens/deploy:ro
       - type: bind
         source: ${GL_REPORT_INPUT_DIR:-/etc/globalens/report-input}
         target: /data/report-input
@@ -45,7 +45,7 @@ services:
       <<: *report-env
       GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 analytics account}
     volumes:
-      - ../../prod.lock:/etc/globalens/prod.lock:ro
+      - ../..:/etc/globalens/deploy:ro
       - report-state:/data/report-state
     secrets: [readonly_password, r2_analytics_token]
 
