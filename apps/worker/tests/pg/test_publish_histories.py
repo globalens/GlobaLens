@@ -261,6 +261,15 @@ class Histories(RuleBasedStateMachine):
                 self.rows() == before, f"the rejected commit of pass {result.seq} changed a row"
             )
             return
+        # The current cut can create one canonical hour. Late entries belong to their
+        # individual intervals and cannot rewrite earlier sealed point or title compactions.
+        assert result.writes is not None
+        counts = {kind: amounts[0] for kind, amounts in result.writes.puts.items()}
+        hourly = sum(count for kind, count in counts.items() if kind.startswith("hour-"))
+        if not result.published:
+            hourly += counts.get("manifest", 0) + counts.get("now", 0)
+        self.check(counts.get("hour-index", 0) <= 1, "a cut rebuilt two source hours")
+        self.check(hourly <= 65, "the hourly allocation exceeded 65 writes")
         # 5c: a commit lands only from the newest pass.
         newest = self.newest_pass()
         self.check(

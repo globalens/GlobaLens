@@ -54,7 +54,7 @@ from typing import Any, LiteralString
 from gdelt import Stream
 from psycopg.types.json import Jsonb
 
-from worker.dataplane import DataPlane, Interval, Plan, is_content_key, window_start
+from worker.dataplane import DataPlane, Interval, Plan, floor_hour, is_content_key, window_start
 from worker.ledger import fence
 from worker.ledger.fence import Connection
 from worker.manifest import read_now
@@ -107,7 +107,8 @@ _READ_COMMITTED: LiteralString = "set transaction isolation level read committed
 # Ready: loaded, and either the other stream of the stamp has finished one way or another
 # (loaded, published, gap or dead), or this one has waited READY_WAIT for it.
 _READY: LiteralString = f"""
-select i.stream, i.stamp, i.parquet_key, i.listed_at
+select i.stream, i.stamp, i.parquet_key, i.listed_at,
+       (select p.started_at from ingest.publish_pass p where p.seq = %(pass_seq)s)
   from ingest.interval i
  where i.state = 'loaded'
    and (i.loaded_at <= {_NOW} - %(wait)s
@@ -120,11 +121,27 @@ select i.stream, i.stamp, i.parquet_key, i.listed_at
 """
 
 _PUBLISHED: LiteralString = """
-select stream, stamp, parquet_key, listed_at, seq, published_at
-  from ingest.interval
- where state = 'published'
-   and stamp >= %(since)s
- order by stamp, stream
+with sealed as (
+  select distinct (objects ->> 'compaction_hour')::timestamptz as hour
+    from ingest.publish_pass
+   where finished_at >= %(since)s and objects ? 'compaction_hour'
+)
+select i.stream, i.stamp, i.parquet_key, i.listed_at, i.seq, i.published_at, p.started_at,
+       s.hour is not null
+  from ingest.interval i join ingest.publish_pass p on p.seq = i.seq
+  left join sealed s on s.hour = date_trunc('hour', i.stamp, 'UTC')
+ where i.state = 'published'
+   and i.stamp >= %(since)s
+ order by i.stamp, i.stream
+"""
+
+# The old writer left immutable references for its entire visible window. Reuse its last
+# committed pass when any of those intervals still matter, instead of reshaping them on restart.
+_LEGACY: LiteralString = """
+select seq, manifest_key, coalesce(objects, '{}'::jsonb) ? 'layout' from ingest.publish_pass
+ where finished_at is not null and seq >= %(first)s
+   and objects -> 'layout' is distinct from '2'::jsonb
+ order by seq desc limit 1
 """
 
 # The pass number: one more than any number ever taken. The table is never deleted from, and
@@ -178,18 +195,35 @@ def unlock(conn: Connection) -> None:
     conn.execute(_UNLOCK, {"key": LOCK})
 
 
-def ready(conn: Connection, *, now: datetime | None = None) -> list[Interval]:
+def ready(
+    conn: Connection, *, now: datetime | None = None, pass_seq: int | None = None
+) -> list[Interval]:
     """The loaded intervals that may be published now, oldest stamp first."""
     _autocommit(conn)
-    rows = conn.execute(_READY, {"now": now, "wait": READY_WAIT}).fetchall()
-    return [Interval(Stream(r[0]), r[1], r[2], r[3]) for r in rows]
+    rows = conn.execute(_READY, {"now": now, "wait": READY_WAIT, "pass_seq": pass_seq}).fetchall()
+    return [
+        Interval(Stream(r[0]), r[1], r[2], r[3], pass_started_at=r[4], compacted=False)
+        for r in rows
+    ]
 
 
 def published(conn: Connection, since: datetime) -> list[Interval]:
     """The published intervals whose stamp is `since` or later."""
     _autocommit(conn)
     rows = conn.execute(_PUBLISHED, {"since": since}).fetchall()
-    return [Interval(Stream(r[0]), r[1], r[2], r[3], seq=r[4], published_at=r[5]) for r in rows]
+    return [
+        Interval(
+            Stream(r[0]),
+            r[1],
+            r[2],
+            r[3],
+            seq=r[4],
+            published_at=r[5],
+            pass_started_at=r[6],
+            compacted=r[7],
+        )
+        for r in rows
+    ]
 
 
 def take_seq(conn: Connection, *, now: datetime | None = None) -> int:
@@ -302,6 +336,7 @@ class Writes:
         return {
             "heads": self.heads,
             "pointer_reads": self.pointer_reads,
+            "layout": 2,
             "skipped": self.skipped,
             "puts": {
                 kind: {"n": n, "bytes": size} for kind, (n, size) in sorted(self.puts.items())
@@ -365,10 +400,19 @@ def run_pass(
     yield At(Point.NUMBERED, seq)
 
     now = fence.clock(conn, now=clock())
-    intervals = ready(conn, now=now)
-    plan = plane.plan(
-        seq=seq, now=now, ready=intervals, published=published(conn, window_start(now))
-    )
+    intervals = ready(conn, now=now, pass_seq=seq)
+    since = window_start(now)
+    prior = published(conn, since)
+    legacy = None
+    if prior:
+        first = min(i.seq for i in prior if i.seq is not None)
+        row = conn.execute(_LEGACY, {"first": first}).fetchone()
+        if row is not None:
+            if row[2]:
+                raise ValueError("unsupported publisher layout in the active window")
+            legacy = (int(row[0]), str(row[1]))
+    plane.use_legacy(legacy, store.get, since)
+    plan = plane.plan(seq=seq, now=now, ready=intervals, published=prior)
     writes = Writes()
     for put in plan.puts:
         if not is_content_key(put.key, put.data):
@@ -386,7 +430,9 @@ def run_pass(
         return Result(Outcome.FENCED, seq, writes=writes)
     yield At(Point.COMMIT, seq)
 
-    if not commit(conn, seq, intervals, plan.manifest_key, writes.json(), now=clock()):
+    record = writes.json()
+    record["compaction_hour"] = (floor_hour(plan.cut) - timedelta(hours=1)).isoformat()
+    if not commit(conn, seq, intervals, plan.manifest_key, record, now=clock()):
         return Result(Outcome.FENCED, seq, writes=writes)
     plane.committed(plan)
     return Result(Outcome.PUBLISHED, seq, tuple(intervals), plan, writes)

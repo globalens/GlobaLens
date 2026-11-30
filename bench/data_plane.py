@@ -18,8 +18,8 @@ What is measured (docs/design/p1.md §6.5, §6.6, §10 "Bytes", §11):
   render budgets (100,000 points on a phone, 300,000 on a desktop), against the 1.5 MB
   first-load budget on mobile. And what the hourly manifest would weigh with the per-cell title
   lists inline instead of in per-hour title indexes.
-- **Per update**: what a client that is already running fetches after a pass: `now.json`, the
-  pass manifest, the new point shards, and the hourly manifest when it changed. Budget 150 KB.
+- **Per update**: the stored sizes of newly written points and manifests, before a reader's
+  row cap and cache selection. The end-to-end browser measurement uses actual selected objects.
 - **Title shards**: the size of every title object, by class.
 - **Compression**: every point and title object as written (each buffer zstd-compressed, §6.5's
   path), against the same table written uncompressed, and against the uncompressed bytes
@@ -73,7 +73,15 @@ INTERVALS_A_MONTH = 2_976
 HOURS_A_MONTH = 744
 PLAN_MONTH = {"per interval": 214_000, "hourly": 48_000}  # the plan's two lines, writes a month
 TIER1_PREFIXES = ("raw/", "lake/")
-UPDATE_KINDS = ("points", "manifest", "now", "hour-manifest")
+UPDATE_KINDS = (
+    "points",
+    "hour-points",
+    "late-points",
+    "manifest",
+    "now",
+    "hour-manifest",
+    "late-manifest",
+)
 STORE_NOTE = (
     "local folder store: object sizes as stored, no HTTP overhead, no edge, no cache; "
     "r2.dev measurements wait for R2"
@@ -251,7 +259,7 @@ def compression(store: FolderStore) -> dict[str, dict[str, int | float]]:
 def passes(conn: psycopg.Connection[tuple[Any, ...]]) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
-        select p.seq, p.objects,
+        select p.seq, p.objects, p.finished_at,
                (select count(*) from ingest.interval i where i.seq = p.seq) as intervals,
                (select coalesce(array_agg(distinct i.stamp), '{}') from ingest.interval i
                  where i.seq = p.seq) as stamps
@@ -261,14 +269,17 @@ def passes(conn: psycopg.Connection[tuple[Any, ...]]) -> list[dict[str, Any]]:
         """
     ).fetchall()
     found: list[dict[str, Any]] = []
-    for seq, objects, intervals, stamps_ in rows:
+    for seq, objects, finished_at, intervals, stamps_ in rows:
         puts: dict[str, dict[str, int]] = objects.get("puts", {})
         found.append(
             {
                 "seq": seq,
                 "intervals": intervals,
                 "stamps": sorted(stamps_),
-                "hourly": any(kind.startswith("hour-") for kind in puts),
+                "cut_hour": objects.get("compaction_hour")
+                or (
+                    dataplane.floor_hour(dataplane.cut_of(finished_at)) - timedelta(hours=1)
+                ).isoformat(),
                 "writes": sum(kind["n"] for kind in puts.values()),
                 "update_bytes": sum(puts[k]["bytes"] for k in UPDATE_KINDS if k in puts),
                 "puts": puts,
@@ -295,12 +306,21 @@ def writes(found: Sequence[dict[str, Any]], write_log: Path | None) -> dict[str,
     # still one interval of time: it is counted once, and its writes from both passes count.
     stamps_published = len({stamp for p in found for stamp in p["stamps"]})
     stamps_split = sum(len(p["stamps"]) for p in found) - stamps_published
-    publisher_unit = sum(p["writes"] for p in found if not p["hourly"])
-    hourly = [p for p in found if p["hourly"]]
+    publisher_unit = 0
+    per_cut: Counter[str] = Counter()
+    hourly_passes = 0
     by_kind: Counter[str] = Counter()
     for p in found:
+        hourly_writes = 0
         for kind, count in p["puts"].items():
             by_kind[kind] += count["n"]
+            if kind.startswith("hour-") or not p["intervals"]:
+                hourly_writes += count["n"]
+            else:
+                publisher_unit += count["n"]
+        if hourly_writes:
+            per_cut[p["cut_hour"]] += hourly_writes
+            hourly_passes += 1
     tier1: Counter[str] = Counter()
     if write_log is not None and write_log.exists():
         for line in write_log.read_text(encoding="utf-8").splitlines():
@@ -311,22 +331,27 @@ def writes(found: Sequence[dict[str, Any]], write_log: Path | None) -> dict[str,
     per_interval = (
         (publisher_unit + tier1_total) / stamps_published if stamps_published else float("nan")
     )
-    per_hour = sum(p["writes"] for p in hourly) / len(hourly) if hourly else float("nan")
-    unit_passes = [p for p in found if p["intervals"] and not p["hourly"]]
+    per_hour = per_cut.total() / len(per_cut) if per_cut else float("nan")
+    unit_passes = [p for p in found if p["intervals"]]
     month = {
         "per interval": round(per_interval * INTERVALS_A_MONTH) if stamps_published else None,
-        "hourly": round(per_hour * HOURS_A_MONTH) if hourly else None,
+        "hourly": round(per_hour * HOURS_A_MONTH) if per_cut else None,
     }
     return {
         "stamps_published": stamps_published,
         "stamps_split": stamps_split,
         "per_interval": round(per_interval, 2),
         "per_interval_ceiling": WRITES_PER_INTERVAL,
-        "per_hourly_pass": round(per_hour, 2),
+        "per_hourly_pass": round(per_cut.total() / hourly_passes, 2) if hourly_passes else None,
+        "per_compaction_hour": round(per_hour, 2) if per_cut else None,
+        "max_compaction_hour": max(per_cut.values(), default=0),
         "per_hour_ceiling": WRITES_PER_HOUR,
         "max_in_one_pass": max((p["writes"] for p in found), default=0),
         "title_objects_per_unit_pass": spread(
-            [p["puts"].get("titles", {}).get("n", 0) for p in unit_passes]
+            [
+                sum(p["puts"].get(k, {}).get("n", 0) for k in ("titles", "late-titles"))
+                for p in unit_passes
+            ]
         ),
         "publisher_by_kind": dict(sorted(by_kind.items())),
         "tier1_by_prefix": dict(sorted(tier1.items())),

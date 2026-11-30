@@ -713,3 +713,92 @@ def test_the_process_stops_when_another_publisher_overtakes_it(
     status = publisher.serve(connect(), world.store, threading.Event(), pass_seconds=0.01)
     assert status == publisher.EXIT_FENCED
     assert NOW_KEY not in world.store.objects
+
+
+def test_upgrade_reuses_sealed_and_open_references_without_reencoding_legacy_rows(
+    conn: Connection, world: World
+) -> None:
+    for offset in (0, 1):
+        stamp = HOUR + timedelta(hours=offset)
+        for stream in Stream:
+            world.load(stream, stamp)
+        world.now = stamp + 4 * MINUTE
+        assert world.run(conn).outcome is Outcome.PUBLISHED
+    world.now = HOUR + timedelta(hours=1, minutes=18)
+    previous = world.run(conn)
+    assert previous.plan and previous.plan.hours and previous.plan.open
+    world.admin.execute(
+        "update ingest.publish_pass set objects = objects - 'layout' - 'compaction_hour'"
+    )
+
+    def no_legacy_read(key: str) -> tuple[bytes, bytes]:
+        raise AssertionError("the upgrade attempted to re-encode a historical lake file")
+
+    before = set(world.store.objects)
+    world.store.puts.clear()
+    advanced = world.run(conn, DataPlane(no_legacy_read))
+    assert previous.plan and advanced.plan
+    assert advanced.plan.hours == previous.plan.hours
+    assert advanced.plan.open == previous.plan.open
+    assert set(world.store.puts) == {advanced.plan.manifest_key, NOW_KEY}
+    assert before <= set(world.store.objects)
+    assert dataplane.cold_start(world.store.get).intervals == {
+        (s, HOUR + timedelta(hours=n)) for s in Stream for n in range(2)
+    }
+
+
+def test_a_pass_allocated_before_the_cut_keeps_its_membership_after_a_late_commit(
+    conn: Connection, world: World
+) -> None:
+    for stream in Stream:
+        world.load(stream, HOUR)
+    world.now = HOUR + timedelta(hours=1, minutes=14)
+    steps = publish.run_pass(conn, world.store, world.plane(), clock=world.clock)
+    step_to(steps, Point.COMMIT)
+    world.now += 2 * MINUTE
+    with pytest.raises(StopIteration) as finished:
+        next(steps)
+    assert finished.value.value.outcome is Outcome.PUBLISHED
+    result = world.run(conn)
+    assert result.plan and result.plan.hours and result.plan.open == ()
+    assert {put.kind for put in result.plan.puts} >= {"hour-points", "hour-index"}
+    assert not any(put.kind.startswith("late-") for put in result.plan.puts)
+
+
+def test_restart_after_two_seals_only_compacts_the_current_hour(
+    conn: Connection, world: World
+) -> None:
+    stamps = [HOUR, HOUR + timedelta(hours=1)]
+    for stamp in stamps:
+        for stream in Stream:
+            world.load(stream, stamp)
+        world.now = stamp + 3 * MINUTE
+        assert world.run(conn).outcome is Outcome.PUBLISHED
+    world.now = HOUR + timedelta(hours=2, minutes=18)
+    resumed = world.run(conn)
+    assert resumed.plan and [h.hour for h in resumed.plan.hours] == [stamps[1]]
+    assert [u.stamp for u in resumed.plan.open] == [stamps[0]]
+    assert sum(p.kind == "hour-index" for p in resumed.plan.puts) == 1
+    expected = {(s, t) for s in Stream for t in stamps}
+    assert dataplane.cold_start(world.store.get).intervals == expected
+    restarted_again = world.run(conn)
+    assert restarted_again.plan and restarted_again.plan.hours == resumed.plan.hours
+    assert restarted_again.plan.open == resumed.plan.open
+
+
+def test_unknown_layout_in_the_active_window_stops_before_replacing_the_pointer(
+    conn: Connection, admin: Connection, world: World
+) -> None:
+    world.load(EN, HOUR, at=HOUR - timedelta(hours=1))
+    first = world.run(conn)
+    assert first.outcome is publish.Outcome.PUBLISHED
+    before = world.store.get(NOW_KEY)
+    admin.execute(
+        """update ingest.publish_pass set objects = jsonb_set(objects, '{layout}', '3')
+           where seq = %s""",
+        (first.seq,),
+    )
+    world.now += timedelta(hours=1)
+    with pytest.raises(ValueError, match="unsupported publisher layout"):
+        world.run(conn)
+    assert world.store.get(NOW_KEY) == before

@@ -225,8 +225,29 @@ The publisher's (task 11):
     only when both are loaded or after 15 minutes.
 12. An interval older than the window (the 24 closed hours before the hourly cut) is committed
     as `published` with no objects: no reader would reach them.
-13. The hourly cut is at 15 past the hour, and an interval published at the cut's very instant
-    waits for the next cut, so that the data plane stays a function of the ledger.
+13. Each source hour has one scheduled seal at 15 past the following hour. The database time
+    at which a pass took its number decides membership. A commit that crosses the cutoff
+    cannot change an already exposed unit. Later arrivals keep separate immutable entries.
+
+### Reconstructing the window after a cut, outage or upgrade
+
+1. Read each published interval with the original pass's `started_at`. Join its source hour
+   to the committed `objects.compaction_hour` receipts. An open unit is the source stamp and
+   the streams of that stamp published under the same pass number.
+2. Include eligible units in the preceding hour's scheduled compaction. Rebuild an older
+   canonical hour only when a committed receipt shows a publisher reached its seal. A missed
+   seal keeps its original units in `pass.open` through expiry. A late unit is its own hourly
+   entry and has its own title index. Every entry names disjoint (stream, stamp) coverage.
+3. Keep a pre-upgrade publisher's active entries by loading its last committed immutable pass
+   manifest, its hourly manifest and the live hourly title indexes. Check content hashes,
+   sequence and exact ledger coverage. Reuse those references unchanged. Missing metadata,
+   changed coverage, or an unknown layout stops the pass before pointer replacement. Existing
+   readers continue using v1 manifests. Reverting to the older writer can rewrite the window;
+   stop that writer if the old write envelope is unacceptable during a rollback.
+4. Write the new manifest and conditionally expose its pointer as usual. Only a successful
+   fenced commit persists `layout=2` and the scheduled source hour in the pass's JSON receipt.
+   A burned pass number records neither. A previously exposed unfinished pass recovers through
+   the same higher-numbered conditional publication as an ordinary crash.
 
 ### Why a delayed pointer stays fenced
 
@@ -275,14 +296,13 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
   with the commits, so Healthchecks.io pages after its 60-minute grace. A per-interval way to set
   one file aside, as tier 1's `dead` does, is not built. No row the parser kept can do this:
   `worker/shards.py`'s `read_articles` turns every such row into an article.
-- **The write ceilings hold for one unit per stamp and one hour per cut.** A pass that publishes
-  a stamp whose two streams are ready together writes at most 64 objects; with tier 1's six,
-  70, under the plan's 72 per interval. A pass at the cut that compacts one hour writes at most
-  65. Late data costs more: a stream published on its own is a second unit, with its own point
-  shard and title shards; and a unit of an hour that is already compacted makes the next cut
-  compact that hour again, writing every title object whose rows changed. A cut after an outage
-  compacts every hour that changed. The measured counts are in `metrics/ledger.jsonl`
-  (`r2_writes_per_interval`, whose detail has the largest pass).
+- **Repeated failures can exhaust a write allowance.** A planned stamp costs at most 70
+  healthy PUTs including raw and lake, and a scheduled compaction costs at most 63. These
+  leave room for two additional attempts under the plan's 72 and 65. A lost response,
+  conditional refusal, crash or forced restart can spend more. The signed fixture replay in
+  `tests/pg/replay_late_writes.py` counts every returned status at the origin. The receipts
+  of finished SQL passes alone cannot count requests from processes that died. A long outage
+  can also leave original open units and their larger inline title indexes until window expiry.
 - **The fence lives in one database.** A second publisher on another database (P2's promoted
   standby) has its own `publish_pass`, and the pass number fences nothing across the two. That is
   what P2's ledger epoch is for.
@@ -464,7 +484,7 @@ the next pass.
 | `tests/pg/test_tier1.py` | Whole walks: no faults, 404, mismatch, a death at each point, a pause past the lease at each point, gap, broken lines, dead |
 | `tests/pg/test_poller.py` | The poller against the database, with GDELT as a dict |
 | `tests/pg/test_histories.py` | The property test, below |
-| `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, the known limit (a `now.json` that lands after a newer pass's), a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
+| `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.

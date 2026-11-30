@@ -208,25 +208,45 @@ def test_a_compaction_holds_exactly_the_rows_of_its_hours_units() -> None:
     assert compacted == unit_titles
 
 
-def test_a_unit_published_after_the_cut_stays_open_until_the_next_cut() -> None:
+def test_late_rows_get_an_immutable_hour_entry_without_rewriting_sealed_rows() -> None:
     ledger = Ledger()
     plane = plane_for(ledger)
     for n in range(3):
         run(ledger, plane, both(ledger, HOUR + n * Q), n + 1, HOUR + n * Q + timedelta(minutes=8))
-    run(ledger, plane, [], 4, HOUR + timedelta(hours=1, minutes=15))
-    # The 14:45 stamp arrives late, at 15:40: its hour is closed, its unit is open.
-    late = both(ledger, HOUR + 3 * Q)
-    run(ledger, plane, late, 5, HOUR + timedelta(hours=1, minutes=40))
-    cold = dataplane.cold_start(ledger.store.get)
-    assert cold.hourly is not None
-    assert cold.hourly.hours[0].stamps[Stream.ENGLISH] == tuple(HOUR + n * Q for n in range(3))
-    assert [u.stamp for u in cold.manifest.open] == [HOUR + 3 * Q]
-    # 16:15: the next cut folds it into its hour's compaction.
-    run(ledger, plane, [], 6, HOUR + timedelta(hours=2, minutes=15))
-    cold = dataplane.cold_start(ledger.store.get)
-    assert cold.manifest.open == ()
-    assert cold.hourly is not None
-    assert cold.hourly.hours[0].stamps[Stream.ENGLISH] == tuple(HOUR + n * Q for n in range(4))
+    sealed = run(ledger, plane, [], 4, HOUR + timedelta(hours=1, minutes=15)).hours[0]
+    late_stamp = HOUR + 3 * Q
+    late = both(ledger, late_stamp)
+    plan = run(ledger, plane, late, 5, HOUR + timedelta(hours=1, minutes=40))
+    assert plan.open == ()
+    prior, extra = plan.hours
+    assert prior == sealed
+    assert extra.stamps == {stream: (late_stamp,) for stream in Stream}
+    assert all(not put.kind.startswith("hour-") for put in plan.puts)
+    next_cut = run(ledger, plane, [], 6, HOUR + timedelta(hours=2, minutes=15))
+    assert next_cut.hours == plan.hours
+    assert {put.kind for put in next_cut.puts} <= {"hour-manifest", "manifest"}
+    assert dataplane.cold_start(ledger.store.get).intervals == {
+        (stream, HOUR + n * Q) for stream in Stream for n in range(4)
+    }
+    # The supplement's points, area counts and title rows must exactly match a separate
+    # on-time exposure of the same sources. The namespace and index object may differ.
+    reference = plane_for(ledger).plan(seq=1, now=late_stamp, ready=late, published=[])
+    write(ledger.store, reference)
+    assert ledger.store.get("cdn/" + extra.points.ref.key) == ledger.store.get(
+        "cdn/" + reference.open[0].points.ref.key
+    )
+    index_data = ledger.store.get("cdn/" + extra.titles.key)
+    assert index_data is not None
+    _, titles = manifest.read_title_index(index_data)
+    for cell, ref in titles.cells.items():
+        assert ledger.store.get("cdn/" + ref.key) == ledger.store.get(
+            "cdn/" + reference.open[0].titles.cells[cell].key
+        )
+    if titles.country:
+        assert reference.open[0].titles.country is not None
+        assert ledger.store.get("cdn/" + titles.country.key) == ledger.store.get(
+            "cdn/" + reference.open[0].titles.country.key
+        )
 
 
 def test_a_late_stream_is_a_unit_of_its_own() -> None:
@@ -350,7 +370,7 @@ def test_a_pass_is_due_for_ready_intervals_or_a_new_cut() -> None:
     assert plane_for(ledger).due(HOUR + timedelta(minutes=9), [], ledger.published())
 
 
-def test_an_hours_compaction_writes_at_most_59_cell_title_objects() -> None:
+def test_split_units_and_compactions_reserve_room_for_retries() -> None:
     """With the compaction's own five other objects, the pass manifest and now.json, the cut's
     pass then stays within the plan's 65 writes an hour."""
     centres: list[tuple[float, float]] = [
@@ -379,8 +399,8 @@ def test_an_hours_compaction_writes_at_most_59_cell_title_objects() -> None:
     ledger.store.put(display_key, display)
     interval = Interval(Stream.ENGLISH, HOUR, facts_key, listed_at=HOUR)
     unit = run(ledger, plane, [interval], 1, HOUR + timedelta(minutes=8))
-    assert sum(1 for p in unit.puts if p.kind == "titles") == shards.MAX_TITLE_SHARDS
+    assert sum(1 for p in unit.puts if p.kind == "titles") == 25
     cut = run(ledger, plane, [], 2, HOUR + timedelta(hours=1, minutes=15))
     kinds = [p.kind for p in cut.puts]
-    assert kinds.count("hour-titles") == dataplane.HOURLY_TITLE_SHARDS == 59
-    assert len(cut.puts) + 1 <= 65  # and now.json
+    assert kinds.count("hour-titles") == dataplane.HOURLY_TITLE_SHARDS == 57
+    assert len(cut.puts) + 1 + 2 <= 65  # pointer, plus two extra attempts
