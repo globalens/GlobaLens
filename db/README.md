@@ -10,6 +10,7 @@ expand/contract: additive in the release that needs them, destructive one releas
 | `Dockerfile` | The node's PostgreSQL 18 image (`server`) and the migration step's image (`migrate`), for `linux/amd64` and `linux/arm64` ([ADR-0014](../docs/adr/0014-node-images-and-stack.md)) |
 | `postgresql.conf` | The server's configuration, sized for the paid node's 1.2 GB memory line |
 | `migrate.sh` | The migration step: `roles.sql`, each role's password from the node's secret files, then `dbmate up` as `migrator` |
+| `rebuild/` | Private Phase 1 ledger export and transactional restore with the node’s PostgreSQL tools |
 | `seedgen.py` | Writes the seed rows of `0001` from their sources, and checks them |
 | `seeds/known_gap/` | The master-list script's output behind the June 2025 seed, with the command |
 | `tests/unit/` | Checks that need no database. Part of `mise run check` |
@@ -53,6 +54,18 @@ If a run is killed, its container can be left behind. Remove any with:
 ```bash
 docker ps -aq --filter label=globalens.sqltest=1 | xargs docker rm -f -v
 ```
+
+## Rehearsing a Phase 1 restore
+
+`mise run test:db` includes the rebuild rehearsal. It uses disposable local databases, release migrations and synthetic inputs. The scripts run beside PostgreSQL 18’s `pg_dump`, `pg_restore`, `psql` and Linux core utilities. `PGDATABASE` names the database, and libpq supplies the connection and authentication. The export connects as `readonly`. The restore connects as `migrator`.
+
+```sh
+key=$(sh db/rebuild/export.sh "$PRIVATE_EXPORT_DIR")
+# Set PGDATABASE to a new, migrated database before the restore.
+sh db/rebuild/restore.sh "$PRIVATE_EXPORT_DIR/$key" "$RETAINED_NOW_JSON"
+```
+
+Before the first publication, use `--empty` in place of the pointer file. Retain the original pointer independently when there has been a publication. A populated target, seed mismatch or conflicting pointer stops recovery. Integration with protected CI, the private R2 exports bucket and the provider reinstall follows this local procedure. [Rebuild export contract](../docs/adr/0026-p1-rebuild-export.md)
 
 ## The seeds in `0001`
 
