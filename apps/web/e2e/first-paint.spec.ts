@@ -14,12 +14,18 @@ for (const [zone, file, lon] of [
     test.use({ timezoneId: zone });
 
     test(`faces ${lon}°`, async ({ page }) => {
+      const imageRequests: string[] = [];
+      page.on("request", request => {
+        const path = new URL(request.url()).pathname;
+        if (/^\/globe\/[ew]\d{3}\.svg$/.test(path)) imageRequests.push(path);
+      });
       await serveNow(page, { body: nowJson(Date.now()) });
       await page.goto("/");
       const globe = page.locator("#gl-first-paint");
       await expect(globe).toHaveAttribute("src", `/globe/${file}`);
       await expect.poll(() => globe.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.dataset["globeLon"])).toBe(lon);
+      expect(imageRequests).toEqual([`/globe/${file}`]);
     });
   });
 }
