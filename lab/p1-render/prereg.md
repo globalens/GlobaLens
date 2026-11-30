@@ -380,3 +380,17 @@ Dated entries only, each with its reason.
 - The remaining gating checks (C4, C5 and C3) ran before the remaining reported runs. The file fixes no other order.
 
 **What did not change.** Every threshold, the point counts, the orbit, the pick list, the stops, the disc radius, the viewport, the display and its refresh rate, the gating pixel ratio, the repeats, the void reasons and the page.
+
+
+### Physical Android declaration for the prospective run
+
+The reference and its device-specific C2 prior are pending. Before any measurement,
+record the named phone in `docs/perf/devices.md` and commit the declaration below
+using the fields in [the phone procedure](phone.md). The collector identifies this
+version of the prior in every receipt. The existing criteria, camera sequence,
+thresholds and repeat counts apply.
+
+<!-- phone reference and prospective prior -->
+```json
+null
+```

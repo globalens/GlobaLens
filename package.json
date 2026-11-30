@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "uv run --no-sync ruff check .claude/hooks bench db && uv run --no-sync ruff format --check .claude/hooks bench db",
     "typecheck": "pyright -p . .claude/hooks bench db",
-    "test": "uv run --no-sync pytest .claude/hooks/tests db/tests/unit"
+    "test": "uv run --no-sync pytest .claude/hooks/tests db/tests/unit && node --test lab/p1-render/tools/phone.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

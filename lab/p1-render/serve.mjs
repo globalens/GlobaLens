@@ -22,6 +22,9 @@ const args = process.argv.slice(2);
 const arg = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
 const PORT = Number(arg('--port', '5173'));
 const HOST_STATE = arg('--host-state', null);
+const phoneFile = arg('--phone-state', null);
+const phone = phoneFile && JSON.parse(readFileSync(phoneFile, 'utf8')).phone;
+let phoneSaved = false;
 const RESULTS = path.join(HERE, 'results');
 mkdirSync(RESULTS, { recursive: true });
 
@@ -74,11 +77,21 @@ const server = createServer(async (req, res) => {
       const name = (url.searchParams.get('name') || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
       if (!name) { res.writeHead(400).end('name required'); return; }
       const body = JSON.parse(await readBody(req));
+      if (phone) {
+        const params = body.state?.params ?? body.params;
+        if (phoneSaved || params?.phoneCapture !== phone.capture || params.label !== phone.label ||
+          params.run !== phone.run || (body.state?.pageCommit ?? body.pageCommit) !== phone.source) {
+          res.writeHead(409).end('capture does not match this run');
+          return;
+        }
+        body.host = {phone};
+      }
       if (HOST_STATE && existsSync(HOST_STATE)) body.host = JSON.parse(readFileSync(HOST_STATE, 'utf8'));
       body.receivedUtc = new Date().toISOString();
       let file = path.join(RESULTS, `${name}.json`);
       for (let i = 2; existsSync(file); i++) file = path.join(RESULTS, `${name}.${i}.json`); // never overwrite a run
       writeFileSync(file, JSON.stringify(body, null, 1) + '\n');
+      if (phone) { phoneSaved = true; res.once('finish', () => server.close()); }
       console.log(`result -> ${path.relative(HERE, file)}`);
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, file: path.basename(file) }));
       return;

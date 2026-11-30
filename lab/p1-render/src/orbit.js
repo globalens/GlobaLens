@@ -68,7 +68,8 @@ export async function runOrbit(ctx) {
     },
     intervalsOver33ms: intervals.filter((x) => x > 33.3).length,
     voidEvents: watch.events,
+    ...(P.phoneCapture && {mapErrors: ctx.errors.slice()}),
     mapErrorsDuringRun: ctx.errors.slice(errorsBefore),
-    intervals: intervals.map((x) => Math.round(x * 100) / 100)
+    intervals: P.phoneCapture ? intervals : intervals.map((x) => Math.round(x * 100) / 100)
   };
 }
