@@ -58,7 +58,10 @@ export function percentiles(samples: readonly number[]) {
     throw new Error("A timing sample must be finite and nonnegative");
   }
   const sorted = [...samples].sort((a, b) => a - b);
-  const rank = (fraction: number) =>
-    Math.round(sorted[Math.ceil(sorted.length * fraction) - 1]! * 10) / 10;
+  const rank = (fraction: number) => {
+    const value = sorted[Math.ceil(sorted.length * fraction) - 1];
+    if (value === undefined) throw new RangeError("Percentile falls outside the sample");
+    return Math.round(value * 10) / 10;
+  };
   return { p50: rank(0.5), p95: rank(0.95), max: rank(1) };
 }

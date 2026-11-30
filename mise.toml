@@ -106,3 +106,8 @@ for dir in infra/live/*/; do
   tofu -chdir="${dir}" plan -input=false -lock=false
 done
 """
+
+[tasks."bench:view"]
+description = "Measure the built globe's first paint, linked rows and keyboard response on a local replay"
+depends = ["web:check"]
+run = "node apps/web/scripts/measure-view.mjs"

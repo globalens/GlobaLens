@@ -81,3 +81,22 @@ test("the phone preview fits the duplicate badge and exposes the drawer action",
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
   await expect(badge).toBeVisible();
 });
+
+test("one-finger rotation on the phone settles the geographic view and preserves it on reload", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "this gesture requires a touch viewport");
+  await serveNow(page, { body: nowJson(Date.now()) });
+  await page.goto("/");
+  const centre = page.getByLabel("Lens centre");
+  await expect(centre).toHaveText("20.00° N 30.00° E");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 310 }] });
+  for (const x of [180, 195, 215, 230]) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: 310 }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: []});
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBeTruthy();
+  await expect(centre).not.toHaveText("20.00° N 30.00° E");
+  const settled = await centre.innerText();
+  await page.reload();
+  await expect(centre).toHaveText(settled);
+});
