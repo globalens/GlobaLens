@@ -5,7 +5,22 @@ This is the source of truth for where the project stands and what comes next, fo
 - The rules are in [`AGENTS.md`](AGENTS.md).
 - Read this file first, and update it at the end of every session (see "Keeping this file true").
 
-Last updated: 29 November 2026.
+Last updated: 30 November 2026.
+
+## Evening decisions
+
+**30 November 2026.** The owner authorizes Codex and its subagents to push branches and open pull requests. The owner alone merges, approves spending or a paid service, changes production (including applies, deployments and servers), and authorizes publication beyond a PR. Keep credentials and personal details out of commits, PRs and logs.
+
+| When | What the owner can decide | Recommendation and what it unlocks |
+|---|---|---|
+| First | [CI #14](https://github.com/globalens/GlobaLens/pull/14) and the GitHub settings | Review and merge CI first, then require `ci-ok` on main with the merge queue and install Renovate for this repo. GitHub shows main unprotected. The failed Claude review is advisory in the workflow. Refresh its private token if you want that review before merge. |
+| Product | [Data #16](https://github.com/globalens/GlobaLens/pull/16) and [shell #22](https://github.com/globalens/GlobaLens/pull/22) | Review the publisher fence line by line. Keep the write limits and measure split stamps over a longer local run before changing freshness or shard layout. Merge after conflicts and checks are resolved. The shell can be reviewed now. Confirm headers, unknown-story routing and preview URLs on an owner-authorized Cloudflare preview before accepting ADR-0006. |
+| Infrastructure review | [Storage #19](https://github.com/globalens/GlobaLens/pull/19) and [node #21](https://github.com/globalens/GlobaLens/pull/21) | Accept the infra workspace and policy checks, and prepare a protected CI apply workflow. Prefer one worker pending a measured memory budget including the publisher. These choices unblock integration of the node and buckets. |
+| Device | Name an available mid-range Android phone and confirm access for a measured run | Prefer a phone already available. This settles Q2, allows final sign-off on the P1 note and unlocks the renderer decision, ADR-0002 and the phase tag. |
+| Before hosting | Enable R2, escrow bootstrap keys, authorize the one-time bootstrap and protected CI storage apply, set up Healthchecks.io and approve the OVH order | Wait for a working local read path and the exact monthly quote against §14. R2 needs a card even inside its free allowance. These steps unlock the hosted checks, rebuild rehearsal, spend panel and seven-day soak. Keep the no-domain decision. |
+| At close | Review the kernel, polish and measured gates, record the explain-back, authorize the tag, devlog and other public artifacts | Authorize release once P1 §11 and the every-phase checklist have evidence. |
+
+Drafts [#23](https://github.com/globalens/GlobaLens/pull/23) and [#24](https://github.com/globalens/GlobaLens/pull/24) are with engineering. Bring them here for merge when their checks pass.
 
 ## The project in brief
 
@@ -36,15 +51,15 @@ We are in **Phase 1 of 10, First Light**: a walking skeleton on real data.
 
 ### Open pull requests
 
-All of these wait on the owner. Each description says what was verified and what is left.
+GitHub snapshot on 30 November. Only #14 reports check runs. The other PRs need checks on their integrated heads after CI lands.
 
-| PR | Task | Waiting on |
+| PR | Task | Current evidence |
 |---|---|---|
-| [#14](https://github.com/globalens/GlobaLens/pull/14) | 5, CI | A fresh review token, then merge. The `claude-review` check fails until then; the other checks pass. **Merge it first**: no other pull request gets CI until it is on `main`. |
-| [#16](https://github.com/globalens/GlobaLens/pull/16) | 11, data plane v1 | The owner's line-by-line review of its kernel part, and the write-budget decision (options a to d in the PR) |
-| [#19](https://github.com/globalens/GlobaLens/pull/19) | 6, OpenTofu bootstrap and storage | Review, plus two decisions: how the storage stack is applied (recommended: an infra apply workflow in its own PR after #14), and whether `infra` joins the pnpm workspace. Nothing has been applied. |
-| [#21](https://github.com/globalens/GlobaLens/pull/21) | 7, the paid node's stack (local half) | Review, plus one or two workers (recommended: one, which stays inside §4's memory line) |
-| [#22](https://github.com/globalens/GlobaLens/pull/22) | 12, the Next.js shell (local half) | Review. ADR-0006 (hosting) stays Proposed until Cloudflare confirms three things: the headers file, the not-found page and preview URLs. |
+| [#14](https://github.com/globalens/GlobaLens/pull/14) | 5, CI | `ci-ok` passed. Its dependencies are the affected checks, full tests, zizmor and OSV. Claude review runs independently and failed. |
+| [#16](https://github.com/globalens/GlobaLens/pull/16) | 11, data plane | Conflicts with main. Its ledger contains local-store replay and live-feed measurements. Late streams exceeded the planned write ceilings and some hourly title objects exceed one Lens read allowance. |
+| [#19](https://github.com/globalens/GlobaLens/pull/19) | 6, storage | Includes the protected buckets and source/plan policies. Its runbook defers the private exports bucket to P2, but the P1 rebuild needs a private backup destination. |
+| [#21](https://github.com/globalens/GlobaLens/pull/21) | 7, paid node | Compose has the poller and two workers. The publisher service, its measured memory limit and the R2 object store still need integration. |
+| [#22](https://github.com/globalens/GlobaLens/pull/22) | 12, shell | Has the static export, first-paint SVG and feed status. Showing real place-specific headlines still needs layers and the Lens. |
 
 ### ADR numbers already claimed
 
@@ -75,39 +90,30 @@ This is unfinished work, pushed so that any agent can continue it.
   - Its description is the full hand-over.
 - **[#24](https://github.com/globalens/GlobaLens/pull/24), uv's rolling `exclude-newer`.** It lets Renovate's PyPI updates lock, and touches ADR-0001, ADR-0008, `pyproject.toml` and `uv.lock`. It waits for #14. Then it needs a rebase and the two small edits listed in its description.
 
-### Not set up yet
+### Phase 1 acceptance
 
-- Cloudflare R2. It needs a card on file, at $0 inside the free tier.
-- The OVH server.
-- Healthchecks.io.
-- The reference Android phone.
+At main commit `4c8bb30`, the uncached `mise run check` passed with the private fixture week enabled. The SQL suite passed on disposable PostgreSQL 18. The desktop summary was recalculated from its saved run files.
 
-There is no domain, by decision: Phase 1 runs on Cloudflare's free `workers.dev` and `r2.dev` addresses (P1 note §12.1).
+Use [the six P1 gates and close checklist](docs/design/p1.md#11-definition-of-done). Each gate is open.
+
+| Gate | Evidence still needed |
+|---|---|
+| Both streams | Public seven-day freshness results for each stream. A local replay or short live sample exercises the producer only. |
+| CI and rebuild | Required `ci-ok`, production history through CI, restore of ledger and provenance from private exports after an in-place rebuild. |
+| Static site, basemap and cost | Hosted export, measured month-to-date bill, verified range reads and map fallback. |
+| First paint and bytes | Browser timings, mobile data accounting, per-update bytes and cold title reads across the specified random places. |
+| Lens | A reader can rotate to a covered place, distinguish points from areas, read deduplicated titles and open their sources. |
+| Render decision | The checked-in desktop measurements reproduce with `node lab/p1-render/tools/summarise.mjs desktop`. The reference phone, measured mobile runs and ADR-0002 are outstanding. |
 
 ## What's next
 
-The steps are in order. *(owner)* marks a step only the owner can take.
+1. Integrate CI first. Reconcile each branch with main in its own checkout, carry #16's publisher rule into `AGENTS.md`, and run the whole gate on the revised head. Resolve #14's minimatch exception before it expires on 14 December.
+2. In parallel, exercise the publisher-to-browser path locally. Check the actual Arrow schemas, correct feed failure/retry behaviour, range reads for large title objects, multilingual text direction, and point versus area rendering. Use the shell and producer PR heads while their merges wait. Build layers, the Lens and controls in that order.
+3. Finish the basemap pins, provenance, dual-architecture build support and the overzoom check on a separate branch. Confirm the asset bytes before changing pins.
+4. Join the publisher, object store and node, measure their combined memory use, and make the private backup/restore path testable. Author the CI workflows as code. Hosted measurements, deploy, rebuild and the soak follow owner authorization.
+5. Finish the pages, cost panel and close checklist. Resolve translated record-ID collisions before introducing P2's article uniqueness constraint.
 
-1. *(owner)* Save a fresh review token, rerun the review on #14, then merge #14.
-   - Run `claude setup-token` in a terminal wide enough to print the token on one line.
-   - Then run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo globalens/GlobaLens`.
-2. *(owner)* Install Renovate, and add the ruleset that requires `ci-ok`, with the merge queue.
-3. Bring each open PR up to date with `main` and get `ci-ok` green. The owner then reviews and merges them.
-   - Expect small conflicts in the shared files: `mise.toml`, `package.json`, `turbo.json`, `pnpm-lock.yaml`, `uv.lock`, `prov/sources.yml` and `.gitignore`.
-   - #16 edits the ledger rule in `CLAUDE.md`. Move that edit into `AGENTS.md`.
-4. Before 14 December 2026, deal with #14's OSV-Scanner exception for minimatch (GHSA-g3hv-75wg-m249, in `.github/osv-scanner.toml`), which expires that day. Update minimatch, or renew the exception with a reason.
-5. Finish task 18 ([#23](https://github.com/globalens/GlobaLens/pull/23)), following the list in its description.
-6. **Build the visible product as soon as #16 and #22 are on `main`**: task 13 (layers), task 14 (the Lens v0) and task 15 (badge, chips and URL state). Hold them to the UI bar below.
-7. *(owner)* Set up the accounts and servers:
-   - enable R2 and run the one-time bootstrap apply (#19's runbook);
-   - order the OVH server;
-   - confirm the Cloudflare items behind ADR-0006.
-8. Then:
-   - task 16, deploy, which starts the 7-day freshness soak;
-   - task 17, the pages;
-   - task 19, the cost panel;
-   - task 2's phone half, once Q2 names a phone;
-   - task 20, the close.
+**Tool choices for this handoff.** Keep the existing desktop spike, publisher fixtures and static shell. They can prove the interfaces locally. Cloudflare documents a [local public bucket endpoint](https://developers.cloudflare.com/r2/buckets/public-buckets/) for HTTP behaviour. Live headers, routing, range responses and costs still need a hosted check. Use [GitHub required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) as the shared merge gate. In Codex, run the reviewed `mise run check` before calling work verified and record the command and any skips in the PR. The Claude production guard and stop hook run only in Claude. Codex follows the same production restrictions explicitly. Restrict production credentials to protected environments; a local command hook alone cannot enforce them across tools.
 
 ## The phases
 
@@ -137,11 +143,6 @@ There is no calendar. A phase starts when the one before it has passed its defin
 - The project stays at or under $20 a month at every spending cap. Live AI for visitors is bring-your-own-key, and no GPUs are rented (plan §8 and §14).
 - The desktop reference machine is an Apple M3 Pro (15 November 2026).
 
-### Still open
-
-- **Q2: which Android phone is the reference.** It holds task 2's go or no-go and the Phase 1 close.
-- **A Phase 2 design question from task 11.** GDELT's translated files sometimes repeat record numbers, so Phase 2's planned unique key would drop articles. #16 has the details.
-
 ## How to work here
 
 - **Think before you build.** For each task, read the plan and the phase's design note. Then look for a better way:
@@ -151,7 +152,7 @@ There is no calendar. A phase starts when the one before it has passed its defin
 
   The plan is the default, not a cage. Decide what is best for the project, say why, and record it. A new dependency or service needs an ADR; a change of plan needs a plan revision pull request. The owner approves both.
 - **Done means verified.** `mise run check` passes, the task's tests and evals pass, and the pull request says what was checked and how. Never report a result you did not run.
-- **The owner decides** merges, money, production changes and anything public. Keep to one task per pull request, and ask before each push.
+- **The owner decides** merges, money, production changes and publication beyond pull requests. Agents may push branches and open PRs. Keep one task per PR.
 - **Keeping this file true.** At the end of every session, update "Where things stand" and "What's next". Do it in the same pull request as the work, or in a small docs pull request. Don't rely on chat history or on any one tool's memory.
 
 ## The UI bar
@@ -176,7 +177,7 @@ The UI is the product. It must be clean, fast, efficient and modern, and it is h
 
 1. Read `AGENTS.md`, this file and the current phase's design note.
 2. Read the open pull requests: `gh pr list --repo globalens/GlobaLens`.
-3. Take the first step in "What's next" that is not the owner's. Plan it, and show the plan to the owner before writing code.
+3. Take the first step in "What's next" that is not the owner's. State the files, tests and alternatives before writing code. Use a separate checkout or disjoint files for each parallel writer.
 
 ## On the owner's machine
 
