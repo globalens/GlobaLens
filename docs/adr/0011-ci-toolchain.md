@@ -167,7 +167,12 @@ Run on the owner's Mac (Apple M3 Pro, Docker Desktop 29.7.2) on 2026-11-20:
   only with eslint and typescript-eslint, development tools that match the repository's own
   patterns. The fix is minimatch 11, which arrives with eslint 10.15.0 and typescript-eslint
   8.73.0; on 2026-11-20 both were still inside the 7-day cooldown. The exception in
-  `.github/osv-scanner.toml` lasts until 2026-12-14. With it, the scan passes.
+  `.github/osv-scanner.toml` originally ran until 2026-12-14. With it, the November 20 scan passed.
+- On November 30 both lint upgrades had cleared the cooldown. Updating to those versions
+  resolved every minimatch import to 11.0.9, with its transitive
+  `@isaacs/nonrecursive-glob-match` dependency, and allowed removal of the exception.
+  The update stays in the development lint toolchain. Running the pinned OSV-Scanner against both lockfiles with no exceptions reported the advisory on
+  the original graph and returned no findings on the updated graph.
 - The DNS lookups behind the allow-lists, from those containers; and `mise install` and
   `mise run install` both pass with the five optional hosts answering "no such domain".
 
