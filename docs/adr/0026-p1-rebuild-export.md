@@ -34,6 +34,22 @@ During restore, fetch and hash-check the named receipt and archive with a privat
 
 ## Admission to the old primary during a planned rebuild
 
+For a planned reinstall, call `capture_planned_pointer` with the frozen source reader and
+the independent CDN origin reader. The highest reserved publication must have finished and
+must match the sequence and manifest in the retained pointer. An empty source requires an
+absent origin. An interrupted request can reach storage after its database connection closes.
+A newer outstanding reservation therefore blocks readiness even while the origin still serves
+the previous finished pass. Ordinary archive recovery still preserves burned reservations.
+
+This observation is valid only under a continuing source hold and independently established
+custody of every publisher that could update the origin. A protected caller must verify both
+before issuing the readiness record. With the reviewed conditional writer, a delayed older
+request loses its original comparison after a newer pass commits. An unknown writer keeps
+the drill blocked. R2 evaluates supported conditions at commit time. Its bucket locks protect
+existing objects and allow a first creation. The local planned-cut check needs read access
+only. [R2 conditional writes](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+· [R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
+
 A logical archive can be consistent while the old primary continues to accept intervals. A
 disposable restore and a matching public pointer do not detect a newly listed interval that
 has yet to publish. The protected rebuild must hold the source before capturing the pointer or
