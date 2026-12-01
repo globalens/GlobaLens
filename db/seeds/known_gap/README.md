@@ -61,8 +61,8 @@ matters when the backfill starts (Phase 6), not before.
 
 The lists grow every 15 minutes, so a new run changes the numbers in the output that do not
 matter here and the "list read up to" time in each row's `reason`. To take a new run:
-replace the two files, then `uv run --no-sync python db/seedgen.py write`. Once `0001` has
-been applied to production its text is frozen, and a change goes in a new migration.
+update the two files and put the resulting seed change in a new numbered migration. See
+[Changing a seed](../../README.md#changing-a-seed). Keep earlier migrations unchanged.
 
 In Phase 1 task 9 the script moves from `docs/3.0/research/scripts/` to `bench/`; the command
 above then needs the new path. The saved output does not depend on where the script lives.

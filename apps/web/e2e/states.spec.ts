@@ -5,12 +5,12 @@ import { nowJson, serveNow, STRINGS, withoutWebGL2 } from "./support";
 
 const panel = (page: import("@playwright/test").Page) => page.getByRole("complementary", { name: "In the Lens" });
 
-test("fresh data shows no state", async ({ page }) => {
+test("an empty healthy manifest shows no city headlines", async ({ page }) => {
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   await expect(panel(page).getByRole("heading", { name: "In the Lens" })).toBeVisible();
   await page.waitForTimeout(1500);
-  await expect(panel(page).getByRole("status")).toBeEmpty();
+  await expect(panel(page).getByText("No city headlines in this view.")).toBeVisible();
 });
 
 test("no data plane: the failed state, and Retry recovers", async ({ page }) => {
@@ -25,7 +25,7 @@ test("no data plane: the failed state, and Retry recovers", async ({ page }) => 
   // A first load that failed has no last good data to name.
   await expect(panel(page).getByText(/Showing data from/)).toHaveCount(0);
   fail = false;
-  await panel(page).getByRole("button", { name: STRINGS.retry }).click();
+  await panel(page).getByRole("button", { name: STRINGS.retry, exact: true }).click();
   await expect(panel(page).getByText(STRINGS.failed)).toHaveCount(0);
 });
 
@@ -44,7 +44,7 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
   await page.route("**/data/now.json", (route) => {
     requests++;
     if (requests === 2) return; // Leave this request pending until the browser aborts it.
-    const doc = nowJson(start, { stampAgo: requests === 1 ? 50 : 5 });
+    const doc = nowJson(start, { stampAgo: requests === 1 ? 50 : 5, seq: requests });
     return route.fulfill({ json: { ...doc, seq: requests } });
   });
   await page.goto("/");
@@ -54,8 +54,8 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
   await page.clock.fastForward(10_000);
   await expect(panel(page).getByText(STRINGS.failed)).toBeVisible();
   await expect(panel(page).locator("time")).toHaveAttribute("datetime", "2026-11-14T14:10:00.000Z");
-  await panel(page).getByRole("button", { name: STRINGS.retry }).click();
-  await expect(panel(page).getByRole("status")).toBeEmpty();
+  await panel(page).getByRole("button", { name: STRINGS.retry, exact: true }).click();
+  await expect(panel(page).getByText(STRINGS.failed)).toHaveCount(0);
   expect(requests).toBe(3);
 });
 

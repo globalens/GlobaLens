@@ -12,11 +12,11 @@ export const STRINGS = {
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** A version 1 now.json (pull request 16's shape), with stamps the given minutes before `now`. */
-export function nowJson(now: number, { stampAgo = 10, writtenAgo = 2 }: { stampAgo?: number; writtenAgo?: number } = {}) {
+export function nowJson(now: number, { stampAgo = 10, writtenAgo = 2, seq = 412 }: { stampAgo?: number; writtenAgo?: number; seq?: number } = {}) {
   const stamp = now - stampAgo * 60_000;
   return {
-    manifest: "live/dt=2026-11-14/manifest/0f1e2d3c.json",
-    seq: 412,
+    manifest: `live/dt=2026-11-14/manifest/${seq.toString(16).padStart(32, "0")}.json`,
+    seq,
     streams: {
       english: { listed_at: iso(stamp + 4 * 60_000), stamp: iso(stamp) },
       translated: { listed_at: iso(stamp + 6 * 60_000), stamp: iso(stamp) },
@@ -64,4 +64,23 @@ export async function recordViolations(page: Page) {
 
 export async function violations(page: Page) {
   return page.evaluate(() => (window as unknown as { __violations: { directive: string; blocked: string; disposition: string; sample: string }[] }).__violations ?? []);
+}
+
+/** Inspect an actual rendered disc in CSS pixels. Use only with synthetic news fixtures. */
+export async function warmPixelsAt(page: Page, x: number, y: number): Promise<number> {
+  const png = await page.screenshot({clip:{x:x-9,y:y-9,width:18,height:18},scale:"css"});
+  return page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("2D context missing");
+    ctx.drawImage(bitmap,0,0);
+    const pixels = ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
+    let warm = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i] as number, g = pixels[i+1] as number, b = pixels[i+2] as number;
+      if (r > 110 && r >= g && g >= b && r > 1.35 * b) warm++;
+    }
+    return warm;
+  }, Array.from(png));
 }

@@ -69,6 +69,15 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain("rel=\"noopener noreferrer\"");
   });
 
+  test("unknown-language title text is isolated inside either a link or a plain title", () => {
+    const title = "Synthetic تقرير";
+    for (const href of ["https://source.example/story", ""]) {
+      const out = html(<ListRow title={title} lang="und" href={href} outlet="source.example" at={t} now={t} />);
+      expect(out).toContain(`<bdi>${title}</bdi>${href ? "</a>" : "</span>"}`);
+      expect(out).toContain('lang="und" dir="auto"');
+    }
+  });
+
   test("outlet and time sit in <bdi> so they never reorder", () => {
     const out = row("ar");
     expect(out).toContain("<bdi>akhbar-alnil.example</bdi>");
@@ -77,6 +86,17 @@ describe("ListRow: a headline in its own script and direction", () => {
 
   test("the copies chip counts copies and outlets", () => {
     expect(row("ar")).toContain("+11 copies · 4 outlets");
+  });
+
+  test("a missing source name is shown separately from distinct named outlets", () => {
+    const out = html(<ListRow title="مثال" lang="ar" href="" outlet="أخبار.example" at={t} now={t}
+      copies={{copies:2,outlets:1,byOutlet:[
+        {outlet:"أخبار.example",count:2,firstAt:t-60_000}, {outlet:"",count:1,firstAt:t},
+      ]}} />);
+    expect(out).toContain("+2 copies · 1 named outlet");
+    expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
+    expect(out).toContain("<dt>Outlet not reported</dt>");
+    expect(out).toContain("From loaded headlines");
   });
 
   test("an unknown language falls back to dir=auto", () => {

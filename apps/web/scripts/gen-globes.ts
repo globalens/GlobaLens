@@ -10,7 +10,7 @@
 //
 // The globe's radius is 1000 units in a 2160-unit square, so the page sizes the image to
 // 2.16 times the radius it wants. Strokes do not scale: their widths are screen pixels.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -88,6 +88,9 @@ function main(): void {
     bytes += Buffer.byteLength(svg);
   }
   console.log(`gen-globes: ${GLOBE_LONGITUDES.length} globes, ${(bytes / 1024).toFixed(0)} KiB, in public/globe/`);
+  const require = createRequire(import.meta.url);
+  const { version } = JSON.parse(readFileSync(require.resolve("maplibre-gl/package.json"), "utf8")) as { version: string };
+  copyFileSync(require.resolve("maplibre-gl/dist/maplibre-gl-worker.mjs"), `${OUT}worker-${version}.js`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

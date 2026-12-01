@@ -67,12 +67,13 @@ function unescapeAttribute(value: string): string {
  * Insert the policy right after the charset declaration, ahead of every script, stylesheet and
  * link: a <meta> policy governs only what the parser meets after it.
  */
-export function withMetaPolicy(html: string, policy: string): string {
+export function withMetaPolicy(html: string, policy: string, firstScript: string = ""): string {
   if (html.search(CSP_META) !== -1) throw new Error("the page already has a Content-Security-Policy <meta>");
   const charset = CHARSET.exec(html);
   if (!charset) throw new Error("no <meta charset> to put the policy after");
   const at = charset.index + charset[0].length;
-  return `${html.slice(0, at)}<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(policy)}"/>${html.slice(at)}`;
+  const bootstrap = firstScript ? `<script>${firstScript}</script>` : "";
+  return `${html.slice(0, at)}<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(policy)}"/>${bootstrap}${html.slice(at)}`;
 }
 
 function directives(policy: string): Map<string, string[]> {

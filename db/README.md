@@ -6,8 +6,9 @@ expand/contract: additive in the release that needs them, destructive one releas
 | Path | What |
 |---|---|
 | `migrations/0001_ingest.sql` | The ingest ledger (`ingest.interval`, `ingest.known_gap`, `ingest.publish_pass`) and `prov.source`: Phase 1's data model (`docs/design/p1.md` §5) |
+| `migrations/0002_provenance_review.sql` | Records the November source review on existing and fresh databases |
 | `roles.sql` | Creates the roles `migrator`, `worker` and `readonly`. Not a migration: see below |
-| `seedgen.py` | Writes the seed rows of `0001` from their sources, and checks them |
+| `seedgen.py` | Renders the canonical seed rows and checks the latest migration block for each table |
 | `seeds/known_gap/` | The master-list script's output behind the June 2025 seed, with the command |
 | `tests/unit/` | Checks that need no database. Part of `mise run check` |
 | `tests/pg/` | The SQL tests, against PostgreSQL 18 in Docker. Part of `mise run test` |
@@ -49,33 +50,15 @@ If a run is killed, its container can be left behind. Remove any with:
 docker ps -aq --filter label=globalens.sqltest=1 | xargs docker rm -f -v
 ```
 
-## The seeds in `0001`
+## Changing a seed
 
-Two tables are seeded by the migration, and neither seed is typed by hand:
+`0001` is the original bootstrap. `0002` advances the four reviewed source dates from 28 October to 30 November. A database created from the basemap preview already has those dates and can apply `0002`. Rolling back `0002` returns the four November dates to the canonical `0001` dates. Both directions preserve other source IDs, later review dates and independently changed licence, flags or attribution.
 
-- `prov.source` comes from [`prov/sources.yml`](../prov/sources.yml), the source of truth for
-  upstream datasets and their licences.
-- `ingest.known_gap` comes from the saved output of the master-list script
-  ([`seeds/known_gap/`](seeds/known_gap/README.md)).
+Use a new numbered migration for a change to [source rights or credits](../prov/sources.yml) or the [known-gap inputs](seeds/known_gap/README.md). In its up section, bracket the complete expected seed for the affected table with the existing `-- seed:begin <table> …` and `-- seed:end <table>` markers. `seedgen.py render TABLE` prints the original INSERT form; `--values` prints a VALUES relation for a scoped update. Keep the SQL operation limited to the intended rows and fields.
 
-The rows sit in the migration between `-- seed:begin <table>` and `-- seed:end <table>` lines.
+`uv run --no-sync python db/seedgen.py check` compares the latest marked block for each table with the canonical rows. The legacy `write` command performs the same read-only check. Release migrations stay immutable. The PostgreSQL tests apply all migrations and compare the actual tables to `seedgen.py json`.
 
-```bash
-uv run --no-sync python db/seedgen.py check
-```
-
-exits with 1 and prints the difference when the migration and a source disagree; a unit test
-runs it, so `mise run check` catches the drift. To rewrite the rows from the sources:
-
-```bash
-uv run --no-sync python db/seedgen.py write
-```
-
-**Once `0001` has been applied to production its text is frozen.** After that, a change to
-`prov/sources.yml` goes into a new migration, and the unit test that compares `0001` with the
-whole file has to learn to add the later migrations up. That work belongs to the task that
-adds the next source. The SQL test that compares the migrated table with `prov/sources.yml`
-stays true through it.
+An archive carrying the older provenance can be restored against the matching older release. Apply the forward migration and export a fresh checkpoint before restoring it against a release with the November seed.
 
 ## Writing a migration
 
