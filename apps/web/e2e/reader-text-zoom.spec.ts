@@ -14,8 +14,27 @@ async function firstWordWidth(title: Locator) {
 async function reachable(target: Locator) {
   return target.evaluate(el => {
     const r = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    const panel = el.closest("aside");
+    if (!panel) return false;
+    const top = panel.getBoundingClientRect().top + panel.clientTop;
+    return r.top >= top && r.bottom <= top + panel.clientHeight &&
+      el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   });
+}
+
+// Put the next keyboard target partly inside the real scrollport. Firefox can leave
+// it there on Tab or Shift+Tab even after the native scroll has fully settled.
+async function leavePartVisible(target: Locator, edge: "top" | "bottom", pixels: number) {
+  return target.evaluate((el, {edge, pixels}) => {
+    const panel = el.closest("aside[data-scroll-reader]");
+    if (!(panel instanceof HTMLElement)) throw new Error("Expected the scrolling reader");
+    const top = panel.getBoundingClientRect().top + panel.clientTop;
+    const bottom = top + panel.clientHeight;
+    const r = el.getBoundingClientRect();
+    panel.scrollTop += edge === "bottom" ? r.top - (bottom - pixels) : r.bottom - (top + pixels);
+    const moved = el.getBoundingClientRect();
+    return Math.min(bottom, moved.bottom) - Math.max(top, moved.top);
+  }, {edge, pixels});
 }
 
 test("source and attribution links expose the 32px reader target", async ({page, isMobile}) => {
@@ -79,6 +98,21 @@ for (const height of [480, 568]) {
       for (let i = 0; i < 35 && !(await stop.evaluate(el => document.activeElement === el)); i++) await page.keyboard.press("Tab");
       await expect(stop).toBeFocused();
       await expect.poll(() => reachable(stop)).toBe(true);
+    }
+    if (height === 568) {
+      const credits = page.locator("aside footer a");
+      await credits.nth(-2).focus();
+      expect(await leavePartVisible(sources, "bottom", 8)).toBeCloseTo(8, 0);
+      await page.keyboard.press("Tab");
+      await expect(sources).toBeFocused();
+      await expect.poll(() => reachable(sources)).toBe(true);
+      await less.focus();
+      await page.keyboard.press("Tab");
+      expect(await leavePartVisible(less, "top", 20)).toBeCloseTo(20, 0);
+      await page.keyboard.press("Shift+Tab");
+      await expect(less).toBeFocused();
+      await expect.poll(() => reachable(less)).toBe(true);
+      await sources.focus();
     }
     // Repeat in reverse so previously scrolled-off content must return into view.
     for (let i = 0; i < 35 && !(await title.evaluate(el => document.activeElement === el)); i++) await page.keyboard.press("Shift+Tab");
