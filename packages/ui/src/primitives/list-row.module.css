@@ -15,6 +15,17 @@
   text-decoration: none;
 }
 
+/* Preserve the visual headline spacing while extending its source-link hit area. */
+a.title { position: relative; }
+a.title::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: max(100%, var(--layout-target-min));
+  transform: translateY(-50%);
+}
+
 a.title:hover {
   text-decoration: underline;
   text-decoration-color: var(--color-lens-700);
@@ -94,4 +105,11 @@ a.title:focus-visible {
   [data-detent="peek"] .meta,
   [data-detent="peek"] .copies { margin: 0; }
   [data-detent="peek"] .meta bdi:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+@media (max-width: 767px) {
+  [data-detent="half"] .meta,
+  [data-detent="full"] .meta { flex-wrap: wrap; }
+  [data-detent="half"] .meta bdi,
+  [data-detent="full"] .meta bdi { min-width: 0; overflow-wrap: anywhere; }
 }

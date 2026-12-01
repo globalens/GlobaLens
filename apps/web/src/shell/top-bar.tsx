@@ -1,6 +1,6 @@
 import { Badge, Chip, dataAgeLabel, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, type Ref, useEffect } from "react";
 
 import type { NowDoc } from "../data/now";
 import { useGlobeStage } from "../globe/provider";
@@ -42,12 +42,12 @@ export function LanguageControls() {
   );
 }
 
-export function TopBar({doc, nowMs, cached, children}: {doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode}) {
+export function TopBar({ref, doc, nowMs, cached, children}: {ref?: Ref<HTMLElement>; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode}) {
   const { language } = useGlobeStage();
   const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
   return (
-    <header className={styles.topBar}>
+    <header ref={ref} className={styles.topBar}>
       <Link href="/" className={styles.brand} aria-label={strings.brand.home}>
         <span className={styles.brandMark} aria-hidden="true" />
         {strings.brand.name}
