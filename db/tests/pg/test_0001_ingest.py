@@ -21,7 +21,8 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -132,8 +133,9 @@ class Database:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.fixture(scope="session")
-def server() -> Iterator[Server]:
+@contextmanager
+def disposable_server(*server_args: str) -> Generator[Server]:
+    """Run a private PG18 server, optionally with test-specific postmaster settings."""
     if run(["docker", "info"], timeout=30).returncode != 0:
         pytest.fail(
             "Docker is not running, and the SQL tests need it (start it with `open -ga Docker`).",
@@ -145,7 +147,7 @@ def server() -> Iterator[Server]:
     # Trust authentication: no password exists anywhere, the port is bound to this machine
     # only, and the container lives for one test run.
     command += ["--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--publish", "127.0.0.1::5432"]
-    started = run([*command, pg_image()], timeout=600)
+    started = run([*command, pg_image(), *server_args], timeout=600)
     assert started.returncode == 0, started.stderr
     try:
         wait_until_ready(container)
@@ -155,6 +157,12 @@ def server() -> Iterator[Server]:
         yield Server(container=container, port=port)
     finally:
         run(["docker", "rm", "--force", "--volumes", container])
+
+
+@pytest.fixture(scope="session")
+def server() -> Iterator[Server]:
+    with disposable_server() as postgres:
+        yield postgres
 
 
 def pg_image() -> str:

@@ -20,6 +20,8 @@ from typing import Any, BinaryIO, cast
 from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 from worker.manifest import read_now
 
+from db.rebuild.admission import Conn, ReadDecision, SourceCut, require_drained
+
 EXPORTS = "globalens-exports"
 CDN = "globalens-cdn"
 HEX = "[0-9a-f]{64}"
@@ -91,6 +93,31 @@ def capture_pointer(cdn_reader: Any) -> RetainedPointer:
             return RetainedPointer(None)
         raise
     return RetainedPointer(data.getvalue())
+
+
+def capture_planned_pointer(
+    control: Conn, reader: Conn, cut: SourceCut, read_decision: ReadDecision, cdn_reader: Any
+) -> RetainedPointer:
+    """Match the drained source's highest reservation to the actual CDN origin.
+
+    The coordinator must independently establish custody of every possible pointer writer.
+    This comparison detects outstanding reservations; it cannot establish exclusive custody.
+    Ordinary backup/restore may retain a higher burned reservation.
+    """
+    require_drained(control, reader, cut, read_decision)
+    pointer = capture_pointer(cdn_reader)
+    tip = reader.execute(
+        "select seq, manifest_key, finished_at is not null from ingest.publish_pass "
+        "order by seq desc limit 1"
+    ).fetchone()
+    expected = None
+    if pointer.data is not None:
+        visible = read_now(pointer.data)
+        expected = (visible.seq, "cdn/" + visible.manifest, True)
+    if tip != expected:
+        raise ValueError("highest publication reservation differs from the finished origin pointer")
+    require_drained(control, reader, cut, read_decision)
+    return pointer
 
 
 def _put(exports: Any, key: str, data: BinaryIO, size: int, content_type: str) -> None:

@@ -31,3 +31,61 @@ Hand the resulting pointer and `export.sh`'s key to `db/rebuild/checkpoint.py`. 
 The adapter requires a preflight callback that runs `restore.sh` on a newly migrated disposable database and returns its exit status. It supplies the downloaded archive and retained pointer file, or confirmed absence for `--empty`. An exposed pointer for an unfinished pass fails here, before reinstall eligibility. After a successful preflight the adapter reads the origin again, then creates and reads back `p1/checkpoints/<sha256>.json` in the private exports bucket. This receipt binds the archive's key and size to the original pointer bytes (base64) or explicit absence (JSON `null`). A standalone archive is insufficient evidence. Keep the returned receipt key in a trusted protected drill record. Only this caller-verified key may select a restore. Conditional writes protect cooperating writers. The storage plan gives the exports bucket no provider immutability lock.
 
 During restore, fetch and hash-check the named receipt and archive with a private exports object-read client, and compare the original pointer to the current CDN origin again. The adapter yields a private local archive and pointer only after all checks pass. The fresh database still runs `restore.sh` and must demonstrate resumed publication. The capture client needs exports object read/write. The independent CDN client needs object read only. These are protected rebuild credentials, separate from the runtime worker and publisher. The caller supplies the bucket-scoped clients; credential issuance, cross-run coordination and a live R2/OVH rehearsal remain owner-controlled. Keep SDK traces, payloads, raw provider errors and private scratch out of logs or public artifacts. [R2 credential scopes](https://developers.cloudflare.com/r2/api/tokens/)
+
+## Admission to the old primary during a planned rebuild
+
+For a planned reinstall, call `capture_planned_pointer` with the frozen source reader and
+the independent CDN origin reader. The highest reserved publication must have finished and
+must match the sequence and manifest in the retained pointer. An empty source requires an
+absent origin. An interrupted request can reach storage after its database connection closes.
+A newer outstanding reservation therefore blocks readiness even while the origin still serves
+the previous finished pass. Ordinary archive recovery still preserves burned reservations.
+
+This observation is valid only under a continuing source hold and independently established
+custody of every publisher that could update the origin. A protected caller must verify both
+before issuing the readiness record. With the reviewed conditional writer, a delayed older
+request loses its original comparison after a newer pass commits. An unknown writer keeps
+the drill blocked. R2 evaluates supported conditions at commit time. Its bucket locks protect
+existing objects and allow a first creation. The local planned-cut check needs read access
+only. [R2 conditional writes](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+· [R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
+
+A logical archive can be consistent while the old primary continues to accept intervals. A
+disposable restore and a matching public pointer do not detect a newly listed interval that
+has yet to publish. The protected rebuild must hold the source before capturing the pointer or
+starting the source dump. Ordinary archival and restore keep their existing interfaces. Only
+protected orchestration can decide whether a particular archive is eligible for a drill.
+[PostgreSQL logical dumps](https://www.postgresql.org/docs/18/app-pgdump.html)
+
+Use the existing database owner's maintenance connection to close ordinary writer admission on
+the named source database. The immutable, service-wide protected hold binds the operation,
+independently approved source generation and digest of the original CONNECT record. This
+record contains the database name, cluster identifier, database OID and original CONNECT grants. The source component accepts the standard P1 grants. It
+requires the four login roles of the dedicated P1 cluster, with postgres as the sole login
+superuser and the three application roles holding their original attributes and memberships.
+It refuses unexpected ownership or custom CONNECT privileges. It changes neither passwords nor
+cluster-wide login rights. A dedicated readonly source connection can still run pg_dump. The
+replacement has its own database and credentials.
+
+The committed ACL survives a coordinator disconnect. A short maintenance-database advisory
+lock serializes pause, abort and retry. The maintenance connection uses PostgreSQL 18's
+default READ COMMITTED isolation so each observation sees committed changes. The supplied decision reader must authenticate fresh
+private authority for the same operation while that lock is held. A disconnected controller,
+expired deadline, absent receipt or known provider failure cannot by itself authorize restoring
+access. Only a positively confirmed winning abort can restore the original P1 grants on the
+bound source. The protected caller verifies the original generation again before recovery.
+
+PostgreSQL checks CONNECT during session startup. A worker admitted before the cutoff can
+still commit. The old writer processes must finish and the protected release must keep them
+and migrations stopped. The database check refuses a connection still starting, a remaining
+session other than the verified source reader role, or a prepared transaction. It checks the
+source reader's catalog identity, ownership of source objects, write privileges and access to
+application routines that run with their owner's permissions. A different database on the same
+cluster cannot stand in for the source. [PostgreSQL privileges](https://www.postgresql.org/docs/18/ddl-priv.html) · [PG18 database connection startup](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/init/postinit.c)
+
+This component supplies database evidence. The protected caller must separately establish
+exclusive publication authority, account for requests that could already have passed their
+database checks, and verify the retained origin again before submission. The source ACL
+cannot invalidate an object-store credential or a pending conditional PUT. Source superuser
+and deployment authority stay with the protected operator. A service-stop observation, a
+shared submission receipt or a historical archive cannot independently certify those conditions.
