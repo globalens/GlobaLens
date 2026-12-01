@@ -45,7 +45,9 @@ Use the existing database owner's maintenance connection to close ordinary write
 the named source database. The immutable, service-wide protected hold binds the operation,
 independently approved source generation and digest of the original CONNECT record. This
 record contains the database name, cluster identifier, database OID and original CONNECT grants. The source component accepts the standard P1 grants. It
-refuses unexpected ownership or custom CONNECT privileges. It changes neither passwords nor
+requires the four login roles of the dedicated P1 cluster, with postgres as the sole login
+superuser and the three application roles holding their original attributes and memberships.
+It refuses unexpected ownership or custom CONNECT privileges. It changes neither passwords nor
 cluster-wide login rights. A dedicated readonly source connection can still run pg_dump. The
 replacement has its own database and credentials.
 
@@ -61,7 +63,8 @@ PostgreSQL checks CONNECT during session startup. A worker admitted before the c
 still commit. The old writer processes must finish and the protected release must keep them
 and migrations stopped. The database check refuses a connection still starting, a remaining
 session other than the verified source reader role, or a prepared transaction. It checks the
-source reader's catalog identity and write privileges. A different database on the same
+source reader's catalog identity, ownership of source objects, write privileges and access to
+application routines that run with their owner's permissions. A different database on the same
 cluster cannot stand in for the source. [PostgreSQL privileges](https://www.postgresql.org/docs/18/ddl-priv.html) · [PG18 database connection startup](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/init/postinit.c)
 
 This component supplies database evidence. The protected caller must separately establish

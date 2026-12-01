@@ -19,6 +19,7 @@ from psycopg.pq import TransactionStatus
 Conn = Connection[tuple[Any, ...]]
 _OPEN = {"PUBLIC", "migrator"}
 _CLOSED = {"readonly"}
+_P1_LOGINS = {"migrator", "postgres", "readonly", "worker"}
 
 
 class AdmissionError(RuntimeError):
@@ -109,6 +110,29 @@ def _grants(control: Conn, cut: SourceCut) -> set[str]:
     return grants
 
 
+def _require_roles(control: Conn, cut: SourceCut, allowed: set[str]) -> None:
+    # The dedicated P1 cluster provisions one protected superuser and three unprivileged
+    # application logins. An owner-role membership can change ACLs from a maintenance session.
+    rows = control.execute(
+        """
+        select rolname, has_database_privilege(r.oid, %s::oid, 'CONNECT'),
+               case when rolname='postgres' then rolsuper else
+                   not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls)
+                   and not exists (select from pg_auth_members m
+                                   where r.oid in (m.member, m.roleid))
+               end
+        from pg_roles r where rolcanlogin
+        """,
+        (cut.database_oid,),
+    ).fetchall()
+    if (
+        {name for name, _, _ in rows} != _P1_LOGINS
+        or {name for name, connected, _ in rows if connected} != allowed
+        or not all(profile_ok for _, _, profile_ok in rows)
+    ):
+        raise AdmissionError("unexpected source login, access or role membership")
+
+
 def identify_source(
     control: Conn, database: str, operation: UUID, source_generation: str
 ) -> SourceCut:
@@ -119,17 +143,14 @@ def identify_source(
         _lock(control, cut)
         if _grants(control, cut) != _OPEN:
             raise AdmissionError("a new hold requires the original P1 CONNECT grants")
+        _require_roles(control, cut, _P1_LOGINS)
         return cut
 
 
 def _require_closed(control: Conn, cut: SourceCut) -> None:
-    admitted = control.execute(
-        "select rolname from pg_roles where rolcanlogin and not rolsuper "
-        "and has_database_privilege(oid, %s::oid, 'CONNECT')",
-        (cut.database_oid,),
-    ).fetchall()
-    if _grants(control, cut) != _CLOSED or admitted != [("readonly",)]:
+    if _grants(control, cut) != _CLOSED:
         raise AdmissionError("source writer admission is not closed")
+    _require_roles(control, cut, {"postgres", "readonly"})
 
 
 def close_admission(control: Conn, cut: SourceCut, read_decision: ReadDecision) -> None:
@@ -174,15 +195,23 @@ def require_drained(
             """
             select c.system_identifier::text=%s and d.oid=%s and current_database()=%s
                 and session_user='readonly' and current_user='readonly'
-                and not exists (select from pg_auth_members where member=r.oid)
-                and not (r.rolsuper or r.rolcreaterole or r.rolcreatedb
-                         or r.rolreplication or r.rolbypassrls)
-                and not has_schema_privilege('ingest','CREATE')
-                and not has_schema_privilege('prov','CREATE')
+                and not has_database_privilege(d.oid,'CREATE')
+                and not exists (
+                    select from pg_namespace n
+                    where n.nspname !~ '^pg_' and n.nspname<>'information_schema'
+                      and (n.nspowner=r.oid or has_schema_privilege(n.oid,'CREATE'))
+                )
+                and not exists (
+                    select from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+                    where p.prosecdef and n.nspname not in ('pg_catalog','information_schema')
+                      and has_schema_privilege(n.oid,'USAGE')
+                      and has_function_privilege(p.oid,'EXECUTE')
+                )
                 and not exists (
                     select from pg_class t join pg_namespace n on n.oid=t.relnamespace
-                    where n.nspname in ('ingest','prov') and t.relkind in ('r','p')
-                      and (has_table_privilege(t.oid,
+                    where n.nspname !~ '^pg_' and n.nspname<>'information_schema'
+                      and t.relkind in ('r','p','v','m','f') and t.relpersistence<>'t'
+                      and (t.relowner=r.oid or has_table_privilege(t.oid,
                                 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES,MAINTAIN')
                            or has_any_column_privilege(t.oid,'INSERT,UPDATE,REFERENCES'))
                 )
@@ -216,3 +245,4 @@ def reopen_after_abort(control: Conn, cut: SourceCut, read_decision: ReadDecisio
             control.execute(sql.SQL("revoke connect on database {} from readonly").format(db))
         if _grants(control, cut) != _OPEN:
             raise AdmissionError("source access restoration unconfirmed")
+        _require_roles(control, cut, _P1_LOGINS)

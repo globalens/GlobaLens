@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
-from typing import Any
+from typing import Any, LiteralString
 from uuid import UUID, uuid4
 
 import psycopg
@@ -151,10 +151,36 @@ def test_refuses_wrong_source_unauthorized_connection_and_unexpected_grants(serv
             require_drained(control, reader, cut, read)
 
 
-def test_a_writable_readonly_account_cannot_certify_drain(server: Server) -> None:
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "do $$ begin execute format('grant create on database %I to readonly', "
+        "current_database()); end $$",
+        "grant update(url) on ingest.interval to readonly",
+        "alter table ingest.known_gap owner to readonly; "
+        "revoke all on ingest.known_gap from readonly; "
+        "grant select on ingest.known_gap to readonly",
+        "alter schema prov owner to readonly; revoke create on schema prov from readonly",
+        "create view public.interval_urls as select url from ingest.interval; "
+        "grant update on public.interval_urls to readonly",
+        "create function public.constant_value() returns int language sql security definer "
+        "as 'select 1'",
+    ],
+    ids=[
+        "database-create",
+        "column-privilege",
+        "table-owner",
+        "schema-owner",
+        "view-privilege",
+        "definer-routine",
+    ],
+)
+def test_source_reader_with_unexpected_authority_cannot_certify_drain(
+    server: Server, drift: str
+) -> None:
     db = new_database(server)
     db.up()
-    db.execute("grant update(url) on ingest.interval to readonly")
+    db.execute(drift)
     with connection(db, "migrator", "postgres") as ctl, connection(db, "readonly") as reader:
         cut = identify_source(ctl, db.name, uuid4(), "b" * 64)
 
@@ -164,6 +190,35 @@ def test_a_writable_readonly_account_cannot_certify_drain(server: Server) -> Non
         close_admission(ctl, cut, read)
         with pytest.raises(AdmissionError, match="reader"):
             require_drained(ctl, reader, cut, read)
+
+
+@pytest.mark.parametrize(
+    ("change", "undo"),
+    [
+        ("create role admission_extra login superuser", "drop role admission_extra"),
+        ("grant migrator to worker", "revoke migrator from worker"),
+        ("alter role worker createrole", "alter role worker nocreaterole"),
+    ],
+    ids=["extra-superuser", "owner-role-membership", "worker-role-admin"],
+)
+def test_catalog_drift_blocks_identification_and_rolls_back_close(
+    server: Server, change: LiteralString, undo: LiteralString
+) -> None:
+    db = new_database(server)
+    db.up()
+    with connection(db, "migrator", "postgres") as control, connection(db, "postgres") as lab:
+        cut = identify_source(control, db.name, uuid4(), "d" * 64)
+        lab.execute(change)
+        try:
+            with pytest.raises(AdmissionError, match="role membership"):
+                identify_source(control, db.name, cut.operation, cut.source_generation)
+            with pytest.raises(AdmissionError, match="role membership"):
+                close_admission(control, cut, lambda _: Decision(cut, "held"))
+            connection(db, "worker").close()
+            with pytest.raises(AdmissionError, match="role membership"):
+                reopen_after_abort(control, cut, lambda _: Decision(cut, "aborted"))
+        finally:
+            lab.execute(undo)
 
 
 def test_interrupted_hold_reader_does_not_change_access(server: Server) -> None:
