@@ -36,8 +36,15 @@ export function panelBlocks({ data, nowMs, webgl, lensEmpty = false }: PanelInpu
     blocks.push({ kind: "failed", lastDataAt: data.lastGood ? lastDataTime(data.lastGood) : null });
   } else {
     const state = staleness(data.now, nowMs);
-    if (state.kind === "gdelt") blocks.push({ kind: "stale", streams: state.streams, since: state.since });
-    else if (state.kind === "paused") blocks.push({ kind: "paused", since: state.since });
+    if (state.kind === "gdelt") {
+      const {english, translated} = data.now.streams;
+      if (state.streams.length === 2 && english && translated && english.stamp !== translated.stamp) {
+        blocks.push({kind: "stale", streams: ["english"], since: english.stamp},
+          {kind: "stale", streams: ["translated"], since: translated.stamp});
+      } else {
+        blocks.push({kind: "stale", streams: state.streams, since: state.since});
+      }
+    } else if (state.kind === "paused") blocks.push({ kind: "paused", since: state.since });
     if (lensEmpty) blocks.push({ kind: "empty" });
   }
   if (webgl === "unavailable") blocks.push({ kind: "no-webgl" });

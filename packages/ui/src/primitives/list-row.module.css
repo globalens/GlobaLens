@@ -135,6 +135,13 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  /* Ellipsis clips the normal out-of-box hit area. Expand the link itself
+     into the row padding, keeping the original line and metadata in place. */
+  [data-detent="peek"] a.title {
+    --hit-pad: max(0px, (var(--layout-target-min) - 1lh) / 2);
+    padding-block: var(--hit-pad);
+    margin-block: calc(-1 * var(--hit-pad));
+  }
   [data-detent="peek"] .copies { margin-block-start: 4px; }
 }
 @media (max-width: 767px) {

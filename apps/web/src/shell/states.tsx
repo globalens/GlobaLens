@@ -4,11 +4,11 @@ import { Badge, formatUtcClock, interpolate, staleCopy, strings, Time } from "@g
 import type { PanelBlock } from "./state";
 import styles from "./shell.module.css";
 
-export function StateBlocks({ blocks, onRetry }: { blocks: PanelBlock[]; onRetry: () => void }) {
+export function StateBlocks({ blocks, onRetry, announce = true }: { blocks: PanelBlock[]; onRetry: () => void; announce?: boolean }) {
   return (
-    <div className={styles.states} role="status">
+    <div className={styles.states} role={announce ? "status" : undefined}>
       {blocks.map((block) => (
-        <div key={block.kind} className={styles.state} data-state={block.kind}>
+        <div key={block.kind === "stale" ? block.streams.join("-") : block.kind} className={styles.state} data-state={block.kind}>
           <Block block={block} onRetry={onRetry} />
         </div>
       ))}
@@ -65,4 +65,11 @@ function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
     case "no-webgl":
       return <p className={styles.copy}>{strings.states.noWebgl}</p>;
   }
+}
+
+export function CoverageWarning({cached, onRetry, announce = true}: {cached: boolean; onRetry: () => void; announce?: boolean}) {
+  return <div className={styles.state} role={announce ? "status" : undefined}>
+    <p>{cached ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
+    <button type="button" className={styles.button} onClick={onRetry}>{strings.globe.retryCoverage}</button>
+  </div>;
 }

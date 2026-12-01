@@ -40,6 +40,7 @@ export interface GlobeStageApi {
   setWebglContainer(element: HTMLDivElement | null): void;
   detent: Detent;
   reading: boolean;
+  peeking: boolean;
   setDetent(detent: Detent): void;
 }
 
@@ -124,8 +125,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ view: { lon, lat: GLOBE_LATITUDE }, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, reading, camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, webgl, webglContainer, detent, reading, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+      detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
+    [lon, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (

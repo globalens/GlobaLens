@@ -65,6 +65,12 @@ export const strings = {
     lagTranslated: "≈ 80 min",
     clockHelp: "Data age uses the latest published interval in the selected GDELT stream. Typical crawl lag is a historical estimate of the time between article publication and GDELT observing it.",
     cached: "Cached",
+    englishDelayed: "English feed delayed",
+    translatedDelayed: "Translated feed delayed",
+    bothDelayed: "Both feeds delayed",
+    updatesPaused: "Updates paused",
+    refreshFailed: "Update failed",
+    coverageFailed: "Coverage update failed",
   },
   panel: {
     label: "In the Lens",
