@@ -1,0 +1,39 @@
+// The shared view carries only camera coordinates, zoom and the source-language tag.
+import { sharedCenter } from "./shared-center";
+import { LANGS } from "@globalens/ui";
+import type { CameraSample } from "./interactive-map";
+
+export const SHORTCUT_TAGS = ["en", "ar", "fr", "es", "ru", "zh", "de", "pt", "hi"] as const;
+export const languageIndex = (tag: string | null): number | null => {
+  const found = LANGS.findIndex(language => language.tag.toLowerCase() === tag?.toLowerCase());
+  return found < 0 ? null : found;
+};
+
+function bounded(raw: string | undefined | null, min: number, max: number): number | null {
+  if (!raw || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return null;
+  const value = Number(raw);
+  return value >= min && value <= max ? value : null;
+}
+
+export function readView(url: URL) {
+  const center = sharedCenter(url.searchParams.get("ll"));
+  return {center, zoom: bounded(url.searchParams.get("z"), 0, 16), language: languageIndex(url.searchParams.get("lang"))};
+}
+
+export function withCamera(url: URL, camera: Pick<CameraSample,"latitude"|"longitude"|"zoom">) {
+  // Roughly one metre of centre precision, comfortably below the 25 km minimum aperture.
+  url.searchParams.set("ll", [camera.latitude, camera.longitude].map(n => Number(n.toFixed(5))).join(","));
+  url.searchParams.set("z", String(Number(camera.zoom.toFixed(4))));
+}
+
+export function withLanguage(url: URL, language: number | null) {
+  const tag = language === null ? null : LANGS[language]?.tag;
+  if (tag) url.searchParams.set("lang", tag);
+  else url.searchParams.delete("lang");
+}
+
+export function replaceView(update: (url: URL) => void) {
+  const url = new URL(location.href);
+  update(url);
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}

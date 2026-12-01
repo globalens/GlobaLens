@@ -1,0 +1,98 @@
+import {expect, test, type Locator} from "@playwright/test";
+
+async function firstWordWidth(title: Locator) {
+  return title.evaluate(el => {
+    const range = document.createRange();
+    const text = el.firstChild;
+    if (!text) throw new Error("Missing title");
+    range.setStart(text, 0);
+    range.setEnd(text, "Synthetic".length);
+    return range.getBoundingClientRect().width;
+  });
+}
+
+async function reachable(target: Locator) {
+  return target.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+}
+
+test("source and attribution links expose the 32px reader target", async ({page, isMobile}) => {
+  test.skip(!isMobile, "the expanded drawer carries the credits");
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/?ll=20,30&z=2");
+  const more = page.getByRole("button", {name:"Show more of the list"});
+  await more.press("Enter");
+  await more.press("Space");
+  const title = page.getByRole("link", {name:"Synthetic city dispatch"});
+  const credit = page.getByRole("link", {name:"GDELT",exact:true});
+  for (const target of [title, credit]) {
+    await expect.poll(() => target.evaluate(el => {
+      const r=el.getBoundingClientRect(), x=r.x+r.width/2, center=Math.round(r.y+r.height/2);
+      let contiguous=0;
+      for (let y=center-20; y<=center+20; y++) {
+        contiguous=el.contains(document.elementFromPoint(x,y)) ? contiguous+1 : 0;
+        if (contiguous>=32) return true;
+      }
+      return false;
+    })).toBe(true);
+  }
+});
+
+for (const height of [480, 568]) {
+  test(`native mobile text scaling keeps both clocks, source links and credits reachable at 320×${height}`, async ({page, isMobile}) => {
+    test.skip(!isMobile, "text-size-adjust is a mobile browser control");
+    await page.setViewportSize({width:320, height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+    await page.goto("/?ll=20,30&z=2");
+    const title = page.getByRole("link", {name:"Synthetic city dispatch"});
+    await expect(title).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    const original = await firstWordWidth(title);
+    // Chromium mobile's user text scaling preserves CSS viewport and layout dimensions.
+    // Measure an actual glyph run so a disabled or ineffective override cannot pass.
+    await page.evaluate(() => {
+      const sheet = document.styleSheets[0];
+      if (!sheet) throw new Error("Missing page stylesheet");
+      sheet.insertRule("* { -webkit-text-size-adjust: 200% !important; text-size-adjust: 200% !important }", sheet.cssRules.length);
+    });
+    await expect.poll(() => firstWordWidth(title)).toBeGreaterThan(original * 1.95);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(320);
+    const clock = page.locator("header summary").filter({hasText:"Typical crawl lag"});
+    await expect.poll(() => clock.evaluate(el => {
+      const r = el.getBoundingClientRect(), bar = el.closest("header")?.getBoundingClientRect();
+      return !!bar && r.top >= 0 && r.left >= 0 && r.bottom <= bar.bottom && r.right <= innerWidth;
+    })).toBe(true);
+    const before = await title.getAttribute("href");
+    const coordinates = await page.getByLabel("Lens centre").textContent();
+    if (!coordinates || !before) throw new Error("Missing source link or Lens centre");
+    const more = page.getByRole("button", {name:"Show more of the list"});
+    await more.press("Enter");
+    await more.press("Space");
+    const less = page.getByRole("button", {name:"Show less of the list"});
+    await expect(less).toBeFocused();
+    const sources = page.getByRole("link", {name:"Sources",exact:true});
+    for (const stop of [title, sources]) {
+      for (let i = 0; i < 35 && !(await stop.evaluate(el => document.activeElement === el)); i++) await page.keyboard.press("Tab");
+      await expect(stop).toBeFocused();
+      await expect.poll(() => reachable(stop)).toBe(true);
+    }
+    // Repeat in reverse so previously scrolled-off content must return into view.
+    for (let i = 0; i < 35 && !(await title.evaluate(el => document.activeElement === el)); i++) await page.keyboard.press("Shift+Tab");
+    await expect(title).toBeFocused();
+    await expect.poll(() => reachable(title)).toBe(true);
+    await expect(title).toHaveAttribute("href", before);
+    await expect.poll(() => title.locator("..").evaluate(row =>
+      [...row.querySelectorAll("bdi")].every(el => {
+        const r=el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth;
+      })
+    )).toBe(true);
+    await less.press("Enter");
+    await expect(more).toBeFocused();
+    await expect(page.getByLabel("Lens centre")).toHaveText(coordinates);
+  });
+}

@@ -5,6 +5,8 @@
 // Natural Earth). An inline script in the page picks one before React loads, so the land paints
 // as soon as the HTML and one small SVG have arrived.
 
+import { sharedCenter } from "./shared-center.ts";
+
 /** The longitudes the build draws: 180° W to 165° E, every 15°. */
 export const GLOBE_LONGITUDES: readonly number[] = Array.from({ length: 24 }, (_, i) => -180 + i * 15);
 
@@ -52,14 +54,31 @@ export function firstPaint(
   offsetMinutes: number,
   base: string,
   pick: (offset: number) => { lon: number; name: string },
+  center?: [number, number] | null,
+  preload?: (src: string) => void,
 ): void {
-  const globe = pick(offsetMinutes);
+  const globe = pick(center ? -4 * center[0] : offsetMinutes);
   doc.documentElement.dataset["globeLon"] = String(globe.lon);
+  const src = base + globe.name + ".svg";
+  if (preload) {
+    preload(src);
+    return;
+  }
   const img = doc.getElementById("gl-first-paint") as { src: string } | null;
-  if (img) img.src = base + globe.name + ".svg";
+  if (img) img.src = src;
+}
+
+function hintImage(src: string) {
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "image";
+  link.fetchPriority = "high";
+  link.href = src;
+  document.head.append(link);
 }
 
 /** The inline script's source: both functions above, run on the real document and clock. */
-export function firstPaintScript(base: string = GLOBE_BASE): string {
-  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()})`;
+export function firstPaintScript(base: string = GLOBE_BASE, mode: "image" | "preload" = "image"): string {
+  const hint = mode === "preload" ? `,${hintImage.toString()}` : "";
+  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()},(${sharedCenter.toString()})(typeof location==="undefined"?null:new URLSearchParams(location.search).get("ll"))${hint})`;
 }

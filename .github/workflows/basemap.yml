@@ -1,0 +1,61 @@
+name: Basemap build
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/basemap.yml
+      - packages/basemap/**
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            auth.docker.io:443
+            build-metadata.protomaps.dev:443
+            build.protomaps.com:443
+            codeload.github.com:443
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443
+            ghcr.io:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            raw.githubusercontent.com:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build's JavaScript runtime
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.4
+          install_args: node
+          cache: false
+
+      # Protomaps rotates its daily builds. Exercise the current compatible source even
+      # when the daily archive named in the site's pin has aged out of the upstream list.
+      - name: Extract the basemap and verify both archives
+        run: bash packages/basemap/build/build.sh --newest --out build/basemap/cdn --reports build/basemap/reports

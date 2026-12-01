@@ -86,6 +86,11 @@ description = "GKG parse throughput on one core. Pass real GKG files or folders 
 depends = ["install"]
 run = "uv run --no-sync python bench/parse_bench.py"
 
+[tasks."bench:title-settle"]
+description = "Cold title fetch bytes for two seeded samples on a loopback replay (bench/README.md)."
+depends = ["install"]
+run = "node bench/title-settle.mjs"
+
 [tasks."tofu:plan"]
 description = "Read-only plan of every stack under infra/live. Never applies."
 run = """
@@ -101,3 +106,8 @@ for dir in infra/live/*/; do
   tofu -chdir="${dir}" plan -input=false -lock=false
 done
 """
+
+[tasks."bench:view"]
+description = "Measure the built globe's first paint, linked rows and keyboard response on a local replay"
+depends = ["web:check"]
+run = "node apps/web/scripts/measure-view.mjs"
