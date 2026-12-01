@@ -103,6 +103,26 @@ break this separation. R2 temporary sessions support operations and key/prefix r
 Credential issuance and verification on the actual account require protected CI.
 [R2 temporary credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
 
+Establish custody at first provisioning. The protected issuer retains the parent credentials
+and records which release and source generation received each expiring session. The publisher
+needs its content-addressed live objects and the pointer. Reports need only their named
+objects. Confirm the owners of account tokens, user tokens, administrators and Workers
+bindings that can also write to the CDN. An incomplete inventory keeps the drill blocked.
+The current node reads a static access-key pair. Session renewal, issuer fencing and verified
+guest identity remain implementation gates. [R2 credential scopes](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+· [Workers bindings](https://developers.cloudflare.com/r2/get-started/workers-api/)
+
+Hold issuance for the old generation and account for outstanding grants. A request signed
+earlier may already be in flight. With all publishers bound to the reviewed conditional
+writer, the frozen ledger's highest reservation must match the finished pass and retained
+origin manifest. Both the ledger and the origin must be empty for a first publication.
+An unfinished reservation above the retained pass needs reconciliation. The protected check
+reads the origin. It does not modify a bucket policy during a drill. R2 locks allow the first
+creation of an absent object, and its asynchronous access logs can omit requests.
+[Conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+· [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
+· [Data access logs](https://developers.cloudflare.com/r2/buckets/data-access-logs/)
+
 An owner-approved cancellation before submission uses the same hold. The coordinator records
 `{operation}/abort.json` with the exact hold digest and the abort decision. The source recovery
 runner calls `confirm_abort()` with that hold and reaches a durable decision even when the
