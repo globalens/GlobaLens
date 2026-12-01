@@ -48,6 +48,7 @@ from worker.manifest import (
     read_pass_manifest,
     title_index_bytes,
 )
+from worker.store import POINTER_KEY
 
 __all__ = [
     "CUT_AFTER",
@@ -74,7 +75,7 @@ CUT_AFTER = timedelta(minutes=15)
 """How long after the hour the hour before it is closed and compacted. A design value: the
 hour's last stamp has had that long to be published."""
 
-NOW_KEY = "cdn/now.json"
+NOW_KEY = POINTER_KEY
 """The one object that is written over: always last in a pass."""
 
 HOURLY_TITLE_SHARDS = 59

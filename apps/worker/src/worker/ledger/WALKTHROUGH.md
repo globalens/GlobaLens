@@ -216,7 +216,7 @@ each has a test. They are listed so that the review can disagree with them.
 The publisher's (task 11):
 
 9. The fence is the pass number, in both statements of the commit, plus a newest-pass check
-   just before `now.json`, with a second, transaction-level lock (`SERIAL`) ordering numbers
+   and a conditional replacement of the observed public pointer, with a transaction-level lock (`SERIAL`) ordering numbers
    and commits. The design note gives the publisher an advisory lock; the lock is kept, as what
    decides who publishes, but safety does not rest on it.
 10. A pass reads the ledger after it takes its number, as §7.5 orders the steps, and once
@@ -228,28 +228,46 @@ The publisher's (task 11):
 13. The hourly cut is at 15 past the hour, and an interval published at the cut's very instant
     waits for the next cut, so that the data plane stays a function of the ledger.
 
+### Why a delayed pointer stays fenced
+
+A PostgreSQL session can die with an object request still travelling. Its replacement can
+acquire the advisory lock, expose a later pass and finish the SQL commit before the delayed
+request reaches storage. The origin must compare the *version* that the old pass observed.
+
+| Where the old publisher stops | Recovery |
+|---|---|
+| Before its newest-pass check | A higher allocated number fences it before it sends the pointer. |
+| After its check, before its request lands | The later pointer has a different ETag. The delayed conditional request fails and a fresh observation fences the old pass. A cold reader keeps the later manifest. |
+| After its pointer lands, before SQL commit | The old SQL commit is fenced if a newer number exists. The newer pass may replace the visible, unfinished predecessor and publish the still-loaded intervals. |
+| After the origin accepts its write but the acknowledgement is lost | An SDK retry may return 412. The pass can acknowledge its own identical visible bytes while still the newest. The SQL commit checks the number again. |
+
+The publisher reads pointer bytes and ETag together from the origin after writing every
+immutable dependency. It checks the public sequence and the newest number in the database.
+It sends a create-only request for an absent pointer, otherwise it matches the exact ETag.
+An object-store 412 triggers a fresh GET. A newer visible sequence fences the pass. A lower
+sequence that advanced since the last observation allows another conditional attempt. Burned
+numbers can produce gaps, so the observed predecessor need not be adjacent or have a finished
+SQL row. A final observation can confirm an accepted request after the last allowed PUT.
+
+The pass makes at most three conditional calls. Each has the existing SDK ceiling of three
+network attempts. Its write record counts the attempts and submitted bytes the SDK reports,
+including rejected preconditions. The write log also counts reported attempts ending in a
+service error. An interrupted process or transport failure without response metadata can
+leave incomplete local accounting. Reconcile hosted usage with provider request metrics.
+
+An unrecognized pointer, missing strong validator, same sequence with different bytes,
+nonadvancing conflict, or exhausted retry budget ends the pass before SQL commit.
+A bucket lock (409), bad permissions, and transport errors also end the pass. The process
+uses its usual retry schedule. Owner-approved hosted tests must confirm these R2 responses.
+
 ## Known limits
 
-- **The pass number fences a stalled publisher's commit, not its PUT of `now.json`.** Say a
-  publisher stalls (a pause, or a PUT still in flight) after it has checked that its pass is
-  the newest and before its `now.json` has landed, and a newer pass runs meanwhile and writes
-  its own. Then the stalled publisher's `now.json` lands over the newer one: an older state,
-  complete (everything it names exists), but without what the newer pass published. It stays
-  until the next pass writes `now.json` again. The database is not touched: the stalled pass's
-  commit is refused. The browser never steps back to an older `seq`, but a client that starts
-  cold in that window reads the older state. §7.5 accepts this for P1: `now.json` is a plain
-  PUT, there is one publisher on one node, and the lock keeps a second one out while the
-  first one's connection lives, so a newer pass can only run if the first one's session has
-  ended under it. P2's conditional PUT and ledger epoch close it.
+- **Takeover and restore.** P1 protects a single ledger with increasing pass numbers. The P2
+  epoch still fences a restored or promoted ledger. Before changing between conditional and
+  older unconditional publishers, stop writers and drain in-flight requests. The wire format
+  of an existing v1 pointer, manifest references and SQL rows needs no migration. Reverting
+  reopens the delayed-write risk.
 
-  What the tests cover, case by case:
-
-  | A publisher stalls… | What happens | Covered by |
-  |---|---|---|
-  | …before its newest-pass check, while a newer pass takes a number | The check fails; no `now.json`, no commit | `test_a_pass_that_is_overtaken_writes_no_now_json`; the property test (5a, 5c) |
-  | …after its `now.json` landed, before its commit | Its commit is refused; the newer pass's `now.json` comes later and wins | `test_a_pass_overtaken_after_now_json_does_not_commit`; the property test (5a, 5c, and the run without the fence) |
-  | …between its check and the moment its `now.json` lands | Its commit is refused, but its older `now.json` lands over the newer one until the next pass | `test_known_limit_a_now_json_put_that_lands_after_a_newer_pass_goes_back_until_the_next`, which shows it happening. **Not** the property test: it steps whole yields, and there is no yield between the check and the PUT, so its 5a and 5e cannot catch this case |
-  | …and its session ends, so another publisher takes the lock | As the three rows above, by where it stalled; a dead connection fails the check and the commit | The property test's rogue publishers stand in for it (they skip the lock) |
 - **One unreadable lake file stops publishing.** The plan is built after the pass has taken its
   number, from the lake files of every ready interval. If one is missing, damaged or of another
   schema version, the pass raises, the process logs it and tries again 30 seconds later, and
@@ -338,7 +356,9 @@ sets the stricter level on the connection and shows the fence still refusing.
    objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
    does not is refused before anything is written. An object already in the store is not PUT
    again: `exists` is a HEAD, a PUT is a Class A write.
-5. `is_newest`, then PUT `now.json`. No yield between the two: see "Known limits".
+5. Read the pointer and ETag from one GET, check `is_newest`, then pause at `CHECKED`.
+   Conditionally write `now.json` against that version. The test scheduler can hold a request
+   here while a second publisher exposes and commits a later pass.
 6. `commit`: in one transaction, READ COMMITTED, `SERIAL`, then the ready intervals become
    `published` with `seq` and `published_at`, and the pass row gets `manifest_key`,
    `finished_at` and `objects` (its PUTs by object class, its HEADs, the objects it skipped).
@@ -420,7 +440,8 @@ the next pass.
 - Anything outside the model. A file that GDELT publishes wrong, and a parse that is wrong the
   same way every time: two workers then agree on the wrong bytes.
 - An object store that does not behave like the test's dict: a PUT that is not all-or-nothing,
-  or a GET that does not see a PUT that just returned. The R2 client does not exist yet.
+  a stale origin GET, or a non-atomic conditional replace. The SDK test uses a signed loopback
+  origin. Hosted R2 acceptance is still open.
 - Concurrency inside one statement. The histories step whole statements, one at a time. Row
   locks and the re-evaluated `where` are covered by a handful of tests with two connections and
   threads, not by a thousand histories.
@@ -470,7 +491,7 @@ It also checks that every lease went to the newest row that was ready.
 
 **The publisher's property test** generates 300 histories (`GL_PUBLISH_HISTORIES`). A history
 loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
-the hourly cut, starts publishers, steps their passes, runs a pass on to just before its commit,
+the hourly cut, starts publishers, steps their passes, holds a request after the newest-pass check or before SQL commit,
 and kills publishers anywhere, between `now.json` and the commit included. Proper publishers take
 the lock, and a second one must be refused while the first lives. Rogue publishers skip the
 lock, as a bug or a second process with another key would: the pass number has to make them
@@ -494,7 +515,9 @@ Its run that must fail removes `PUBLISH_WHERE` from the commit. Hypothesis finds
 5c and shrinks it to a history of about ten steps with the same plot each time: an interval is
 loaded and becomes ready; one publisher runs its pass up to its commit (pass 1); another
 publisher, rogue or proper, runs a pass up to its own commit (pass 2) and dies there; the first
-one commits pass 1. With the fence, that commit changes 0 rows.
+one commits pass 1. With the fence, that commit changes 0 rows. A separate negative control
+uses the same history operations and disables the store comparison. It holds pass 1 after its
+check, finishes pass 2 and then delivers the delayed request. Invariant 5a detects the rewind.
 
 **The run that must fail.** The last test removes the fence line from `COMMIT_WHERE` and runs
 the same histories. They fail on invariant 3, and Hypothesis shrinks the failure to a history

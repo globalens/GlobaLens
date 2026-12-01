@@ -11,6 +11,7 @@ from botocore.exceptions import ClientError  # pyright: ignore[reportMissingType
 from botocore.response import StreamingBody  # pyright: ignore[reportMissingTypeStubs]
 from botocore.stub import Stubber  # pyright: ignore[reportMissingTypeStubs]
 from worker.r2 import R2Store, bucket_client, role_store
+from worker.store import LoggingStore, PointerWriteError
 
 
 @contextmanager
@@ -21,20 +22,30 @@ def bucket(name: str) -> Generator[tuple[R2Store, Any]]:
         stub.assert_no_pending_responses()
 
 
-def test_pointer_and_content_addressed_shards_have_different_cache_policies() -> None:
+@pytest.mark.parametrize("logged", [False, True], ids=["direct", "logged"])
+def test_generic_pointer_put_never_reaches_s3(tmp_path: Path, logged: bool) -> None:
+    log = tmp_path / "writes.jsonl"
+    with bucket("cdn") as (remote, _):
+        store = LoggingStore(remote, log) if logged else remote
+        with pytest.raises(ValueError, match="put_pointer_if"):
+            store.put("cdn/now.json", b"pointer")
+    assert not log.exists()
+
+
+def test_mutable_objects_and_content_addressed_shards_have_different_cache_policies() -> None:
     with bucket("cdn") as (store, stub):
         stub.add_response(
             "put_object",
             {},
             {
                 "Bucket": "globalens-cdn",
-                "Key": "now.json",
-                "Body": b"pointer",
+                "Key": "stats.json",
+                "Body": b"report",
                 "ContentType": "application/json",
                 "CacheControl": "public, max-age=15, s-maxage=15",
             },
         )
-        store.put("cdn/now.json", b"pointer")
+        store.put("cdn/stats.json", b"report")
         stub.add_response(
             "put_object",
             {},
@@ -148,3 +159,75 @@ def test_cli_selects_one_backend_and_preserves_folder_logging(
     monkeypatch.setenv("GL_R2_SECRETS_DIR", str(tmp_path / "empty"))
     with pytest.raises(ValueError, match="credential"):
         configured_store("publish")
+
+
+def test_pointer_reads_return_the_native_opaque_etag_with_the_body() -> None:
+    with bucket("cdn") as (store, stub):
+        params = {"Bucket": "globalens-cdn", "Key": "now.json"}
+        stub.add_client_error(
+            "get_object", "NoSuchKey", http_status_code=404, expected_params=params
+        )
+        assert store.read_pointer() is None
+        opaque = '"opaque-multipart-14"'
+        for validator in (opaque, 'W/"weak"', "unquoted", None):
+            body = BytesIO(b"previous")
+            response: dict[str, Any] = {"Body": StreamingBody(body, 8)}
+            if validator is not None:
+                response["ETag"] = validator
+            stub.add_response("get_object", response, params)
+            if validator == opaque:
+                version = store.read_pointer()
+                assert version and version.data == b"previous" and version.etag == opaque
+            else:
+                with pytest.raises(ValueError, match="ETag"):
+                    store.read_pointer()
+            assert body.closed
+        stub.add_client_error(
+            "get_object", "NoSuchBucket", http_status_code=404, expected_params=params
+        )
+        with pytest.raises(ClientError):
+            store.read_pointer()
+
+
+def test_only_a_real_pointer_precondition_failure_allows_reobservation() -> None:
+    with bucket("cdn") as (store, stub):
+        params = {
+            "Bucket": "globalens-cdn",
+            "Key": "now.json",
+            "Body": b"x",
+            "ContentType": "application/json",
+            "CacheControl": "public, max-age=15, s-maxage=15",
+        }
+        stub.add_response(
+            "put_object", {"ResponseMetadata": {"RetryAttempts": 2}}, {**params, "IfNoneMatch": "*"}
+        )
+        created = store.put_pointer_if(b"x", None)
+        assert created.applied and created.attempts == 3
+        opaque = '"opaque-multipart-14"'
+        match = {**params, "IfMatch": opaque}
+        stub.add_client_error(
+            "put_object",
+            "PreconditionFailed",
+            http_status_code=412,
+            expected_params=match,
+            response_meta={"RetryAttempts": 1},
+        )
+        refused = store.put_pointer_if(b"x", opaque)
+        assert not refused.applied and refused.attempts == 2
+        for code, status in (
+            ("ObjectLockedByBucketPolicy", 409),
+            ("AccessDenied", 403),
+            ("SlowDown", 503),
+        ):
+            stub.add_client_error(
+                "put_object", code, http_status_code=status, expected_params=match
+            )
+            with pytest.raises(PointerWriteError, match=code) as caught:
+                store.put_pointer_if(b"x", opaque)
+            assert caught.value.attempts == 1 and isinstance(caught.value.__cause__, ClientError)
+
+
+@pytest.mark.parametrize("etag", ["*", 'W/"weak"', '"a", "b"', "bad", '"a\tb"'])
+def test_invalid_pointer_precondition_never_reaches_the_client(etag: str) -> None:
+    with bucket("cdn") as (store, _), pytest.raises(ValueError, match="ETag"):
+        store.put_pointer_if(b"new", etag)
