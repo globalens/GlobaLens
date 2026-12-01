@@ -280,5 +280,14 @@
   border: 1px solid var(--color-border-strong); border-radius: var(--radius-control);
   background: var(--color-surface-1); color: var(--color-text-2); font: var(--type-caption);
 }
+.clockWarning { display: block; color: var(--color-warning); }
+.clockDetail .state { padding: 6px 0; }
+@media (max-width: 767px) {
+  .clockDetail {
+    max-block-size: calc(100dvh - var(--gl-inset-top) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
 .clockDetail p { margin: 0; }
 .clockDetail p + p { margin-block-start: 6px; }

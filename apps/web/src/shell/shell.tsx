@@ -12,7 +12,7 @@ const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) =>
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
-import { StateBlocks } from "./states";
+import { CoverageWarning, StateBlocks } from "./states";
 import styles from "./shell.module.css";
 import { LanguageControls, TopBar } from "./top-bar";
 
@@ -36,7 +36,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children }: { children?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Browser text scaling can grow the two clocks, place name, and credits independently.
@@ -97,9 +97,17 @@ export function Shell({ children }: { children?: ReactNode }) {
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
   });
 
+  // A populated phone peek reserves its 120 px for the place and first original.
+  // The visible warning and its details share the existing data-clock disclosure.
+  const populatedPeek = peeking && !!windowData?.entries.length;
+  const clockBlocks = populatedPeek
+    ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
+    : [];
+  const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
+
   return (
     <>
-      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached}>
+      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {!reading && <LanguageControls />}
       </TopBar>
       <Panel
@@ -133,13 +141,10 @@ export function Shell({ children }: { children?: ReactNode }) {
         }
         footer={reading ? <Attribution /> : undefined}
       >
-        <StateBlocks blocks={blocks} onRetry={retry} />
+        <StateBlocks blocks={panelStatus} onRetry={retry} />
         {shared && (webgl === "unavailable" || (webgl === "lost" && !settled)) &&
           <p className={styles.state}>{strings.globe.staticLens}</p>}
-        {coverage.failed && <div className={styles.state} role="status">
-          <p>{windowData ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
-          <button type="button" className={styles.button} onClick={coverage.retry}>{strings.globe.retryCoverage}</button>
-        </div>}
+        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
           onCopiesOpen={() => {
