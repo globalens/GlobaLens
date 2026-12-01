@@ -55,7 +55,25 @@ export function Shell({ children }: { children?: ReactNode }) {
     measure();
     const observer = new ResizeObserver(measure);
     for (const element of [bar, panel, heading, footer]) if (element) observer.observe(element);
+    const revealFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!panel.hasAttribute("data-scroll-reader") || !(target instanceof HTMLElement) ||
+          !target.matches(":focus-visible")) return;
+      const bounds = target.getBoundingClientRect();
+      const top = panel.getBoundingClientRect().top + panel.clientTop;
+      const bottom = top + panel.clientHeight;
+      // Native keyboard focus may stop after revealing only a sliver of a link.
+      // Leave oversized targets to the browser and keep the focus outline inside this drawer.
+      if (bounds.height > panel.clientHeight) return;
+      const outline = Math.min(4, (panel.clientHeight - bounds.height) / 2);
+      if (bounds.top < top + outline)
+        panel.scrollBy({top: bounds.top - top - outline, behavior: "instant"});
+      else if (bounds.bottom > bottom - outline)
+        panel.scrollBy({top: bounds.bottom - bottom + outline, behavior: "instant"});
+    };
+    panel.addEventListener("focusin", revealFocus);
     return () => {
+      panel.removeEventListener("focusin", revealFocus);
       observer.disconnect();
       app.style.removeProperty("--gl-inset-top");
       panel.removeAttribute("data-scroll-reader");
