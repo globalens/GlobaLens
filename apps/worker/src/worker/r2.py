@@ -133,6 +133,8 @@ class R2Store:
         return True
 
     def put(self, key: str, data: bytes) -> None:
+        if key == POINTER_KEY:
+            raise ValueError("use put_pointer_if to publish the CDN pointer")
         client, target = self._target(key)
         public = target["Bucket"] == "globalens-cdn"
         immutable = not public or target["Key"].startswith("live/")

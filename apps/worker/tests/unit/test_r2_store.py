@@ -11,7 +11,7 @@ from botocore.exceptions import ClientError  # pyright: ignore[reportMissingType
 from botocore.response import StreamingBody  # pyright: ignore[reportMissingTypeStubs]
 from botocore.stub import Stubber  # pyright: ignore[reportMissingTypeStubs]
 from worker.r2 import R2Store, bucket_client, role_store
-from worker.store import PointerWriteError
+from worker.store import LoggingStore, PointerWriteError
 
 
 @contextmanager
@@ -22,20 +22,30 @@ def bucket(name: str) -> Generator[tuple[R2Store, Any]]:
         stub.assert_no_pending_responses()
 
 
-def test_pointer_and_content_addressed_shards_have_different_cache_policies() -> None:
+@pytest.mark.parametrize("logged", [False, True], ids=["direct", "logged"])
+def test_generic_pointer_put_never_reaches_s3(tmp_path: Path, logged: bool) -> None:
+    log = tmp_path / "writes.jsonl"
+    with bucket("cdn") as (remote, _):
+        store = LoggingStore(remote, log) if logged else remote
+        with pytest.raises(ValueError, match="put_pointer_if"):
+            store.put("cdn/now.json", b"pointer")
+    assert not log.exists()
+
+
+def test_mutable_objects_and_content_addressed_shards_have_different_cache_policies() -> None:
     with bucket("cdn") as (store, stub):
         stub.add_response(
             "put_object",
             {},
             {
                 "Bucket": "globalens-cdn",
-                "Key": "now.json",
-                "Body": b"pointer",
+                "Key": "stats.json",
+                "Body": b"report",
                 "ContentType": "application/json",
                 "CacheControl": "public, max-age=15, s-maxage=15",
             },
         )
-        store.put("cdn/now.json", b"pointer")
+        store.put("cdn/stats.json", b"report")
         stub.add_response(
             "put_object",
             {},
