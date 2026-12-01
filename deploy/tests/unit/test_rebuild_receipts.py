@@ -14,8 +14,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from deploy.rebuild.cutover import CutoverEvidence
 from deploy.rebuild.journal import Checkpoint, Intent, Journal, SubmissionReceipt
-from deploy.rebuild.receipts import ExportsReceipts, ReceiptError
+from deploy.rebuild.receipts import DirectoryReceipts, ExportsReceipts, ReceiptError
 
 NOW = datetime(2030, 1, 1, tzinfo=UTC)
 CASE = Intent(
@@ -46,11 +47,8 @@ class Bucket:
         assert kw["ContentType"] == "application/json" and kw["CacheControl"] == "private, no-store"
         assert kw["Key"].startswith("p1/rebuild/")
         dest = self.root / kw["Key"].split("/")[-1]
-        try:
-            with dest.open("xb") as file:
-                file.write(kw["Body"])
-        except FileExistsError as err:
-            raise Rejected(412, "PreconditionFailed") from err
+        if not DirectoryReceipts(self.root).create(dest.name, kw["Body"]):
+            raise Rejected(412, "PreconditionFailed")
         if self.lose is not None and dest.name.endswith(self.lose + ".json"):
             raise TimeoutError(SECRET)
         return {"ResponseMetadata": {"HTTPStatusCode": 200}}
@@ -68,8 +66,64 @@ class Bucket:
         }
 
 
-def run(bucket: Any, case: Intent = CASE, pin: Checkpoint = PIN) -> Journal:
-    return Journal(ExportsReceipts(bucket), case, checkpoint=pin)
+class Authority:
+    """A separate protected origin. The journal's S3 client cannot write these test records."""
+
+    def __init__(self, case: Intent = CASE, pin: Checkpoint = PIN, *, abort: bool = False) -> None:
+        source = hashlib.sha256(case.service.encode()).hexdigest()
+        self.service_prefix = f"p1/rebuild-authority/{source}/"
+        self.prefix = self.service_prefix + case.operation + "/"
+        hold = {
+            "v": 1,
+            "operation": case.operation,
+            "service": case.service,
+            "request_sha256": case.request_sha256,
+            "poll_until": case.poll_until.isoformat(),
+            "release": pin.release,
+            "source_generation": "d" * 64,
+            "prior_access_sha256": "e" * 64,
+        }
+        self.abort = abort
+        self.hold = json.dumps(hold).encode()
+        self.ready = json.dumps(
+            {
+                "v": 1,
+                "hold_sha256": hashlib.sha256(self.hold).hexdigest(),
+                "checkpoint": pin.key,
+                "database_cut_sha256": "1" * 64,
+                "origin_fence_sha256": "2" * 64,
+            }
+        ).encode()
+
+    def get_object(self, **kw: str) -> dict[str, Any]:
+        assert kw["Bucket"] == "globalens-exports"
+        docs = {
+            self.service_prefix + "hold.json": self.hold,
+            self.prefix + "ready.json": self.ready,
+        }
+        if self.abort:
+            docs[self.prefix + "abort.json"] = json.dumps(
+                {
+                    "v": 1,
+                    "decision": "abort",
+                    "hold_sha256": hashlib.sha256(self.hold).hexdigest(),
+                }
+            ).encode()
+        if kw["Key"] not in docs:
+            raise Rejected(404, "NoSuchKey")
+        raw = docs[kw["Key"]]
+        return {
+            "ResponseMetadata": {"HTTPStatusCode": 200},
+            "ContentLength": len(raw),
+            "Body": BytesIO(raw),
+        }
+
+
+def run(bucket: Any, case: Intent = CASE, pin: Checkpoint = PIN, *, abort: bool = False) -> Journal:
+    reader = CutoverEvidence(
+        Authority(case, pin, abort=abort), release=pin.release, source_generation="d" * 64
+    )
+    return Journal(ExportsReceipts(bucket), case, checkpoint=pin, cutover=reader)
 
 
 @pytest.mark.parametrize("different_operations", [False, True])

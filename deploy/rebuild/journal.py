@@ -11,10 +11,12 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 from typing import Literal, cast
 from uuid import UUID
 
-from deploy.rebuild.receipts import DirectoryReceipts, ReceiptStore
+from deploy.rebuild.cutover import CutoverEvidence, is_sha256
+from deploy.rebuild.receipts import DirectoryReceipts, ReceiptError, ReceiptStore
 
 Action = Literal["poll", "operator", "reconcile", "failed", "verify_guest"]
 ACTIVE = {"todo", "doing"}
@@ -66,14 +68,22 @@ class Checkpoint:
 
 class Journal:
     def __init__(
-        self, directory: Path | ReceiptStore, case: Intent, *, checkpoint: Checkpoint | None = None
+        self,
+        directory: Path | ReceiptStore,
+        case: Intent,
+        *,
+        checkpoint: Checkpoint | None = None,
+        cutover: CutoverEvidence | None = None,
     ) -> None:
-        if not isinstance(directory, Path) and checkpoint is None:
+        if not isinstance(directory, Path) and checkpoint is None and cutover is None:
             raise ValueError("shared rebuild receipts require a verified checkpoint reference")
         self.directory = directory if isinstance(directory, Path) else None
         self._store = DirectoryReceipts(directory) if isinstance(directory, Path) else directory
         self.case = case
+        if checkpoint is not None and cutover is not None and checkpoint.release != cutover.release:
+            raise ValueError("checkpoint and cutover name different releases")
         self._checkpoint = checkpoint
+        self._cutover = cutover
         self.prefix = hashlib.sha256(case.service.encode()).hexdigest()
 
     def _save_once(self, name: str, record: object) -> bool:
@@ -90,32 +100,73 @@ class Journal:
         except (ValueError, RecursionError):
             raise ValueError("invalid rebuild journal record") from None
 
-    def _intent(self) -> dict[str, str]:
-        record = {
+    def _case_record(self) -> dict[str, str]:
+        return {
             "operation": self.case.operation,
             "service": self.case.service,
             "request_sha256": self.case.request_sha256,
             "poll_until": self.case.poll_until.isoformat(),
         }
+
+    def _intent(self) -> dict[str, str]:
+        record = self._case_record()
         if self._checkpoint is not None:
             record.update(release=self._checkpoint.release, checkpoint=self._checkpoint.key)
         return record
 
     def reserve(self, now: datetime) -> bool:
         """Persist intent *before* a fake POST. False means this service is already reserved."""
-        if now >= self.case.poll_until:
+        remaining = (self.case.poll_until - now).total_seconds()
+        if remaining <= 0:
             return False
-        if not self._save_once("intent", self._intent()):
+        expires = monotonic() + remaining
+        record = self._intent()
+        if self.directory is None:
+            if self._cutover is None or self._checkpoint is None:
+                raise ReceiptError("shared submission requires verified cutover evidence")
+            case = self._case_record()
+            hold = self._cutover.hold(case)
+            ready = self._cutover.ready(case, self._checkpoint.key, hold)
+            record.update(hold_sha256=hold, ready_sha256=ready)
+        if monotonic() >= expires or not self._save_once("intent", record):
             return False
-        self._require_intent()
-        return True
+        if self._load("intent") != record:
+            raise ValueError("intent readback differs from the reserved operation")
+        return monotonic() < expires
+
+    def confirm_abort(self) -> bool:
+        """Claim the same slot as submit. Only a matching durable abort permits source recovery."""
+        if self._cutover is None or self.directory is not None:
+            raise ReceiptError("abort requires the protected source cutover hold")
+        case = self._case_record()
+        hold = self._cutover.hold(case)
+        record = {
+            **case,
+            "decision": "abort",
+            "release": self._cutover.release,
+            "hold_sha256": hold,
+            "abort_sha256": self._cutover.abort_allowed(case, hold),
+        }
+        self._save_once("intent", record)
+        # A repeated abort can confirm the same decision after a lost response. It cannot
+        # turn an existing submission into permission to thaw the old database or publisher.
+        return self._load("intent") == record
 
     def _require_intent(self) -> None:
         record = self._load("intent")
         if record is _MISSING:
             raise FileNotFoundError("missing rebuild intent")
-        if record != self._intent():
-            raise ValueError("intent differs from the reserved operation")
+        expected = self._intent()
+        if record == expected:
+            return  # Directory rehearsal or an already reserved v1 operation, recovery only.
+        if isinstance(record, dict):
+            stored = cast(dict[str, object], record)
+            base = stored.copy()
+            hold = base.pop("hold_sha256", None)
+            ready = base.pop("ready_sha256", None)
+            if base == expected and is_sha256(hold) and is_sha256(ready):
+                return
+        raise ValueError("intent differs from the reserved operation")
 
     def _receipt(self, task_id: int) -> SubmissionReceipt:
         return SubmissionReceipt(
