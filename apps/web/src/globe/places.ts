@@ -1,0 +1,59 @@
+import index from "./place-index.json";
+
+export interface Place { name: string; latitude: number; longitude: number }
+type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
+const cities = index as unknown as readonly City[];
+const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
+const display = ([city, country, longitude, latitude]: City): Place => ({name: city === country ? city : city + ", " + country, longitude, latitude});
+
+export function searchPlaces(input: string): Place[] {
+  const term = fold(input);
+  if (!term) return [];
+  const found: {place: Place; rank: number}[] = [];
+  const countries = new Set<string>();
+  for (const city of cities) {
+    const [name, country, longitude, latitude, , capital] = city;
+    const cityKey = fold(name);
+    const countryKey = fold(country);
+    if (capital && !countries.has(country) && countryKey.includes(term)) {
+      found.push({place: {name: country, longitude, latitude}, rank: countryKey === term ? 0 : 3});
+      countries.add(country);
+    }
+    const qualified = cityKey + ", " + countryKey;
+    if (qualified.includes(term)) found.push({place: display(city), rank: cityKey === term ? 0 : cityKey.startsWith(term) ? 1 : 4});
+  }
+  return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
+}
+
+const oldZones: Readonly<Record<string, string>> = {
+  "Asia/Calcutta": "Asia/Kolkata", "Europe/Kiev": "Europe/Kyiv", "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+};
+
+/** Coarse, local-only hint. An IANA zone identifies a region rather than someone's precise location. */
+export function zoneAnchor(zone: string, offsetLongitude: number): Pick<Place,"longitude" | "latitude"> {
+  const canonical = oldZones[zone] ?? zone;
+  const cityName = fold((canonical.split("/").at(-1) ?? "").replaceAll("_", " "));
+  const candidates = cities.filter(city => (oldZones[city[4]] ?? city[4]) === canonical);
+  const best = candidates.find(city => fold(city[0]) === cityName) ??
+    cities.find(city => fold(city[0]) === cityName) ?? candidates[0];
+  return best ? {longitude:best[2], latitude:best[3]} : {longitude:offsetLongitude, latitude:20};
+}
+
+const radians = Math.PI / 180;
+const cityVectors = cities.map(([, , lon, lat]) => [Math.cos(lat*radians)*Math.cos(lon*radians),
+  Math.cos(lat*radians)*Math.sin(lon*radians), Math.sin(lat*radians)] as const);
+
+/** Only name a city when a settled point is actually near its published coordinates.
+ * Small coastal cities can disappear from the low-zoom polygon tiles. */
+export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): Place | null {
+  const x = Math.cos(latitude*radians)*Math.cos(longitude*radians);
+  const y = Math.cos(latitude*radians)*Math.sin(longitude*radians), z = Math.sin(latitude*radians);
+  let best = Math.cos(radiusKm / 6371);
+  let winner: City | undefined;
+  cityVectors.forEach(([cx,cy,cz], index) => {
+    const dot = cx*x + cy*y + cz*z;
+    if (dot > best) { best = dot; winner = cities[index]; }
+  });
+  return winner ? display(winner) : null;
+}

@@ -3,6 +3,7 @@ import { type Layer, LayerExtension } from "@deck.gl/core";
 import { ScatterplotLayer } from "@deck.gl/layers";
 import { MapLibreOverlay } from "@deck.gl/maplibre";
 import { type LensCap } from "@globalens/lens/cap";
+import type { StoryPoint } from "./story-point";
 import type { Map as LibreMap } from "maplibre-gl";
 import { type CoverageEntry, vectorsFor } from "./coverage";
 
@@ -74,18 +75,29 @@ export function createLights(map: LibreMap) {
   const overlay = new MapLibreOverlay({ interleaved: true, layers: [] });
   map.addControl(overlay);
   const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
+  let lookup = new Map<string, CoverageEntry>();
+  let indexed: readonly CoverageEntry[] | undefined;
   return {
+    pick(x: number, y: number, radius: number): StoryPoint | null {
+      const hit = overlay.pickObject({x, y, radius});
+      const entry = hit?.layer && lookup.get(hit.layer.id);
+      return entry && hit && hit.index >= 0 && hit.index < entry.ref.rows ? {entry, row:hit.index} : null;
+    },
     draw(entries: readonly CoverageEntry[], cap: LensCap, language: number | null) {
+      if (indexed !== entries) {
+        lookup = new Map(entries.map(entry => ["city-" + entry.ref.key, entry]));
+        indexed = entries;
+      }
       const layers = entries.filter(entry => entry.ref.rows > 0).map(entry => {
         let data = cache.get(entry.data);
         if (!data) {
           data = buffers(entry);
           cache.set(entry.data, data);
         }
-        return new ScatterplotLayer<unknown, {cap: LensCap; language: number | null}>({
-          id: "city-" + entry.ref.key, data, extensions, cap, language,
+        return new ScatterplotLayer<unknown, {cap: LensCap; language: number | null; beforeId:string}>({
+          id: "city-" + entry.ref.key, data, extensions, cap, language, beforeId:"graticule",
           getRadius: 2, radiusUnits: "pixels", getFillColor: [249, 190, 120, 210],
-          pickable: false, billboard: false,
+          pickable: true, billboard: false,
           parameters: {
             blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one",
             depthCompare: "always", depthWriteEnabled: false,

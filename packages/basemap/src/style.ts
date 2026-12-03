@@ -3,8 +3,7 @@
 // Two sets of layers, because the two sources have different schemas:
 //   - Protomaps: our own PMTiles file, the world to zoom 6, drawn below zoom 7;
 //   - OpenMapTiles: OpenFreeMap's public tiles (zoom 7 to 14), drawn from zoom 7.
-// Both draw the same spare map, the visual target's: ocean, land, coast and country borders.
-// There are no labels in P1 (Q11), so the style names no glyphs and no sprite.
+// Both draw place names in local fonts. Detail uses the existing vector files and tile service.
 //
 // The fallbacks are modes, and fallback.ts switches between them while the map runs:
 //   full              Protomaps below zoom 7, OpenMapTiles from zoom 7
@@ -26,6 +25,12 @@ export const COLORS = {
   land: "#11181F",
   coast: "#2C3742",
   border: "#232E39",
+  forest: "#172a2b",
+  road: "#524f49",
+  river: "#263c4b",
+  building: "#353c41",
+  label: "#dde1df",
+  halo: "#141a20",
 } as const;
 
 /** OpenMapTiles layers draw from this zoom; Protomaps layers below it. */
@@ -65,14 +70,14 @@ export const BACKGROUND_ID = "deep-field/background";
 /** The part of MapLibre's layer specification this style uses. */
 export interface Layer {
   id: string;
-  type: "background" | "fill" | "line";
+  type: "background" | "fill" | "line" | "symbol";
   source?: string;
   "source-layer"?: string;
   minzoom: number;
   maxzoom: number;
   filter?: unknown[];
-  layout: { visibility: "visible" | "none" };
-  paint: Record<string, string | number | number[]>;
+  layout: { visibility: "visible" | "none"; [property: string]: unknown };
+  paint: Record<string, unknown>;
   metadata: { [BASEMAP_SET_KEY]: BasemapSet | "base" };
 }
 
@@ -121,7 +126,7 @@ const COAST = { "line-color": COLORS.coast, "line-width": 1 };
 const BORDER = { "line-color": COLORS.border, "line-width": 0.8 };
 const DASHED_BORDER = { ...BORDER, "line-dasharray": [3, 2] };
 
-type Draft = Omit<Layer, "minzoom" | "maxzoom" | "layout" | "metadata">;
+type Draft = Omit<Layer, "minzoom" | "maxzoom" | "layout" | "metadata"> & {layout?: Record<string, unknown>};
 
 function inSet(set: BasemapSet, mode: BasemapMode, drafts: Draft[]): Layer[] {
   const range = layerRange(set, mode);
@@ -129,9 +134,49 @@ function inSet(set: BasemapSet, mode: BasemapMode, drafts: Draft[]): Layer[] {
     ...draft,
     minzoom: range.minzoom,
     maxzoom: range.maxzoom,
-    layout: { visibility: range.visible ? "visible" : "none" },
+    layout: { ...draft.layout, visibility: range.visible ? "visible" : "none" },
     metadata: { [BASEMAP_SET_KEY]: set },
   }));
+}
+
+/** The pinned Protomaps archive and OpenMapTiles both carry native and English names.
+ * Their rank fields differ. MapLibre collides labels within each tile and across sources. */
+function placeLabels(set: BasemapSet): Draft {
+  const pm = set === "protomaps";
+  const name = ["get", "name"];
+  const english = ["coalesce", ["get", "name:en"], ["get", "name_en"], name];
+  return {
+    id: "deep-field/" + (pm ? "pm" : "omt") + "/places", type: "symbol",
+    source: set, "source-layer": pm ? "places" : "place",
+    filter: ["all", ["has", "name"], ["==", ["geometry-type"], "Point"]],
+    layout: {
+      "text-field": ["case", ["==", name, english], name, ["concat", name, "\n", english]],
+      "text-font": ["Arial", "Helvetica Neue", "sans-serif"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 1, 11, 5, 13, 11, 15],
+      "text-max-width": 12, "text-padding": 5, "text-line-height": 1.12,
+      "symbol-sort-key": ["coalesce", ["get", pm ? "min_zoom" : "rank"], 10],
+    },
+    paint: {"text-color": COLORS.label, "text-halo-color": COLORS.halo, "text-halo-width": 1.4},
+  };
+}
+
+function landscape(set: BasemapSet): Draft {
+  const pm = set === "protomaps";
+  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/landcover", type: "fill",
+    source: set, "source-layer": "landcover",
+    filter: ["in", ["get", pm ? "kind" : "class"], ["literal", ["forest", "wood", "grass", "park"]]],
+    paint: {"fill-color": COLORS.forest, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0, 6, 0.82]}};
+}
+
+function roads(set: BasemapSet): Draft {
+  const pm = set === "protomaps";
+  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/roads", type: "line",
+    source: set, "source-layer": pm ? "roads" : "transportation",
+    filter: ["in", ["get", pm ? "kind" : "class"],
+      ["literal", ["highway", "major_road", "medium_road", "minor_road", "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "street", "service"]]],
+    paint: {"line-color": COLORS.road,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.35, 8, 0.85, 13, 1.8, 16, 3],
+      "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0, 6, 0.65, 12, 0.9]}};
 }
 
 /** The Protomaps layers (basemap schema 4): earth, water, boundaries. */
@@ -146,6 +191,7 @@ export function protomapsLayers(mode: BasemapMode): Layer[] {
       filter: POLYGONS,
       paint: { "fill-color": COLORS.land },
     },
+    landscape("protomaps"),
     {
       // Oceans, lakes, rivers and reservoirs; not reefs, which are kept apart in the same layer.
       id: "deep-field/pm/water",
@@ -172,6 +218,7 @@ export function protomapsLayers(mode: BasemapMode): Layer[] {
       ],
       paint: COAST,
     },
+    roads("protomaps"),
     {
       id: "deep-field/pm/border",
       type: "line",
@@ -193,6 +240,7 @@ export function protomapsLayers(mode: BasemapMode): Layer[] {
       ],
       paint: DASHED_BORDER,
     },
+    placeLabels("protomaps"),
   ]);
 }
 
@@ -206,6 +254,7 @@ export function openMapTilesLayers(mode: BasemapMode): Layer[] {
       type: "background",
       paint: { "background-color": COLORS.land },
     },
+    landscape("openmaptiles"),
     {
       id: "deep-field/omt/water",
       type: "fill",
@@ -222,6 +271,10 @@ export function openMapTilesLayers(mode: BasemapMode): Layer[] {
       filter: ["all", POLYGONS, ["in", ["get", "class"], ["literal", ["ocean", "lake"]]]],
       paint: COAST,
     },
+    {id: "deep-field/omt/waterway", type: "line", source, "source-layer": "waterway",
+      paint: {"line-color": COLORS.river, "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 15, 2.2]}},
+    {id: "deep-field/omt/buildings", type: "fill", source, "source-layer": "building", paint: {"fill-color": COLORS.building}},
+    roads("openmaptiles"),
     {
       // Country borders on land; sea borders are not drawn.
       id: "deep-field/omt/border",
@@ -239,6 +292,7 @@ export function openMapTilesLayers(mode: BasemapMode): Layer[] {
       filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1], ["==", ["get", "disputed"], 1]],
       paint: DASHED_BORDER,
     },
+    placeLabels("openmaptiles"),
   ]);
 }
 
