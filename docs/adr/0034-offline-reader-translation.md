@@ -12,7 +12,7 @@ For the frozen reader, evaluate Mozilla's released English-target models in a se
 
 A fresh reviewed publisher policy for the article's exact hostname is required both before model input and when joining an output to a row. Store the reviewed robots bytes and digest privately. RSL and TDM reservations are withheld pending interpretation. Inputs without a matching outlet or known source language stay original. Model output is treated as untrusted display text and passes the shared sanitizer and a conservative surface filter. A rejected or missing gloss leaves the original title intact.
 
-Language-wide approval uses the phase's adequacy study, tied to the model revision. A private frozen walkthrough can also admit exact individually reviewed outputs, tied to a hash of the language, revision, source and translation. An assessment below the floor withholds that language. Source text, model output, policies and walkthrough evidence stay local. The unchanged basemap and point shards can serve either replay.
+Language-wide approval uses the phase's adequacy study, tied to the model revision. A private frozen walkthrough can also admit exact individually reviewed outputs, tied to a hash of the language, revision, source and translation. An assessment below the floor withholds that language. Source text, model output, policies and walkthrough evidence stay local. The unchanged basemap and point shards can serve either replay. The regular publisher can join the same precomputed results from an optional local catalogue. A catalogue can be prepared directly from a loaded interval. The publisher refreshes it before a pass and drops stale or missing outlet permissions.
 
 ## Alternatives and prior
 

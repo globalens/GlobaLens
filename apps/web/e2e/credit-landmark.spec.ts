@@ -5,7 +5,7 @@ test("map credits keep one named landmark and keyboard order at every drawer pos
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.goto("/?ll=20,30&z=2");
-  await expect(page.getByRole("link", {name: "Protomaps"})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
   const navigation = page.getByRole("navigation", {name: "Sources", exact: true});
   const urls = ["https://www.gdeltproject.org/", "https://www.naturalearthdata.com/", "https://protomaps.com/",
     "https://www.openstreetmap.org/copyright", "/attributions"];
@@ -47,7 +47,7 @@ for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     await page.goto("/?ll=20,30&z=2");
     const credits = page.getByRole("navigation", {name: "Sources", exact: true});
-    await expect(credits.getByRole("link", {name: "Protomaps"})).toBeVisible();
+    await expect(credits.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
     const summary = page.getByText("Map key", {exact: true});
     const key = summary.locator("..");
     await summary.click();

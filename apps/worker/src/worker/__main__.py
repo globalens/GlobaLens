@@ -133,7 +133,14 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     with connect(dsn) as conn:
-        return publisher.serve(conn, store, stop, healthcheck_url=ping)
+        catalogue = os.environ.get("GL_TRANSLATION_CATALOGUE")
+        return publisher.serve(
+            conn,
+            store,
+            stop,
+            healthcheck_url=ping,
+            translation_catalogue=Path(catalogue) if catalogue else None,
+        )
 
 
 if __name__ == "__main__":

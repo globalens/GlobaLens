@@ -18,13 +18,14 @@ from gdelt.title import title_hash
 from worker import manifest
 from worker.dataplane import object_key
 from worker.shards import Article, point_shard, title_shards
+from worker.translation import Gloss
 
 from apps.jobs.translation.__main__ import approved, draft
 from apps.jobs.translation.gloss import review_key
+from apps.jobs.translation.input import Title
 from apps.jobs.translation.install import LOCK
 from apps.jobs.translation.policy import Policies
-from apps.jobs.translation.replay import Replay, Title
-from apps.jobs.translation.shard import Gloss
+from apps.jobs.translation.replay import Replay
 
 DATE = datetime(2026, 11, 10, tzinfo=UTC)
 TITLE = "El parque abre"
@@ -81,18 +82,25 @@ def fixture(root: Path) -> Replay:
 
 def policies(root: Path, *, reserve_all: bool = False) -> Policies:
     documents = {
-        "ok.example": "User-agent: *\nDisallow: /private",
+        "ok.example": (
+            "User-agent: *\nAllow: /\nDisallow: /private\n"
+            "Disallow: /old/*/wire$\nAllow: /private/public"
+        ),
         "reserved.example": "User-agent: *\nContent-Signal: search=yes, ai-input=no",
         "tdm.example": "User-agent: *\nTDM-Reservation: 1",
         "rsl.example": "User-agent: *\nLicense: https://rsl.example/rights.xml",
     }
     snapshot = {}
+    headers = "HTTP/2 200\nContent-Type: text/plain\n"
+    (root / "headers.txt").write_text(headers)
     for host, text in documents.items():
         (root / host).write_text(text)
         snapshot[host] = {
             "checked_on": "2026-11-10",
             "reserved": reserve_all,
             "robots": host,
+            "headers": "headers.txt",
+            "headers_sha256": hashlib.sha256(headers.encode()).hexdigest(),
             "sha256": hashlib.sha256(text.encode()).hexdigest(),
         }
     filename = root / "policies.json"
@@ -105,7 +113,10 @@ def test_reserved_or_missing_or_wrong_host_never_enters_translation(tmp_path: Pa
     for host in ("reserved.example", "tdm.example", "rsl.example", "sub.ok.example"):
         assert not policy.permits(Title("es", TITLE, host, f"https://{host}/news"))
     assert not policy.permits(Title("es", TITLE, "ok.example", "https://ok.example/private/a"))
-    assert policy.permits(Title("es", TITLE, "ok.example", "https://ok.example/news"))
+    for path in ("/news", "/private/public/page", "/old/p/wire-archive"):
+        assert policy.permits(Title("es", TITLE, "ok.example", "https://ok.example" + path))
+    for path in ("/old/path/wire", "/%70rivate/a"):
+        assert not policy.permits(Title("es", TITLE, "ok.example", "https://ok.example" + path))
 
 
 def test_no_model_process_starts_when_every_outlet_is_reserved(tmp_path: Path):
@@ -165,3 +176,123 @@ def test_unreviewed_or_changed_candidates_are_withheld(tmp_path: Path):
     item["text"] = "The park closes"
     source.write_text(json.dumps(item))
     assert not approved([source], {key}, {})
+
+
+def test_current_catalogue_fails_closed_on_missing_or_stale_outlet_policy(tmp_path: Path):
+    from worker.translation import CatalogueFile, row_key
+
+    es = from_srclc("spa")
+    assert es
+    path = tmp_path / "catalogue.json"
+    file = CatalogueFile(path)
+    when = date(2026, 11, 10)
+    assert not file.current(when).rows
+    key = row_key("es", TITLE, "https://ok.example/news")
+    doc = {
+        "v": 1,
+        "outlets": {"ok.example": {"reserved": False, "checked_on": "2026-11-10"}},
+        "rows": {key: ["ok.example", "The park opens", "test", False]},
+    }
+    path.write_text(json.dumps(doc))
+    assert file.current(when).get(es.index, TITLE, "https://ok.example/news", "ok.example")
+    assert not file.current(when).get(es.index, TITLE, "https://ok.example/mirror", "ok.example")
+    assert not file.current(date(2026, 11, 18)).rows
+    doc["outlets"] = {}
+    path.write_text(json.dumps(doc))
+    assert not file.current(when).rows
+    path.write_text("{")
+    assert not file.current(when).rows
+
+
+def test_policy_header_reservation_stops_model_input(tmp_path: Path):
+    policies(tmp_path)
+    headers = "HTTP/2 200\nTDM-Reservation: 1\n"
+    (tmp_path / "headers.txt").write_text(headers)
+    path = tmp_path / "policies.json"
+    doc = json.loads(path.read_text())
+    for record in doc.values():
+        record["headers_sha256"] = hashlib.sha256(headers.encode()).hexdigest()
+    path.write_text(json.dumps(doc))
+    assert not Policies(path, date(2026, 11, 10)).permits(
+        Title("es", TITLE, "ok.example", "https://ok.example/news")
+    )
+
+
+def test_lake_input_can_prepare_glosses_before_a_reader_pointer_exists(tmp_path: Path):
+    from gdelt import parse_gkg
+    from worker import lake
+    from worker.ledger.keys import lake_keys
+
+    from apps.jobs.translation.input import LakeIntervals
+
+    line = [""] * 27
+    line[0:5] = [
+        "20261110000000-T1",
+        "20261110000000",
+        "1",
+        "ok.example",
+        "https://ok.example/news",
+    ]
+    line[10] = "4#Lyon, France#FR#FRB9#69#45.75#4.85#-1445171#58"
+    line[25] = "srclc:spa;eng:GT-SPA 1.0"
+    line[26] = "<PAGE_TITLE>El parque abre</PAGE_TITLE>"
+    parsed = parse_gkg(("\t".join(line) + "\n").encode())
+    facts, display = lake.build(parsed.rows, parsed.stats)
+    keys = lake_keys(Stream.TRANSLATED, DATE, facts, display)
+    for key, data in zip(keys, (facts, display), strict=True):
+        path = tmp_path / key
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+    source = LakeIntervals([tmp_path / keys[0]])
+    assert list(source.titles()) == [Title("es", TITLE, "ok.example", "https://ok.example/news")]
+    (tmp_path / keys[1]).write_bytes(b"changed display")
+    with pytest.raises(ValueError, match="content key"):
+        list(source.titles())
+
+
+def test_offline_review_sheet_displays_arbitrary_titles_as_inert_text(tmp_path: Path):
+    import base64
+    from html.parser import HTMLParser
+
+    from apps.jobs.translation.review import report
+
+    class Scripts(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.scripts: list[str] = []
+            self.in_script = False
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+            if tag == "script":
+                self.scripts.append("")
+                self.in_script = True
+
+        def handle_data(self, data: str):
+            if self.in_script:
+                self.scripts[-1] += data
+
+        def handle_endtag(self, tag: str):
+            if tag == "script":
+                self.in_script = False
+
+    title = "El parque </script><p>abre</p>"
+    item = {
+        "language": "es",
+        "model": "synthetic",
+        "title": title,
+        "text": "The park opens",
+        "key": "0" * 64,
+        "valid": True,
+    }
+    source = tmp_path / "drafts.jsonl"
+    source.write_text(json.dumps(item))
+    dest = tmp_path / "review.html"
+    report([source], dest, 1)
+    page = dest.read_text()
+    parsed = Scripts()
+    parsed.feed(page)
+    data, script = parsed.scripts
+    assert json.loads(data)[0]["title"] == title
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in page
+    assert title not in page

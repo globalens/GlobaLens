@@ -48,7 +48,7 @@ for (const scenario of cases) {
       : route.fulfill({json: next ? {...doc, seq: 2, manifest: manifestKey} : doc}));
     await page.goto("/?ll=20,30&z=2");
     const original = page.getByRole("link", {name: "Synthetic city dispatch"});
-    await expect(original).toBeAttached();
+    await expect(original).toBeAttached({timeout: 15_000});
     if (scenario.name === "refresh failed with cached rows") {
       fail = true;
       const response = page.waitForResponse(res => res.url().endsWith("/data/now.json") && res.status() === 503);

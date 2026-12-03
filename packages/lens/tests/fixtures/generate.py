@@ -13,7 +13,8 @@ import pyarrow as pa
 
 from gdelt.lang import from_srclc
 
-from apps.jobs.translation.shard import Gloss, enrich
+from apps.jobs.translation.shard import enrich
+from worker.translation import Gloss
 from worker.shards import Article, point_shard, read_areas, read_points, title_shards
 
 HERE = Path(__file__).resolve().parent

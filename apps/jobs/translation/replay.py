@@ -8,52 +8,28 @@ import hashlib
 import os
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
-from urllib.parse import urlsplit
 
 import pyarrow as pa
-from gdelt.lang import LANGS
 from worker import manifest
 from worker.dataplane import is_content_key
+from worker.translation import Gloss
 
-from .shard import Gloss, enrich
+from .input import Title, title_of
+from .shard import enrich
 
 _OBJECT = re.compile(
     r"live/dt=\d{4}-\d\d-\d\d/(?:shards|titles|hour|manifest)/[a-f0-9]{32}\.(?:json|arrow)"
 )
 
 
-@dataclass(frozen=True)
-class Title:
-    lang: str
-    text: str
-    host: str
-    url: str
-
-
 def rows(table: Any) -> Iterator[Title | None]:
     for row in table.select(["lang", "title", "url", "outlet"]).to_pylist():
-        url = row["url"]
-        lang = row["lang"]
-        try:
-            origin = urlsplit(url) if isinstance(url, str) else None
-            host = origin.hostname if origin and origin.scheme in {"http", "https"} else None
-        except ValueError:
-            host = None
-        outlet = row["outlet"].lower()
-        if (
-            host
-            and host.removeprefix("www.") == outlet.removeprefix("www.")
-            and isinstance(lang, int)
-            and 0 < lang < len(LANGS)
-        ):
-            yield Title(LANGS[lang].tag, row["title"], host, url)
-        else:
-            yield None
+        yield title_of(row["lang"], row["title"], row["outlet"], row["url"])
 
 
 class Replay:
