@@ -101,7 +101,7 @@ export function Shell({ children }: { children?: ReactNode }) {
   // A populated phone peek reserves its 120 px for the place and first original.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek
+  const clockBlocks = populatedPeek || (!!windowData?.entries.length && displayed && now - displayed.writtenAt > 86_400_000)
     ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
     : [];
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
@@ -109,7 +109,7 @@ export function Shell({ children }: { children?: ReactNode }) {
   return (
     <>
       <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
-        {!reading && <LanguageControls />}
+        {peeking && <LanguageControls />}
       </TopBar>
       <Panel
         ref={panelRef}
@@ -137,7 +137,7 @@ export function Shell({ children }: { children?: ReactNode }) {
                 {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
               </p>}
             </div>
-            {reading && <LanguageControls />}
+            {!peeking && <LanguageControls />}
           </>
         }
         footer={reading ? <Attribution /> : undefined}

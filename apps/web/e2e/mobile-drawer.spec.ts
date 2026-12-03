@@ -26,14 +26,14 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await page.goto("/?ll=20,30&lang=ar&z=" + (highZoom ? 8 : 2));
     const map = page.getByRole("region", { name: "Interactive globe" });
     const key = page.locator("summary").filter({ hasText: "Map key" });
-    const clock = page.locator("summary").filter({ hasText: "Typical crawl lag" });
+    const clock = page.locator("#data-clock-summary");
     const expand = page.getByRole("button", { name: "Show more of the list" });
     const collapse = page.getByRole("button", { name: "Show less of the list" });
     const panel = page.getByRole("complementary", { name: "In the Lens" });
     await expect(map).toBeVisible();
     const position = await page.getByLabel("Lens centre").textContent();
-    const selected = page.getByRole("button", { name: "2 AR" });
-    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    const selected = page.getByRole("combobox", { name: "Source language" });
+    await expect(selected).toHaveValue("ar");
     const box = await clock.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
     await expand.press("Enter");
@@ -45,10 +45,10 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect(key).toBeHidden();
     await page.locator("canvas[tabindex]").evaluate(el => el.focus());
     await expect(collapse).toBeFocused();
-    await expect(page.getByRole("group", { name: "Source language" })).toHaveCount(1);
-    await expect(selected).toHaveAttribute("aria-pressed", "true");
-    const all = page.getByRole("button", { name: "0 All" });
-    await all.click();
+    await expect(page.getByRole("combobox", { name: "Source language" })).toHaveCount(1);
+    await expect(selected).toHaveValue("ar");
+    const all = selected;
+    await all.selectOption("");
     const article = page.getByRole("link", { name: "Synthetic city dispatch" });
     await expect(article).toBeVisible();
     await expect.poll(() => reachable(article)).toBe(true);
@@ -57,7 +57,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
       const link = page.getByRole("link", { name, exact: true });
       await expect.poll(() => reachable(link), {message: name}).toBe(true);
     }
-    const picker = page.getByRole("combobox", { name: "More languages" });
+    const picker = page.getByRole("combobox", { name: "Source language" });
     await picker.focus();
     await expect.poll(() => reachable(picker)).toBe(true);
     await picker.selectOption("uk");
@@ -82,7 +82,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect(key).toBeVisible();
     await expect(page.getByLabel("Lens centre")).toHaveText(position ?? "");
     await expect(picker).toHaveValue("uk");
-    await all.click();
+    await all.selectOption("");
     await expect.poll(() => reachable(article)).toBe(true);
   });
 }

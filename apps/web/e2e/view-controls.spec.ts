@@ -46,6 +46,7 @@ test("number keys filter city lights and area headlines without rereading the po
   expect(titleReads.length).toBe(titles);
   await expect(page.getByRole("button",{name:/Country-level coverage/})).toHaveCount(1);
   await expect.poll(hasLight).toBe(true);
+  await details.locator("summary").click();
   await expect(page.getByText("Typical crawl lag ≈ 2 h")).toBeVisible();
   await page.keyboard.press("0");
   await expect(page.getByText("Typical crawl lag ≈ 1–2 h")).toBeVisible();
@@ -62,7 +63,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   const center = page.getByLabel("Lens centre");
   const radius = page.getByLabel("Lens radius");
   await expect(center).toHaveText("50.45° N 30.52° E");
-  await expect(page.getByRole("combobox",{name:"More languages"})).toHaveValue("uk");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("uk");
   const initialRadius = await radius.innerText();
   const length = await page.evaluate(() => history.length);
   await globe.press("[");
@@ -78,7 +79,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   await expect(globe).toBeVisible({timeout:15_000});
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(radius).toHaveText(afterZoom);
-  await expect(page.getByRole("button",{name:"5 RU"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("ru");
   // An existing history entry belongs to the router. Back/forward must restore each view.
   await page.evaluate(() => {
     const u = new URL(location.href); u.searchParams.set("ll","-5,20"); u.searchParams.set("lang","fr");
@@ -88,7 +89,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   await expect(center).toHaveText("50.45° N 30.52° E");
   await page.goForward();
   await expect(center).toHaveText("5.00° S 20.00° E");
-  await expect(page.getByRole("button",{name:"3 FR"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("fr");
   await page.keyboard.press("4");
   expect(await page.evaluate(() => history.state.report)).toBe("preserved");
 });

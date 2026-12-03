@@ -5,7 +5,7 @@ export const ORIGIN = "http://127.0.0.1:4321";
 export const STRINGS = {
   failed: "Couldn’t load the latest data.",
   retry: "Retry",
-  noWebgl: "The SVG globe stays, with this list.",
+  noWebgl: "This browser can show the globe as a still image.",
   paused: "Live updates paused; history and cached pages still work",
 };
 

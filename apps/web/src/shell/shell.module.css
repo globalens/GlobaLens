@@ -217,39 +217,28 @@
   }
 }
 
-.languages {
-  display: flex; align-items: center; gap: 4px; margin-inline-start: auto;
-  min-width: 0; overflow-x: auto; scrollbar-width: thin;
-}
-.languages > * { flex: none; }
-.languages abbr { text-decoration: none; }
+.languages { display: inline-flex; max-width: 100%; min-width: 0; }
 .languages select {
-  max-width: 110px; height: 32px; border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-text-2);
+  max-inline-size: 100%;
+  inline-size: 9.6em;
+  min-block-size: 32px;
+  padding-inline: 7px 3px;
+  color: var(--color-text-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: 4px;
+  background: var(--color-surface-1);
   font: var(--type-caption);
+  cursor: pointer;
 }
-.clocks { flex: none; }
-.lag { margin-inline-start: 7px; padding-inline-start: 7px; border-inline-start: 1px solid var(--color-border-strong); }
-@media (max-width: 1050px) {
-  .languages {
-    position: fixed; inset-inline: calc(var(--gl-inset-left) + 10px) 10px;
-    inset-block-start: calc(var(--gl-inset-top) + 6px);
-    width: max-content; max-width: calc(100% - var(--gl-inset-left) - 20px);
-    padding: 3px; background: rgb(7 10 16 / 92%); border-radius: 6px;
-  }
-  .clocks { margin-inline-start: auto; }
-}
+.clocks { flex: 0 1 auto; margin-inline-start: auto; min-width: 0; }
+.panel > header > .languages { margin-block-start: 12px; }
 @media (max-width: 767px) {
-  .clocks { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  .clocks .lag { display: block; border: 0; margin: 0; padding: 0; color: var(--color-text-3); }
+  .clocks { max-width: 100%; }
   .clocks summary > span {
     max-width: 100%; min-height: 32px; padding: 2px 7px; gap: 5px;
     font: var(--type-caption); white-space: normal; letter-spacing: normal; text-transform: none;
   }
-  .panel .languages {
-    position: static; width: auto; max-width: none; margin: 0; padding: 3px 16px 8px;
-    background: none; scroll-padding-inline: 16px;
-  }
+  .panel > header > .languages { margin: 0 16px 8px; }
   .panel > footer {
     display: block; padding: 6px 16px max(6px, env(safe-area-inset-bottom));
   }
@@ -288,3 +277,55 @@
 }
 .clockDetail p { margin: 0; }
 .clockDetail p + p { margin-block-start: 6px; }
+
+/* A warm reading surface keeps the headline hierarchy distinct from the night map. */
+.panel {
+  --color-text-1: #192322;
+  --color-text-2: #364743;
+  --color-text-3: #54615b;
+  --color-divider: #c8c9ba;
+  --color-border-subtle: #cbcdbe;
+  --color-border-strong: #a1a798;
+  --color-border-control: #6e776b;
+  --color-surface-1: #f3f2e8;
+  --color-surface-2: #e7e8db;
+  --color-surface-3: #d8ddca;
+  --color-lens-300: #39591b;
+  --color-lens-500: #355615;
+  --color-lens-700: #536b34;
+  --color-warning: #6e4516;
+  background: var(--color-surface-1);
+  color: var(--color-text-1);
+}
+.panel > header { background: var(--color-surface-1); }
+.panelHeading { overflow-wrap: anywhere; }
+.brand { font: 550 24px/1 var(--font-chrome); letter-spacing: -.055em; }
+.brandMark { height: 20px; width: 20px; border-width: 1px; }
+.brandMark::after {
+  inset: 3px 6px; height: auto; width: auto; margin: 0;
+  border: 1px solid var(--color-lens-500); border-radius: 50%; background: transparent;
+  transform: rotate(26deg);
+}
+.brandMark::before {
+  content: ""; position: absolute; inset: 8px 0 auto; border-block-start: 1px solid var(--color-lens-500);
+  transform: rotate(-12deg);
+}
+.topBar { padding-inline: clamp(14px, 2vw, 28px); background: #101716; }
+.eyebrow { color: var(--color-text-3); letter-spacing: .13em; }
+.place { font: 480 clamp(28px, 3.5vw, 48px)/1.03 var(--font-chrome); letter-spacing: -.045em; margin-block-start: 8px; }
+@media (min-width: 768px) {
+  .panel > header { padding: 24px 22px 14px; }
+}
+@media (max-width: 767px) {
+  .topBar {
+    min-height: calc(var(--layout-top-bar) + env(safe-area-inset-top));
+    padding: max(5px, env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 5px max(10px,env(safe-area-inset-left));
+    justify-content: space-between;
+  }
+  .topBar .clocks { margin-inline-start: 0; }
+  .place { font-size: 30px; }
+  .topBar .languages select { inline-size: 8em; padding-inline-start: 3px; }
+  [data-detent="peek"] .place { color: var(--color-text-1); font-weight: 600; }
+  .panel > footer { background: var(--color-surface-2); }
+  .panel .attribution { color: var(--color-text-2); }
+}
