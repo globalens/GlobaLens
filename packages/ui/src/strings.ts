@@ -33,7 +33,7 @@ export const strings = {
     alt: "Globe",
     region: "Globe",
     interactive: "Interactive globe",
-    instructions: "Use the arrow keys to move. Press [ to see a smaller area or ] to see a larger area.",
+    instructions: "Use the arrow keys to move. Hold Shift to move farther. Press [ for a smaller area or ] for a larger area.",
     radius: "Lens radius",
     mapHeadline: "Headline at this point",
     explore: "Turn the globe to read another place",
