@@ -29,3 +29,39 @@ The production renderer still needs an integration check that its unprojected ce
 ## Tool choice
 
 Turf's distance API works in geographical coordinates and computes haversine distance. This package already receives Cartesian columns and also needs a GPU attribute buffer. Native typed arrays and a squared chord supply both representations without converting each candidate back to longitude and latitude. Haversine remains the independent reference in tests. [Turf distance](https://turfjs.org/docs/api/distance)
+
+## From selected city rows to title objects
+
+The city query supplies validated, immutable point columns. For each row of the chosen language,
+`selectPointRows` computes the same squared chord as `containsRow` once. A row on any threshold
+is inside that band. The local boundary is the smaller of one ninth of the full squared chord
+and the chord for 75 km. The nearby boundary uses half the squared chord and the chord for
+450 km. These fractions match the reader's existing ranking rule. The enclosing cap covers
+the remaining band.
+
+A byte at each original row records its band. Zero means outside the chosen cap or language.
+For each of the 122 H3 base cells, the kernel retains the closest band and newest matching interval.
+It sorts occupied cells by ascending band, descending interval and ascending cell number. The
+first eligible title request therefore uses the same cell as the scalar query, including ties in
+compacted hours. Existing title reads still enforce their own byte allowance.
+
+A title carries an unsigned interval and article key. `findSelectedRow` binary-searches their
+lexicographic order, then walks backwards across equal identities until it finds a selected row.
+This reproduces the previous last-matching-row rule. Already sorted wire rows use their original
+positions. Unordered shards get a stable ordinal array on the first title lookup. The weak cache
+follows the immutable identity columns and can be collected with them. Geographic distances
+can use the returned original row.
+
+The page computes a newly seen point window locally. Large windows also initialize a dedicated
+worker holding copies of the input columns. Later caps on the same window send only the cap and
+language. The worker transfers each result's band and cell buffers back to the page. The buffers
+used by the renderer and the title join stay owned by the page. A unique request ID routes each
+reply. The window version rejects stale registrations, an aborted request discards its reply,
+and a failed or unresponsive worker falls back to the same kernel on the page.
+
+`selection.test.ts` compares row membership, all three bands, exact identities and cell order with
+an independent scalar implementation across seeded windows. It exercises the poles, date line,
+duplicate keys, unordered rows, full and empty caps, the unsigned integer limit and boundary ties.
+The browser benchmark uses the same exported worker, times the setup clone separately, and
+includes the result transfer in each warm query. Reproduce it with the instructions in
+[the benchmark guide](../../../../bench/README.md#lens-selection-and-worker-transfer).

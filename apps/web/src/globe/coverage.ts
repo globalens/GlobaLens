@@ -6,6 +6,9 @@ import type { NowDoc } from "../data/now";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 
+import { latestEdition, readEdition, writeEdition, type Edition } from "../reader/edition";
+import { replaceView } from "./view-state";
+
 export type Coverage = PointWindow<DecodedPointShard>;
 export type CoverageEntry = PointWindowEntry<DecodedPointShard>;
 const vectors = new WeakMap<DecodedPointShard, Float32Array>();
@@ -21,13 +24,25 @@ export function vectorsFor({data}: CoverageEntry): Float32Array {
 }
 
 export function useCoverage(now: NowDoc | null) {
+  const [selection, setSelection] = useState<Edition>(latestEdition);
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    const restore = () => { setSelection(readEdition(new URL(location.href))); setRestored(true); };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  const selectEdition = useCallback((next: Edition) => {
+    setSelection(next);
+    replaceView(url => writeEdition(url, next));
+  }, []);
   const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const previous = useRef<Coverage | null>(null);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
   useEffect(() => {
-    if (!now) return;
+    if (!now || !restored) return;
     const pointer = now;
     const abort = new AbortController();
     const media = window.matchMedia("(max-width: 767px)");
@@ -47,7 +62,7 @@ export function useCoverage(now: NowDoc | null) {
           import("../data/point-window"), import("@globalens/lens/point-shard"),
         ]);
         const next = await loadPointWindow({
-          base, now: pointer, signal, previous: previous.current,
+          base, now: pointer, selection, signal, previous: previous.current,
           maxPoints: media.matches ? 100_000 : 300_000, decode: decodePointShard,
         });
         if (signal.aborted || current !== version) return;
@@ -66,6 +81,9 @@ export function useCoverage(now: NowDoc | null) {
       abort.abort();
       media.removeEventListener("change", load);
     };
-  }, [now, attempt]);
-  return { windowData: snapshot?.windowData ?? null, shownNow: snapshot?.now ?? null, failed, retry };
+  }, [now, attempt, selection, restored]);
+  const matches = snapshot?.windowData.selection?.at === selection.at &&
+    snapshot.windowData.selection.span === selection.span;
+  return { selection, selectEdition, hours:snapshot?.windowData.hours ?? [],
+    windowData:matches ? snapshot.windowData : null, shownNow: snapshot?.now ?? null, failed, retry };
 }
