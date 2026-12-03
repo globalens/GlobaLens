@@ -1,12 +1,16 @@
 // Loaded after the SVG paints. The first route contains neither the renderer nor the worker.
 import { deepFieldStyle, pinnedUrls, watchBasemap, type BasemapMode } from "@globalens/basemap";
 import { strings } from "@globalens/ui";
-import { addProtocol, getVersion, Map as LibreMap, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
+import { addProtocol, getVersion, Map as LibreMap, Marker, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
-import type { CoverageEntry } from "./coverage";
+import { vectorsFor, type CoverageEntry } from "./coverage";
+import { nearbyCity } from "./places";
+import { coordinatesAt } from "./news-point";
+import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
+import styles from "./stage.module.css";
 import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
 import { readView, replaceView, withCamera } from "./view-state";
@@ -28,6 +32,9 @@ interface Options {
   center: [number, number];
   onAreas(codes: readonly AreaCode[]): void;
   onPlace(name: string | null): void;
+  onPreview(point: StoryPoint | null, pinned: boolean): void;
+  onPick(id: StoryId | null): void;
+  onExplore(): void;
   onCamera(sample: CameraSample, moving: boolean): void;
   onReady(ready: boolean): void;
   onMode(mode: BasemapMode): void;
@@ -38,11 +45,15 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode }: Options) {
+export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
+  // Preserve full-resolution text and controls. Only the map’s pixel budget changes on
+  // compact screens, where a 3x canvas would shade four times as many pixels as 1.5x.
+  const compact = matchMedia("(max-width: 767px)");
+  const mapDpr = () => compact.matches ? Math.min(devicePixelRatio, 1.5) : devicePixelRatio;
   const map = new LibreMap({
-    container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
+    pixelRatio: mapDpr(), container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
     dragRotate: false, touchPitch: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
@@ -55,6 +66,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     } as StyleSpecification,
     locale: { "Map.Title": strings.globe.interactive, "Map.Description": strings.globe.instructions },
   });
+  const updateDpr = () => map.setPixelRatio(mapDpr());
+  compact.addEventListener("change", updateDpr);
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.getCanvas().setAttribute("aria-label", strings.globe.interactive);
@@ -68,8 +81,50 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let language: number | null = initial.language;
   let lastLanguage: number | null | undefined;
   let moved = false;
+  let lastMovingSample = -Infinity;
+  let lastCity: {longitude:number; latitude:number; name:string | null} | null = null;
   let lastCamera: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
+
+  let openingCenter = center;
+  let navigationStarted = !!initial.center;
+  let preview: StoryPoint | null = null;
+  let pinned = false;
+  let hoverTimer: number | undefined;
+  let marker: Marker | null = null;
+
+  function highlight(point: StoryPoint | null) {
+    if (!point) { marker?.remove(); marker = null; return; }
+    const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+    if (!marker) {
+      const element = document.createElement("div");
+      element.className = styles.marker ?? "";
+      element.setAttribute("aria-hidden","true");
+      marker = new Marker({element, opacityWhenCovered:"0"}).setLngLat([longitude, latitude]).addTo(map);
+    } else marker.setLngLat([longitude, latitude]);
+  }
+  function inspect(point: StoryPoint | null, pin: boolean) {
+    window.clearTimeout(hoverTimer);
+    if (pinned === pin && point?.entry === preview?.entry && point?.row === preview?.row) return;
+    pinned = pin;
+    preview = point;
+    highlight(point);
+    onPreview(point, pin);
+    if (pin || !point) onPick(point ? storyId(point) : null);
+  }
+  function openPoint(point: StoryPoint) {
+    const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+    navigationStarted = true;
+    onExplore();
+    map.jumpTo({center:[longitude, latitude]});
+    inspect(point, true);
+  }
+  function clearHover() {
+    window.clearTimeout(hoverTimer);
+    if (!pinned && preview) inspect(null, false);
+    map.getCanvas().style.cursor = "";
+  }
+  map.getCanvas().addEventListener("mouseleave",clearHover);
 
   function drawLights(camera: CameraSample) {
     if (!lights || (lastCamera?.longitude === camera.longitude && lastCamera.latitude === camera.latitude &&
@@ -103,7 +158,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   function fitAperture(targetKm: number) {
     for (let i = 0; i < 12; i++) {
       const { radiusKm, zoom } = sample();
-      if (!(radiusKm > 0) || Math.abs(radiusKm - targetKm) < 0.2) break;
+      if (!(radiusKm > 0) || Math.abs(radiusKm - targetKm) < Math.min(0.2, targetKm * 0.01)) break;
       const change = Math.max(-2, Math.min(2, Math.log2(radiusKm / targetKm)));
       map.setZoom(zoom + change);
       if (map.getZoom() === zoom) break;
@@ -115,9 +170,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     adjusting = true;
     const { radiusKm } = sample();
     if (radiusKm > MAX_APERTURE_KM + 0.2) fitAperture(MAX_APERTURE_KM);
-    if (radiusKm < 25 - 0.2) fitAperture(25);
+    if (radiusKm < 1 - 0.02) fitAperture(1);
     adjusting = false;
     const camera = sample();
+    lastMovingSample = -Infinity;
     drawLights(camera);
     onCamera(camera, false);
     if (moved) {
@@ -128,7 +184,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
       onAreas(view.codes);
-      onPlace(view.place);
+      if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
+        lastCity = {longitude:camera.longitude, latitude:camera.latitude, name:nearbyCity(camera.longitude, camera.latitude)?.name ?? null};
+      }
+      onPlace(lastCity.name ?? view.place);
     }
   }
 
@@ -147,13 +206,18 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     moved = false;
     map.stop();
     map.resize();
-    map.jumpTo({center: saved.center ?? center, zoom: saved.zoom ?? 2});
+    map.jumpTo({center: saved.center ?? openingCenter, zoom: saved.zoom ?? 2});
     if (saved.zoom === null) fitAperture(MAX_APERTURE_KM);
     adjusting = false;
     settle();
   }
 
-  window.addEventListener("popstate", restore);
+  const restoreHistory = () => {
+    navigationStarted = !!readView(new URL(location.href)).center;
+    inspect(null, false);
+    restore();
+  };
+  window.addEventListener("popstate", restoreHistory);
   const resize = new ResizeObserver(align);
   resize.observe(viewport);
   map.once("style.load", () => {
@@ -171,6 +235,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
         "line-opacity":["interpolate", ["linear"], ["zoom"], 0, 0.55, 3, 0.4, 5, 0]}});
     washes = createWashes(map);
     washes.update(entries, language);
+    map.moveLayer("graticule");
+    map.moveLayer("deep-field/pm/places");
     lights = createLights(map);
     loaded = true;
     restore();
@@ -180,23 +246,101 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   map.on("idle", () => {
     if (loaded) { onReady(watch?.mode !== "none"); settle(); }
   });
+  map.on("movestart", event => {
+    // MapLibre emits movestart for canvas resize as well as navigation. Rotation or
+    // a drawer change preserves a pinned story at its geographic point.
+    if (event.originalEvent && event.originalEvent.type !== "resize" && !adjusting) {
+      navigationStarted = true;
+      onExplore();
+      inspect(null, false);
+    } else clearHover();
+  });
   map.on("move", () => {
     if (!loaded || adjusting) return;
     moved = true;
+    // MapLibre animates continuously. Sampling the projected ring and rebuilding per-shard
+    // uniforms on every touch event needlessly competes with placement and tile drawing.
+    // Settle always publishes the exact final projection.
+    const now = performance.now();
+    if (now - lastMovingSample < (compact.matches ? 50 : 24)) return;
+    lastMovingSample = now;
     const camera = sample();
     drawLights(camera);
     onCamera(camera, true);
   });
   map.on("moveend", settle);
   map.on("webglcontextlost", () => onReady(false));
-  map.on("click", (event) => map.jumpTo({ center: event.lngLat }));
+  map.on("mousemove", event => {
+    if (pinned || map.isMoving()) return;
+    window.clearTimeout(hoverTimer);
+    const {x,y} = event.point;
+    hoverTimer = window.setTimeout(() => {
+      const point = lights?.pick(x,y,6) ?? null;
+      map.getCanvas().style.cursor = point ? "pointer" : "";
+      inspect(point, false);
+    }, 110);
+  });
+  map.on("click", event => {
+    navigationStarted = true;
+    onExplore();
+    const point = lights?.pick(event.point.x,event.point.y,9);
+    if (point) openPoint(point);
+    else { inspect(null, false); map.jumpTo({center:event.lngLat}); }
+  });
   const keyboard = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key.startsWith("Arrow") || ["[","]","+","-","="].includes(event.key)) { navigationStarted = true; onExplore(); }
+    if (event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.shiftKey ? 72 : 8;
+      const x = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+      const y = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+      map.panBy([x, y], {duration:0}, {originalEvent:event});
+      return;
+    }
+    if (event.key === "Escape") { inspect(null, false); return; }
     if (event.key !== "[" && event.key !== "]") return;
     event.preventDefault();
     map.setZoom(map.getZoom() + (event.key === "[" ? 0.5 : -0.5));
   };
   map.getCanvas().addEventListener("keydown", keyboard);
-  return { setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
+  return {
+    setOpening(longitude: number, latitude: number) {
+      if (navigationStarted || readView(new URL(location.href)).center) return;
+      openingCenter = [longitude, latitude];
+      if (loaded) {
+        adjusting = true;
+        map.jumpTo({center:openingCenter});
+        fitAperture(MAX_APERTURE_KM);
+        adjusting = false;
+        settle();
+      }
+    },
+    goToPlace(longitude: number, latitude: number) {
+      navigationStarted = true;
+      onExplore();
+      inspect(null, false);
+      map.jumpTo({center:[longitude, latitude], zoom:5});
+      if (!loaded) replaceView(url => withCamera(url, {longitude,latitude,zoom:5}));
+    },
+    showStory(id: StoryId) {
+      const point = findStoryPoint(entries,id);
+      if (!point) return false;
+      openPoint(point);
+      return true;
+    },
+    highlightStory(id: StoryId | null) {
+      highlight(id ? findStoryPoint(entries,id) : preview);
+    },
+    dismiss() { inspect(null, false); map.getCanvas().focus({preventScroll:true}); },
+    zoomBy(delta: number) { navigationStarted = true; onExplore(); map.setZoom(map.getZoom() + delta); },
+    setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
+    if (preview) {
+      const retained = next.includes(preview.entry) ? preview : findStoryPoint(next, storyId(preview));
+      if (!retained || selectedLanguage !== null && retained.entry.data.points.lang[retained.row] !== selectedLanguage) inspect(null, false);
+      else if (retained !== preview) inspect(retained, pinned);
+    }
     language = selectedLanguage;
     entries = next;
     if (loaded) {
@@ -206,7 +350,11 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     }
   }, destroy() {
     resize.disconnect();
-    window.removeEventListener("popstate", restore);
+    compact.removeEventListener("change", updateDpr);
+    window.removeEventListener("popstate", restoreHistory);
+    window.clearTimeout(hoverTimer);
+    marker?.remove();
+    map.getCanvas().removeEventListener("mouseleave",clearHover);
     watch?.stop();
     lights?.destroy();
     map.getCanvas().removeEventListener("keydown", keyboard);

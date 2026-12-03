@@ -83,11 +83,7 @@ function setOf(event: unknown): BasemapSet | undefined {
 /** The first layer above the basemap, which OpenMapTiles' layers go below, if there is one. */
 function layerAboveBasemap(map: MapLike): string | undefined {
   const ids = (map.getStyle()?.layers ?? []).map((layer) => layer.id);
-  let last = -1;
-  ids.forEach((id, index) => {
-    if (BASEMAP_IDS.has(id)) last = index;
-  });
-  return ids[last + 1];
+  return ids.find(id => !BASEMAP_IDS.has(id));
 }
 
 function place(map: MapLike, layer: Layer): void {
@@ -108,7 +104,7 @@ export function watchBasemap(map: MapLike, options: WatchOptions = {}): BasemapW
     if (map.getSource(SOURCE_IDS.openmaptiles) !== undefined) return;
     map.addSource(SOURCE_IDS.openmaptiles, openFreeMapSource());
     const before = layerAboveBasemap(map);
-    for (const layer of openMapTilesLayers(mode)) map.addLayer(layer, before);
+    for (const layer of openMapTilesLayers(mode)) map.addLayer(layer, layer.type === "symbol" ? undefined : before);
   }
 
   function fail(set: BasemapSet): void {

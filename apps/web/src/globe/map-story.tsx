@@ -1,0 +1,54 @@
+"use client";
+
+import { directionOf, langByIndex, strings } from "@globalens/ui";
+import { useEffect, useRef, useState } from "react";
+import { TitleCache } from "../lens/title-cache";
+import type { CityTitle } from "@globalens/lens/title-table";
+import { pointTitleQuery, type StoryPoint } from "./story-point";
+import styles from "./stage.module.css";
+
+let lastCache: TitleCache | null = null;
+
+export function MapStory({base, point, pinned, close}: {base:string; point:StoryPoint; pinned:boolean; close:()=>void}) {
+  const [row, setRow] = useState<CityTitle | null>(null);
+  const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "ready">("loading");
+  const {entry, row:pointRow} = point;
+  const advance = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    if (lastCache?.base !== base) lastCache = new TitleCache(base);
+    const query = pointTitleQuery(base, {entry,row:pointRow}, lastCache);
+    let reading = false;
+    advance.current = () => {
+      if (reading || request.signal.aborted) return;
+      reading = true;
+      setStatus("loading");
+      query.next(request.signal).then(page => {
+        if (request.signal.aborted) return;
+        const match = page.rows[0] ?? null;
+        setRow(match);
+        setStatus(match ? "ready" : page.more ? "more" : "missing");
+      }).catch(() => { if (!request.signal.aborted) setStatus("error"); })
+        .finally(() => { reading = false; });
+    };
+    advance.current();
+    return () => { request.abort(); advance.current = null; };
+  }, [base, entry, pointRow]);
+  const lang = langByIndex(row?.lang ?? -1)?.tag ?? "und";
+  const dir = directionOf(lang);
+  const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
+  const link = row?.url && /^https?:\/\//i.test(row.url) ? row.url : null;
+  return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}>
+    <div className={styles.storyLabel}><span>{strings.globe.mapHeadline}</span>
+      {pinned && <button type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
+    </div>
+    {row ? <>
+      {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
+        : <p lang={lang} dir={dir}>{title}</p>}
+      {row.outlet && <bdi>{row.outlet}</bdi>}
+    </> : status === "more" || status === "error" ? <>
+      <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
+      {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
+    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}
+  </aside>;
+}
