@@ -53,7 +53,9 @@ test("a syndicated headline can insert a short description without becoming a se
   news.add(story(1,"City ferry resumes service after inspectors approve the winter timetable"));
   news.add(story(2,"City ferry on the northern route resumes service after inspectors approve the winter timetable"));
   news.add(story(3,"City ferry may resume service after inspectors approve the winter timetable"));
-  expect(news.ranked().map(r => r.copies)).toEqual([1,0]);
+  expect(news.ranked()).toHaveLength(2);
+  expect(news.ranked().find(r => r.key === 2)?.copies).toBe(1);
+  expect(news.ranked().find(r => r.key === 3)?.copies).toBe(0);
 });
 
 test("an approved English gloss can match a complete, distinctive English original", () => {
