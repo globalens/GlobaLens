@@ -1,0 +1,167 @@
+"""Exercise the public manifest and Arrow contracts through a complete synthetic frozen replay."""
+
+# PyArrow does not provide stubs for extension types.
+# pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false
+# pyright: reportUnknownVariableType=false, reportUnknownArgumentType=false
+
+import hashlib
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pyarrow as pa
+import pytest
+from gdelt import Stream
+from gdelt.lang import from_srclc
+from gdelt.title import title_hash
+from worker import manifest
+from worker.dataplane import object_key
+from worker.shards import Article, point_shard, title_shards
+
+from apps.jobs.translation.__main__ import approved, draft
+from apps.jobs.translation.gloss import review_key
+from apps.jobs.translation.install import LOCK
+from apps.jobs.translation.policy import Policies
+from apps.jobs.translation.replay import Replay, Title
+from apps.jobs.translation.shard import Gloss
+
+DATE = datetime(2026, 11, 10, tzinfo=UTC)
+TITLE = "El parque abre"
+
+
+def put(root: Path, kind: str, data: bytes, suffix: str, count: int = 0) -> manifest.Ref:
+    key = object_key(kind, DATE, data, suffix).removeprefix("cdn/")
+    path = root / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return manifest.Ref(key, len(data), count)
+
+
+def fixture(root: Path) -> Replay:
+    es = from_srclc("spa")
+    assert es is not None
+    one = Article(
+        iv=120,
+        key=1,
+        lang=es.index,
+        t=200,
+        outlet="ok.example",
+        kind=4,
+        code="ES",
+        lat=30,
+        lon=40,
+        title=TITLE,
+        url="https://ok.example/news",
+        title_hash=title_hash(TITLE),
+    )
+    two = replace(one, key=2, outlet="reserved.example", url="https://reserved.example/news")
+    articles = [one, two]
+    cell, _ = title_shards(articles)
+    ref = put(root, "titles", cell[0].data, "arrow", 2)
+    index = manifest.TitleIndex(dict.fromkeys(cell[0].cells, ref), None)
+    points = point_shard(articles)
+    pref = manifest.Points(
+        put(root, "shards", points.data, "arrow", 2), points.points, points.areas
+    )
+    index_ref = put(root, "hour", manifest.title_index_bytes(DATE, index), "json")
+    hour = manifest.Hour(DATE, {Stream.ENGLISH: [], Stream.TRANSLATED: [DATE]}, pref, index_ref)
+    history = put(root, "manifest", manifest.HourManifest(DATE, [hour]).bytes(), "json")
+    unit = manifest.Unit(DATE, (Stream.TRANSLATED,), pref, index)
+    head = manifest.PassManifest(7, DATE, history.key, [unit])
+    now = manifest.Now(
+        7,
+        DATE,
+        put(root, "manifest", head.bytes(), "json").key,
+        {Stream.ENGLISH: None, Stream.TRANSLATED: None},
+    )
+    (root / "now.json").write_bytes(now.bytes())
+    return Replay(root)
+
+
+def policies(root: Path, *, reserve_all: bool = False) -> Policies:
+    documents = {
+        "ok.example": "User-agent: *\nDisallow: /private",
+        "reserved.example": "User-agent: *\nContent-Signal: search=yes, ai-input=no",
+        "tdm.example": "User-agent: *\nTDM-Reservation: 1",
+        "rsl.example": "User-agent: *\nLicense: https://rsl.example/rights.xml",
+    }
+    snapshot = {}
+    for host, text in documents.items():
+        (root / host).write_text(text)
+        snapshot[host] = {
+            "checked_on": "2026-11-10",
+            "reserved": reserve_all,
+            "robots": host,
+            "sha256": hashlib.sha256(text.encode()).hexdigest(),
+        }
+    filename = root / "policies.json"
+    filename.write_text(json.dumps(snapshot))
+    return Policies(filename, date(2026, 11, 10))
+
+
+def test_reserved_or_missing_or_wrong_host_never_enters_translation(tmp_path: Path):
+    policy = policies(tmp_path)
+    for host in ("reserved.example", "tdm.example", "rsl.example", "sub.ok.example"):
+        assert not policy.permits(Title("es", TITLE, host, f"https://{host}/news"))
+    assert not policy.permits(Title("es", TITLE, "ok.example", "https://ok.example/private/a"))
+    assert policy.permits(Title("es", TITLE, "ok.example", "https://ok.example/news"))
+
+
+def test_no_model_process_starts_when_every_outlet_is_reserved(tmp_path: Path):
+    destination = tmp_path / "empty.jsonl"
+    assert (
+        draft(
+            fixture(tmp_path / "source"),
+            policies(tmp_path, reserve_all=True),
+            tmp_path / "no-installed-models",
+            "es",
+            destination,
+            None,
+        )
+        == 0
+    )
+    assert destination.read_bytes() == b""
+
+
+def test_atomic_replay_rewrites_only_the_eligible_copy_and_every_parent(tmp_path: Path):
+    replay = fixture(tmp_path / "source")
+    policy = policies(tmp_path)
+    dest = tmp_path / "translated"
+    original = (replay.source / "now.json").read_bytes()
+
+    def lookup(row: Title) -> Gloss | None:
+        return Gloss("The park opens", "synthetic-v1", False) if policy.permits(row) else None
+
+    assert replay.publish(dest, lookup) == 1
+    output = Replay(dest)
+    assert output.now.manifest != replay.now.manifest
+    assert output.head.hour != replay.head.hour
+    assert output.now.streams == replay.now.streams
+    assert output.head.open[0].points == replay.head.open[0].points
+    for index in output.indexes():
+        ref = next(iter(index.cells.values()))
+        data = output.read(ref.key)
+        assert len(data) == ref.bytes
+        table = pa.ipc.open_stream(data).read_all()
+        assert table["gloss"].to_pylist() == ["The park opens", None]
+        assert table["title"].to_pylist() == [TITLE, TITLE]
+    pointer = (dest / "now.json").read_bytes()
+    assert replay.publish(dest, lookup) == 1
+    assert (dest / "now.json").read_bytes() == pointer
+    assert (replay.source / "now.json").read_bytes() == original
+    with pytest.raises(ValueError, match="separate destination"):
+        replay.publish(replay.source, lookup)
+
+
+def test_unreviewed_or_changed_candidates_are_withheld(tmp_path: Path):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    item = {"title": TITLE, "model": model, "language": "es", "text": "The park opens"}
+    source = tmp_path / "draft.jsonl"
+    source.write_text(json.dumps(item))
+    key = review_key("es", model, TITLE, item["text"])
+    assert not approved([source], set(), {})
+    assert approved([source], {key}, {})["es"][TITLE].text == item["text"]
+    item["text"] = "The park closes"
+    source.write_text(json.dumps(item))
+    assert not approved([source], {key}, {})

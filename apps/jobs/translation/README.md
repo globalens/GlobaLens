@@ -1,0 +1,40 @@
+# Offline English lines for a local replay
+
+Run from the repository root after installing the ordinary Python workspace and Node toolchain. Keep real data, model files, draft outputs, policy checks and reviews in a private directory outside Git.
+
+1. Install the language models needed for this replay.
+
+   ```sh
+   python -m apps.jobs.translation.install "$PRIVATE/models" es de fr it pt
+   ```
+
+2. Read a publisher's `robots.txt` using the GlobaLensBot user agent and inspect its current policy. Store the exact robots response privately, along with a dated policy entry for that precise article hostname. For a declined, unclear, inaccessible or unreviewed publisher, omit the entry or mark it reserved. Check the robots file for publisher-specific restrictions in addition to the machine-readable signals. An illustrative entry follows.
+
+   ```json
+   {
+     "paper.example": {
+       "reserved": false,
+       "checked_on": "2026-12-03",
+       "robots": "snapshots/paper.example.txt",
+       "sha256": "<sha256 of the reviewed response bytes>"
+     }
+   }
+   ```
+
+3. Draft a private sample. Remove `--limit` to translate all eligible distinct titles. Stable ordering by input digest gives the same sample on the same snapshot.
+
+   ```sh
+   python -m apps.jobs.translation --source "$SOURCE_CDN" --policies "$PRIVATE/policies.json" draft \
+     --models "$PRIVATE/models" --language es --limit 200 --out "$PRIVATE/es.jsonl"
+   ```
+
+4. Compare originals and outputs privately. Each draft includes a validation result and a `key`. For an individual review, write the exact keys that passed into `{"reviewed_outputs": [], "assessments": {}}`. An approved language study can supply `assessments[language]` with the exact model revision, `total`, `adequate` and `human_checked` counts. Keep the actual sample, reviewer evidence, dates and human agreement with that study. A missing study grants no general language coverage.
+
+5. Write a new self-contained CDN directory. Point the local preview server at it and keep serving the existing basemap. Each title, index and manifest gets a content key. The head pointer is installed last. Rerunning the command rechecks the policy and review gates. Removing a previously served immutable object from an external CDN or backup is a separate publisher-redaction operation.
+
+   ```sh
+   python -m apps.jobs.translation --source "$SOURCE_CDN" --policies "$PRIVATE/policies.json" publish \
+     --drafts "$PRIVATE/es.jsonl" --review "$PRIVATE/review.json" --destination "$PRIVATE/cdn"
+   ```
+
+This job reads a frozen local data plane. Live enrichment leasing, automated weekly policy collection and free-node deployment remain separate Phase 2 work.
