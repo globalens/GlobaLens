@@ -7,13 +7,16 @@ export const statsCopy = {
   translated: "Translated",
   coverage: "Interval coverage",
   metric: "Measure",
-  expected: "Expected intervals",
+  expected: "Expected for 24-hour completeness",
   knownGaps: "Known gaps",
   published: "Published by report time",
   thirty: "Published within 30 minutes",
+  legacyThirty: "Published within 30 minutes (recorded gaps excluded)",
   day: "Published within 24 hours",
   gridNote:
-    "This ledger report (v1) excludes recorded gaps from both percentages. Other missing intervals count as misses. Deadlines run from the scheduled stamp. The window ends just before the displayed end time.",
+    "The 30-minute figure includes every scheduled interval. The 24-hour figure excludes recorded gaps. Both deadlines run from the scheduled stamp.",
+  legacyGridNote:
+    "This earlier ledger report (v1) excludes recorded gaps from both percentages. Its 30-minute figure covers the remaining intervals.",
   noExpected: "No expected intervals",
   noLag: "No sample",
   lag: "Observed publication lag",

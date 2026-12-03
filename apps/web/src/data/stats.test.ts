@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseStats, percent } from "./stats";
 
-const fixture = () =>
+const fixture = (name = "operations.json") =>
   JSON.parse(
     readFileSync(
       new URL(
-        "../../../../tests/fixtures/stats/operations.json",
+        `../../../../tests/fixtures/stats/${name}`,
         import.meta.url,
       ),
       "utf8",
@@ -26,6 +26,15 @@ describe("the closed-window operations report", () => {
     expect(percent(0, 4)).toBe("0%");
     expect(percent(0, 0)).toBeNull();
     expect(report.streams.translated.observed_p50_s).toBeNull();
+  });
+
+  it("distinguishes earlier reports from explicit full-grid counts, including zero", () => {
+    const archived = parseStats(fixture("operations-v1-legacy.json"));
+    expect(archived.streams.english.ledger_30m).toBeNull();
+    expect(parseStats(fixture()).streams.translated.ledger_30m).toBe(0);
+    const overlap = fixture();
+    overlap.streams.english.ledger_30m = 2;
+    expect(parseStats(overlap).streams.english.ledger_30m).toBe(2);
   });
 
   it("accepts an all-gap grid and an unmeasured publisher", () => {
@@ -50,6 +59,9 @@ describe("the closed-window operations report", () => {
   });
 
   it.each([
+    (r: ReturnType<typeof fixture>) => { delete r.streams.english.ledger_30m; },
+    (r: ReturnType<typeof fixture>) => { r.streams.english.ledger_30m = null; },
+    (r: ReturnType<typeof fixture>) => { r.streams.english.ledger_30m = 3; },
     (r: ReturnType<typeof fixture>) => {
       r.v = 2;
     },

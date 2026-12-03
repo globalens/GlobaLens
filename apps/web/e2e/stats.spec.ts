@@ -18,7 +18,7 @@ test("stats shows the dated stream denominators, measured lags and completed-pas
   const fast = coverage.getByRole("row", {
     name: /Published within 30 minutes/,
   });
-  await expect(fast.getByRole("cell").nth(0)).toContainText("33.3%");
+  await expect(fast.getByRole("cell").nth(0)).toContainText("25%");
   await expect(fast.getByRole("cell").nth(1)).toContainText("0%");
   const lag = feed.getByRole("table", { name: "Observed publication lag" });
   await expect(lag.getByRole("row", { name: /95th percentile/ })).toContainText(
@@ -45,7 +45,7 @@ test("stats shows the dated stream denominators, measured lags and completed-pas
 test("an all-gap stream and unmeasured publisher stay distinct from measured zero", async ({
   page,
 }) => {
-  const stats = JSON.parse(readFileSync(fixture, "utf8"));
+  const stats = JSON.parse(readFileSync(new URL("operations-v1-legacy.json", fixture), "utf8"));
   Object.assign(stats.streams.translated, { expected: 0, known_gaps: 4 });
   Object.assign(stats.publisher, {
     measured_passes: 0,
@@ -58,18 +58,20 @@ test("an all-gap stream and unmeasured publisher stay distinct from measured zer
   await page.goto("/stats");
   await expect(page.getByText(/ledger report \(v1\) excludes recorded gaps/)).toBeVisible();
   const row = page.getByRole("row", { name: /Published within 30 minutes/ });
+  await expect(row.getByRole("rowheader")).toContainText("recorded gaps excluded");
   await expect(row.getByRole("cell").nth(1)).toHaveText(
     "No expected intervals",
   );
   await expect(page.getByText("Unmeasured", { exact: true })).toHaveCount(2);
 });
 
-test("a near-99% v1 grid shows the translated miss alongside its actual count", async ({ page }) => {
+test("seven recorded gaps count in freshness and remain excluded from completeness", async ({ page }) => {
   const stats = JSON.parse(readFileSync(fixture, "utf8"));
   Object.assign(stats, { start: "2026-11-16T00:00:00Z", end: "2026-11-23T00:00:00Z" });
   for (const [stream, onTime] of [["english", 666], ["translated", 665]] as const)
     Object.assign(stats.streams[stream], {
-      expected: 672, known_gaps: 0, published: onTime, grid_30m: onTime, complete_24h: onTime,
+      expected: stream === "english" ? 672 : 665, known_gaps: stream === "english" ? 0 : 7,
+      published: onTime, ledger_30m: onTime, grid_30m: onTime, complete_24h: onTime,
     });
   await page.route("**/data/stats.json", (route) => route.fulfill({ json: stats }));
   await page.goto("/stats");
@@ -78,6 +80,9 @@ test("a near-99% v1 grid shows the translated miss alongside its actual count", 
   const translated = row.getByRole("cell").nth(1);
   await expect(translated).toContainText("98.958%");
   await expect(translated).toContainText("665 / 672");
+  const complete = page.getByRole("row", { name: /Published within 24 hours/ }).getByRole("cell").nth(1);
+  await expect(complete).toContainText("100%");
+  await expect(complete).toContainText("665 / 665");
 });
 
 test("a malformed feed report can recover while the cost report stays visible", async ({

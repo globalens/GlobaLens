@@ -83,15 +83,22 @@ function Comparison({
     </section>
   );
 }
-const coverageRows: ReadonlyArray<
-  [string, (stream: StreamStats) => ReactNode]
-> = [
-  [copy.thirty, (s) => <Fraction n={s.grid_30m} expected={s.expected} />],
-  [copy.day, (s) => <Fraction n={s.complete_24h} expected={s.expected} />],
-  [copy.expected, (s) => count.format(s.expected)],
-  [copy.knownGaps, (s) => count.format(s.known_gaps)],
-  [copy.published, (s) => count.format(s.published)],
-];
+function coverageRows(
+  legacy: boolean,
+): ReadonlyArray<[string, (stream: StreamStats) => ReactNode]> {
+  return [
+    [
+      legacy ? copy.legacyThirty : copy.thirty,
+      (s) => s.ledger_30m === null
+        ? <Fraction n={s.grid_30m} expected={s.expected} />
+        : <Fraction n={s.ledger_30m} expected={s.expected + s.known_gaps} />,
+    ],
+    [copy.day, (s) => <Fraction n={s.complete_24h} expected={s.expected} />],
+    [copy.expected, (s) => count.format(s.expected)],
+    [copy.knownGaps, (s) => count.format(s.known_gaps)],
+    [copy.published, (s) => count.format(s.published)],
+  ];
+}
 const lagRows: ReadonlyArray<[string, (stream: StreamStats) => ReactNode]> = [
   [copy.observed, (s) => count.format(s.observed_lag_n)],
   [copy.median, (s) => duration(s.observed_p50_s)],
@@ -99,6 +106,7 @@ const lagRows: ReadonlyArray<[string, (stream: StreamStats) => ReactNode]> = [
 ];
 function Report({ report }: { report: StatsReport }) {
   const p = report.publisher;
+  const legacy = report.streams.english.ledger_30m === null;
   return (
     <>
       <dl className={styles.period}>
@@ -118,9 +126,9 @@ function Report({ report }: { report: StatsReport }) {
       </dl>
       <Comparison
         title={copy.coverage}
-        note={copy.gridNote}
+        note={legacy ? copy.legacyGridNote : copy.gridNote}
         streams={report.streams}
-        rows={coverageRows}
+        rows={coverageRows(legacy)}
       />
       <Comparison
         title={copy.lag}

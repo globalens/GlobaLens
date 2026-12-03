@@ -56,6 +56,9 @@ def test_recovery_never_erases_a_missed_grid_deadline(empty_db: Database) -> Non
                 '{"puts":{"point":{"n":2,"bytes":200},"now":{"n":1,"bytes":24}}}'),
                (2,'2026-11-26 00:10Z',null,null),
                (3,'2026-11-26 00:18Z','2026-11-26 00:20Z',null);
+        update ingest.interval set seq=1 where published_at='2026-11-26 00:05Z';
+        update ingest.publish_pass set manifest_key='cdn/live/dt=2026-11-26/manifest/' ||
+            repeat('a',32) || '.json' where seq=1;
     """)
     result = run_report(empty_db)
     assert result.returncode == 0, result.stderr

@@ -31,7 +31,7 @@ def report(start: datetime, end: datetime, as_of: datetime) -> dict[str, Any]:
         or any(t.minute % 15 or t.second or t.microsecond for t in (start, end))
     ):
         raise ValueError("expected a mature 15-minute UTC grid of at most seven days")
-    counts = query(QUERY, start, end, as_of)
+    counts = query(start, end, as_of)
     return {"v": 1, "generated_at": iso(as_of), "start": iso(start), "end": iso(end), **counts}
 
 
@@ -45,18 +45,28 @@ def ledger_soak(start: datetime, as_of: datetime) -> dict[str, Any]:
         or as_of < end + timedelta(minutes=15)
     ):
         raise ValueError("expected a full seven-day grid with every 30-minute deadline elapsed")
-    streams = query(QUERY.with_name("soak.sql"), start, end, as_of)
+    figures = query(start, end, as_of)["streams"]
+    streams: dict[str, dict[str, int | bool]] = {}
+    for name in ("english", "translated"):
+        stream = figures[name]
+        scheduled = stream["expected"] + stream["known_gaps"]
+        on_time = stream["ledger_30m"]
+        streams[name] = {
+            "on_time": on_time,
+            "scheduled": scheduled,
+            "meets_99_percent": 100 * on_time >= 99 * scheduled,
+        }
     return {
         "basis": "ledger",
         "start": iso(start),
         "end": iso(end),
         "as_of": iso(as_of),
         "streams": streams,
-        "meets_99_percent": all(streams[s]["meets_99_percent"] for s in ("english", "translated")),
+        "meets_99_percent": all(stream["meets_99_percent"] for stream in streams.values()),
     }
 
 
-def query(path: Path, start: datetime, end: datetime, as_of: datetime) -> dict[str, Any]:
+def query(start: datetime, end: datetime, as_of: datetime) -> dict[str, Any]:
     # Explicit user takes precedence over PGUSER. libpq can read mounted credentials via PGPASSFILE.
     with psycopg.connect(
         user="readonly",
@@ -64,7 +74,7 @@ def query(path: Path, start: datetime, end: datetime, as_of: datetime) -> dict[s
         options="-c default_transaction_read_only=on -c timezone=UTC -c statement_timeout=15000",
     ) as conn:
         row = conn.execute(
-            cast("LiteralString", path.read_text()), {"start": start, "end": end, "as_of": as_of}
+            cast("LiteralString", QUERY.read_text()), {"start": start, "end": end, "as_of": as_of}
         ).fetchone()
     if row is None:
         raise ValueError("no report")

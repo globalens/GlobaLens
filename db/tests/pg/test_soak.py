@@ -68,6 +68,17 @@ def test_exact_week_threshold_and_specific_finished_pass(empty_db: harness.Datab
         "english": {"on_time": 672, "scheduled": 672, "meets_99_percent": True},
         "translated": {"on_time": 665, "scheduled": 672, "meets_99_percent": False},
     }
+    # Restore the same seven losses as overlapping recorded gaps. The ordinary mature
+    # public document must keep all of them in freshness, but exclude them from completeness.
+    db.execute("""
+        insert into ingest.known_gap(stream,first_stamp,last_stamp,intervals,reason,recorded_at)
+        values ('translated','2026-11-16','2026-11-16 01:30Z',7,'synthetic','2026-11-23')
+    """)
+    mature = run(db, "--start", START, "--end", body["end"], "--as-of", "2026-11-24T00:00:00Z")
+    assert mature.returncode == 0, mature.stderr
+    rates = json.loads(mature.stdout)["streams"]["translated"]
+    assert (rates["grid_30m"], rates["complete_24h"], rates["expected"]) == (665, 665, 665)
+    assert (rates["ledger_30m"], rates["expected"] + rates["known_gaps"]) == (665, 672)
     db.execute("update ingest.interval set state='published' where stream='translated' and seq=16")
     result = run(db, *args)
     assert result.returncode == 0, result.stderr
