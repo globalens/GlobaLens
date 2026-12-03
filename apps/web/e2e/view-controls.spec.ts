@@ -33,10 +33,11 @@ test("number keys filter city lights and area headlines without rereading the po
   expect(titleReads.length).toBe(titles);
   const shared = new URL(page.url());
   expect(shared.searchParams.get("lang")).toBe("ar");
-  // The opening now faces the decoded news point. Its unit vector is quantized to int16.
-  const centre = shared.searchParams.get("ll")?.split(",").map(Number) ?? [];
-  expect(centre[0]).toBeCloseTo(20,2);
-  expect(centre[1]).toBeCloseTo(30,2);
+  // A first visit now centres a published, int16-quantized GDELT position.
+  // Selecting a language must share that city within the wire precision.
+  const [latitude,longitude] = (shared.searchParams.get("ll") ?? "").split(",").map(Number);
+  expect(latitude).toBeCloseTo(20, 2);
+  expect(longitude).toBeCloseTo(30, 2);
   expect(Number(shared.searchParams.get("z"))).toBeGreaterThan(0);
   expect(new URL(page.url()).hash).toBe("#details");
   await page.keyboard.press("1");

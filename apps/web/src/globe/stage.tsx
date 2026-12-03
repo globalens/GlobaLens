@@ -43,6 +43,8 @@ export function GlobeStage() {
       restoredStory.current = id.iv + "/" + id.key;
     }
   },[runtime,webgl,windowData]);
+  const [explored, setExplored] = useState(false);
+  const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
   const onPreview = useCallback((point: StoryPoint | null, pinned: boolean) => setPreview(point ? {point,pinned} : null), []);
   useEffect(() => { if (opening) runtime?.setOpening(opening.longitude, opening.latitude); }, [runtime,opening]);
@@ -74,7 +76,7 @@ export function GlobeStage() {
       const runtime = mountMap({
         container: container as HTMLDivElement, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
         base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onMode: setMapMode,
-        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview,
+        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview, onExplore,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
       attachMap(runtime);
@@ -87,7 +89,7 @@ export function GlobeStage() {
     }
     void start().catch(() => { if (active) setWebGL("lost"); });
     return () => { active = false; dispose?.(); };
-  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, attachMap]);
+  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, attachMap]);
   return (
     <div className={styles.stage} inert={reading} aria-hidden={reading || undefined}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
@@ -103,7 +105,8 @@ export function GlobeStage() {
       <div ref={setWebglContainer} className={styles.webgl}
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport}>
-        <div ref={ring} className={styles.ring} aria-hidden="true" />
+        {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
+        <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
           <small>{strings.globe.auto}</small>

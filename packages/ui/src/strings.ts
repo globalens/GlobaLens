@@ -36,6 +36,7 @@ export const strings = {
     instructions: "Use the arrow keys to move. Press [ to see a smaller area or ] to see a larger area.",
     radius: "Lens radius",
     mapHeadline: "Headline at this point",
+    explore: "Turn the globe to read another place",
     zoom: "Map zoom",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",

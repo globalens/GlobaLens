@@ -35,6 +35,7 @@ interface Options {
   onPlace(name: string | null): void;
   onPreview(point: StoryPoint | null, pinned: boolean): void;
   onPick(id: StoryId | null): void;
+  onExplore(): void;
   onCamera(sample: CameraSample, moving: boolean): void;
   onReady(ready: boolean): void;
   onMode(mode: BasemapMode): void;
@@ -45,11 +46,15 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick }: Options) {
+export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
+  // Preserve full-resolution text and controls. Only the map’s pixel budget changes on
+  // compact screens, where a 3x canvas would shade four times as many pixels as 1.5x.
+  const compact = matchMedia("(max-width: 767px)");
+  const mapDpr = () => compact.matches ? Math.min(devicePixelRatio, 1.5) : devicePixelRatio;
   const map = new LibreMap({
-    container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
+    pixelRatio: mapDpr(), container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
     dragRotate: false, touchPitch: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
@@ -62,6 +67,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     } as StyleSpecification,
     locale: { "Map.Title": strings.globe.interactive, "Map.Description": strings.globe.instructions },
   });
+  const updateDpr = () => map.setPixelRatio(mapDpr());
+  compact.addEventListener("change", updateDpr);
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.getCanvas().setAttribute("aria-label", strings.globe.interactive);
@@ -75,6 +82,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let language: number | null = initial.language;
   let lastLanguage: number | null | undefined;
   let moved = false;
+  let lastMovingSample = -Infinity;
   let lastCity: {longitude:number; latitude:number; name:string | null} | null = null;
   let lastCamera: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
@@ -108,6 +116,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   function openPoint(point: StoryPoint) {
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
     navigationStarted = true;
+    onExplore();
     map.jumpTo({center:[longitude, latitude]});
     inspect(point, true);
   }
@@ -165,6 +174,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (radiusKm < 1 - 0.02) fitAperture(1);
     adjusting = false;
     const camera = sample();
+    lastMovingSample = -Infinity;
     drawLights(camera);
     onCamera(camera, false);
     if (moved) {
@@ -239,12 +249,23 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (loaded) { onReady(watch?.mode !== "none"); settle(); }
   });
   map.on("movestart", event => {
-    if (event.originalEvent) navigationStarted = true;
-    if (!adjusting) { window.clearTimeout(hoverTimer); inspect(null, false); }
+    // MapLibre emits movestart for canvas resize as well as navigation. Rotation or
+    // a drawer change preserves a pinned story at its geographic point.
+    if (event.originalEvent && event.originalEvent.type !== "resize" && !adjusting) {
+      navigationStarted = true;
+      onExplore();
+      inspect(null, false);
+    } else clearHover();
   });
   map.on("move", () => {
     if (!loaded || adjusting) return;
     moved = true;
+    // MapLibre animates continuously. Sampling the projected ring and rebuilding per-shard
+    // uniforms on every touch event needlessly competes with placement and tile drawing.
+    // Settle always publishes the exact final projection.
+    const now = performance.now();
+    if (now - lastMovingSample < (compact.matches ? 50 : 24)) return;
+    lastMovingSample = now;
     const camera = sample();
     drawLights(camera);
     onCamera(camera, true);
@@ -263,12 +284,23 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   map.on("click", event => {
     navigationStarted = true;
+    onExplore();
     const point = lights?.pick(event.point.x,event.point.y,9);
     if (point) openPoint(point);
     else { inspect(null, false); map.jumpTo({center:event.lngLat}); }
   });
   const keyboard = (event: KeyboardEvent) => {
-    navigationStarted = true;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key.startsWith("Arrow") || ["[","]","+","-","="].includes(event.key)) { navigationStarted = true; onExplore(); }
+    if (event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.shiftKey ? 72 : 8;
+      const x = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+      const y = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+      map.panBy([x, y], {duration:0}, {originalEvent:event});
+      return;
+    }
     if (event.key === "Escape") { inspect(null, false); return; }
     if (event.key !== "[" && event.key !== "]") return;
     event.preventDefault();
@@ -289,6 +321,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     },
     goToPlace(longitude: number, latitude: number) {
       navigationStarted = true;
+      onExplore();
       inspect(null, false);
       map.jumpTo({center:[longitude, latitude], zoom:5});
       if (!loaded) replaceView(url => withCamera(url, {longitude,latitude,zoom:5}));
@@ -303,9 +336,13 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       highlight(id ? findStoryPoint(entries,id) : preview);
     },
     dismiss() { inspect(null, false); map.getCanvas().focus({preventScroll:true}); },
-    zoomBy(delta: number) { navigationStarted = true; map.setZoom(map.getZoom() + delta); },
+    zoomBy(delta: number) { navigationStarted = true; onExplore(); map.setZoom(map.getZoom() + delta); },
     setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
-    if (preview && (!next.includes(preview.entry) || selectedLanguage !== null && preview.entry.data.points.lang[preview.row] !== selectedLanguage)) inspect(null, false);
+    if (preview) {
+      const retained = next.includes(preview.entry) ? preview : findStoryPoint(next, storyId(preview));
+      if (!retained || selectedLanguage !== null && retained.entry.data.points.lang[retained.row] !== selectedLanguage) inspect(null, false);
+      else if (retained !== preview) inspect(retained, pinned);
+    }
     language = selectedLanguage;
     entries = next;
     if (loaded) {
@@ -315,6 +352,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     }
   }, destroy() {
     resize.disconnect();
+    compact.removeEventListener("change", updateDpr);
     window.removeEventListener("popstate", restoreHistory);
     window.clearTimeout(hoverTimer);
     marker?.remove();
