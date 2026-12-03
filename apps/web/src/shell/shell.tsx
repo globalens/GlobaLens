@@ -1,0 +1,160 @@
+"use client";
+
+// The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
+// three detents on a phone, frame 3), its plain states, and the credits.
+import { Panel, strings } from "@globalens/ui";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { createLensCap } from "@globalens/lens/cap";
+import { type CoverageEntry, vectorsFor } from "../globe/coverage";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({default: LensResults<CoverageEntry>})));
+import { useGlobeStage, type Detent } from "../globe/provider";
+import { Attribution } from "./attribution";
+import { LOADING_QUIET_MS, panelBlocks } from "./state";
+import { CoverageWarning, StateBlocks } from "./states";
+import styles from "./shell.module.css";
+import { LanguageControls, TopBar } from "./top-bar";
+
+/** How often the states are looked at again (stale after 45 minutes). */
+const TICK_MS = 30_000;
+const NEXT_DETENT: Record<Detent, Detent> = { peek: "half", half: "full", full: "peek" };
+
+function useClock(data: { phase: string }): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const interval = window.setInterval(tick, TICK_MS);
+    // While loading, look again once the quiet second is over: the skeleton shows after it.
+    const quiet = data.phase === "loading" ? window.setTimeout(tick, LOADING_QUIET_MS) : undefined;
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(quiet);
+    };
+  }, [data.phase]);
+  return now;
+}
+
+export function Shell({ children }: { children?: ReactNode }) {
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
+  const topBarRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  // Browser text scaling can grow the two clocks, place name, and credits independently.
+  useLayoutEffect(() => {
+    const bar = topBarRef.current, panel = panelRef.current, app = bar?.parentElement;
+    if (!app || !bar || !panel) return;
+    const heading = panel.querySelector(":scope > header");
+    const footer = panel.querySelector(":scope > footer");
+    const measure = () => {
+      app.style.setProperty("--gl-inset-top", bar.offsetHeight + "px");
+      // Keep the pinned controls on roomy screens. If they'd occupy most of the reader,
+      // scroll the entire drawer, including every credit, as one document.
+      panel.toggleAttribute("data-scroll-reader", !!(reading && heading && footer &&
+        heading.getBoundingClientRect().height + footer.getBoundingClientRect().height > panel.clientHeight / 2));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [bar, panel, heading, footer]) if (element) observer.observe(element);
+    const revealFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!panel.hasAttribute("data-scroll-reader") || !(target instanceof HTMLElement) ||
+          !target.matches(":focus-visible")) return;
+      const bounds = target.getBoundingClientRect();
+      const top = panel.getBoundingClientRect().top + panel.clientTop;
+      const bottom = top + panel.clientHeight;
+      // Native keyboard focus may stop after revealing only a sliver of a link.
+      // Leave oversized targets to the browser and keep the focus outline inside this drawer.
+      if (bounds.height > panel.clientHeight) return;
+      const outline = Math.min(4, (panel.clientHeight - bounds.height) / 2);
+      if (bounds.top < top + outline)
+        panel.scrollBy({top: bounds.top - top - outline, behavior: "instant"});
+      else if (bounds.bottom > bottom - outline)
+        panel.scrollBy({top: bounds.bottom - bottom + outline, behavior: "instant"});
+    };
+    panel.addEventListener("focusin", revealFocus);
+    return () => {
+      panel.removeEventListener("focusin", revealFocus);
+      observer.disconnect();
+      app.style.removeProperty("--gl-inset-top");
+      panel.removeAttribute("data-scroll-reader");
+      panel.scrollTop = 0;
+    };
+  }, [reading]);
+  const { data, retry } = feed;
+  const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
+  const cap = useMemo(() => {
+    if (staticLens) return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    // A settled ring already has projected coordinates and radius while its tiles load.
+    return settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
+  }, [staticLens, settled, view.lat, view.lon, shared]);
+  const windowData = coverage.windowData;
+  const now = useClock(data);
+  const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
+  const displayed = coverage.shownNow ?? pointer;
+  const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
+  const blocks = panelBlocks({
+    data,
+    nowMs: now,
+    webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
+  });
+
+  // A populated phone peek reserves its 120 px for the place and first original.
+  // The visible warning and its details share the existing data-clock disclosure.
+  const populatedPeek = peeking && !!windowData?.entries.length;
+  const clockBlocks = populatedPeek
+    ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
+    : [];
+  const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
+
+  return (
+    <>
+      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+        {!reading && <LanguageControls />}
+      </TopBar>
+      <Panel
+        ref={panelRef}
+        label={strings.panel.label}
+        className={styles.panel}
+        header={
+          <>
+            <div className={styles.panelHeading}>
+              <button
+                type="button"
+                className={styles.grab}
+                aria-expanded={detent !== "peek"}
+                aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
+                onClick={() => setDetent(NEXT_DETENT[detent])}
+              >
+                <span className={styles.grabBar} aria-hidden="true" />
+                <span className={styles.detentAction} aria-hidden="true">
+                  {detent === "full" ? strings.panel.less : strings.panel.more}
+                </span>
+              </button>
+              <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+                {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              </h2>
+              {webgl === "ready" && place !== null && <p className={styles.place}>
+                {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+              </p>}
+            </div>
+            {reading && <LanguageControls />}
+          </>
+        }
+        footer={reading ? <Attribution /> : undefined}
+      >
+        <StateBlocks blocks={panelStatus} onRetry={retry} />
+        {shared && staticLens &&
+          <p className={styles.state}>{strings.globe.staticLens}</p>}
+        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
+          onCopiesOpen={() => {
+            if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
+          }}
+          cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
+        {children}
+      </Panel>
+      {!reading && <Attribution />}
+    </>
+  );
+}

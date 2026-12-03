@@ -1,0 +1,152 @@
+import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+
+const root = new URL("./fixtures/lens-feed/", import.meta.url);
+
+test("settling shows linked city titles and leaves country titles behind their group", async ({page, context, isMobile}) => {
+  await page.route("**/data/now.json", route => route.fulfill({path: new URL("now.json", root).pathname}));
+  const reads: string[] = [];
+  await page.route("**/data/live/**", async route => {
+    const key = new URL(route.request().url()).pathname.split("/data/")[1];
+    if (!key || !/^live\/dt=[\d-]+\/(manifest|shards|titles)\/[a-f0-9]{32}\.(json|arrow)$/.test(key)) {
+      return route.abort();
+    }
+    reads.push(key);
+    await route.fulfill({body:await readFile(new URL(key, root)),contentType:key.endsWith(".json")?"application/json":"application/octet-stream"});
+  });
+  // No source site receives a request. Check a real click by intercepting the new page's navigation.
+  let opened = false;
+  await context.route("https://*.example/example/*", route => {
+    opened = true;
+    return route.abort();
+  });
+  await page.goto("/");
+  const list = page.getByRole("region",{name:"Headlines in the Lens"});
+  const title = list.getByRole("link",{name:"Synthetic city dispatch"});
+  await expect(title).toHaveCount(1);
+  await expect(title).toHaveAttribute("lang","en");
+  await expect(title).toHaveAttribute("dir","ltr");
+  const copies = list.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await expect(copies).toBeVisible();
+  const beforeOpen = [...reads];
+  await context.setOffline(true);
+  if (isMobile) {
+    await copies.tap();
+    await expect(page.getByRole("button", {name:"Show more of the list"})).toHaveAttribute("aria-expanded","true");
+  } else {
+    await title.focus();
+    await page.keyboard.press("Tab");
+    await expect(copies).toBeFocused();
+    await page.keyboard.press("Enter");
+  }
+  await expect.poll(() => copies.evaluate(el => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return [-15.5,15.5].every(offset => el.contains(document.elementFromPoint(x, y + offset)));
+  })).toBe(true);
+  const breakdown = list.getByRole("definition");
+  await expect(breakdown).toHaveCount(2);
+  await expect(breakdown.first()).toBeInViewport();
+  await expect(breakdown.last()).toBeInViewport();
+  for (const outlet of ["first.example","second.example"]) {
+    await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
+  }
+  await expect(copies.locator("..").locator("time")).toHaveCount(2);
+  const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
+  expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  if (isMobile) await copies.tap();
+  else await page.keyboard.press("Space");
+  await expect(breakdown).toHaveCount(0);
+  await context.setOffline(false);
+  expect(reads).toEqual(beforeOpen);
+  expect(opened).toBe(false);
+  await expect(title).toHaveCount(1);
+  await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
+  const before = reads.filter(p=>p.includes("/titles/")).length;
+  await list.getByRole("button",{name:/Country-level coverage.*XX/}).click();
+  await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();
+  expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
+  await title.click();
+  await expect.poll(()=>opened).toBe(true);
+});
+
+test("a retained headline keeps its disclosure on settle and starts closed on a new page", async ({page}) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await summary.click();
+  const region = page.getByRole("region", {name:"Headlines in the Lens"});
+  const details = region.locator("details[open]");
+  const retained = await details.elementHandle();
+  if (!retained) throw new Error("missing copy disclosure");
+  const initial = new URL(page.url()).searchParams.get("ll");
+  await page.getByRole("region", {name:"Interactive globe"}).press("ArrowRight");
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).not.toBe(initial);
+  await expect(region.locator("[aria-busy]").first()).toHaveAttribute("aria-busy", "false");
+  await expect(region.getByRole("term")).toHaveCount(2);
+  await expect(details).toHaveCount(1);
+  expect(await retained.evaluate(element => element.isConnected)).toBe(true);
+  await page.reload();
+  await expect(summary).toHaveCount(1);
+  await expect(details).toHaveCount(0);
+});
+
+for (const reduced of [false, true]) {
+  test(`a settled city row leaves with ${reduced ? "an immediate cut" : "a fade"}`, async ({page}) => {
+    await page.emulateMedia({reducedMotion:reduced ? "reduce" : "no-preference"});
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function(frames, options) {
+        if (this.tagName === "LI" && Array.isArray(frames) && frames[0]?.opacity === 1 && frames[1]?.opacity === 0) {
+          document.documentElement.dataset["headlineExit"] = "seen";
+        }
+        return animate.call(this, frames, options);
+      };
+    });
+    await page.goto("/");
+    const original = page.getByRole("link", {name:"Synthetic city dispatch"});
+    await expect(original).toHaveCount(1);
+    const globe = page.getByRole("region",{name:"Interactive globe"});
+    await globe.focus();
+    // The HUD moves every frame. The share URL changes only after the pan settles.
+    // Complete each pan until the 3,000 km cap is clear of the fixture at 30° E, 20° N.
+    const sharedCenter = () => new URL(page.url()).searchParams.get("ll");
+    let longitude = 30;
+    for (let n = 0; n < 7 && longitude < 75; n++) {
+      const before = sharedCenter();
+      await globe.press("ArrowRight");
+      await expect.poll(sharedCenter).not.toBe(before);
+      longitude = Number(sharedCenter()?.split(",")[1]);
+    }
+    expect(longitude).toBeGreaterThanOrEqual(75);
+    await expect(original).toHaveCount(0);
+    expect(await page.locator("html").getAttribute("data-headline-exit")).toBe(reduced ? null : "seen");
+  });
+}
+
+test("the copy count stays inside its disclosure when phone text is doubled", async ({page,isMobile}) => {
+  test.skip(!isMobile,"mobile user text scaling");
+  await page.setViewportSize({width:320,height:568});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const more = page.getByRole("button",{name:"Show more of the list"});
+  await more.press("Enter");
+  const copies = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  await expect(copies).toBeAttached();
+  const original = await copies.evaluate(el => getComputedStyle(el).fontSize);
+  await page.evaluate(() => {
+    const sheet = document.styleSheets[0];
+    if (!sheet) throw new Error("Missing stylesheet");
+    sheet.insertRule("* { -webkit-text-size-adjust: 200% !important; text-size-adjust: 200% !important }",sheet.cssRules.length);
+  });
+  await expect.poll(() => copies.evaluate(el=>Number.parseFloat(getComputedStyle(el).fontSize)))
+    .toBeGreaterThan(Number.parseFloat(original)*1.95);
+  await expect.poll(() => copies.evaluate(el=>{
+    const bounds=el.getBoundingClientRect(), span=el.querySelector("span");
+    if (!span) return false;
+    const range=document.createRange();
+    range.selectNodeContents(span);
+    return [...range.getClientRects()].every(r=>r.top >= bounds.top-1 && r.bottom <= bounds.bottom+1 &&
+      r.left >= bounds.left-1 && r.right <= bounds.right+1);
+  })).toBe(true);
+});
