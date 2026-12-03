@@ -18,7 +18,9 @@ _BUCKETS = {"raw", "lake", "cdn"}
 _ROLE_BUCKETS = {"work": ("raw", "lake"), "publish": ("lake", "cdn")}
 
 
-def bucket_client(account: str, access_id: str, secret: str) -> Any:
+def bucket_client(
+    account: str, access_id: str, secret: str, *, session_token: str | None = None
+) -> Any:
     """Explicit mount credentials, verified HTTPS and a single whole-object request per PUT."""
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         raise ValueError("invalid R2 account ID")
@@ -30,6 +32,7 @@ def bucket_client(account: str, access_id: str, secret: str) -> Any:
         region_name="auto",
         aws_access_key_id=access_id,
         aws_secret_access_key=secret,
+        aws_session_token=session_token,
         config=Config(
             signature_version="s3v4",
             s3={"addressing_style": "path"},
@@ -37,7 +40,7 @@ def bucket_client(account: str, access_id: str, secret: str) -> Any:
             response_checksum_validation="when_required",
             connect_timeout=5,
             read_timeout=30,
-            retries={"mode": "standard", "total_max_attempts": 3},
+            retries={"mode": "standard", "total_max_attempts": 1 if session_token else 3},
         ),
     )
 

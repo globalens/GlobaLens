@@ -29,7 +29,7 @@ as root. A rebuild reinstalls the node and makes all of them anew.
 | `postgres_password` | PostgreSQL's superuser, `postgres` | The first boot, on the node (32 random bytes, base64url) | The `postgres` container when it creates the cluster; the migration step (`db/migrate.sh`) | A rebuild | Do anything to the database, from inside the node's Compose network: nothing outside the node can reach PostgreSQL (no port is published; the firewall denies all inbound) | Rebuild the node |
 | `migrator_password` | The role `migrator`: runs `dbmate`, owns the schema | The first boot, on the node | The migration step, which also sets it in the database at every start | A rebuild; or a new file and a restart of the stack (the migration step sets it again) | Change the schema, from inside the node | As for rotation |
 | `worker_password` | The role `worker`: the poller and the tier-1 workers (and the publisher, with task 11) | The first boot, on the node | `poll`, `work`; set by the migration step | As above | Read and write the ingest ledger, from inside the node | As above |
-| `readonly_password` | The role `readonly`: the role guard reads the ledger epoch; later `/stats` | The first boot, on the node | `cloudflared`'s role guard; set by the migration step | As above | Read the ledger, from inside the node | As above |
+| `readonly_password` | The role `readonly`: the role guard reads the ledger epoch; later `/stats` | The first boot, on the node | `cloudflared`'s role guard and daily report roles; set by the migration step | As above | Read the ledger, from inside the node | As above |
 | `tunnel_token` | cloudflared's credential for the node's Cloudflare Tunnel | Cloudflare, when the edge stack (task 6) creates the tunnel; delivered by the first boot's bundle | `cloudflared` (`TUNNEL_TOKEN_FILE`) | The edge stack from CI rotates the tunnel's secret; then a rebuild delivers the new token (from Phase 2 the deployer can) | Run a connector for our tunnel and receive the traffic of its public hostnames. Phase 1 has none, so: nothing, until the API arrives in Phase 3 | Rotate the tunnel's secret in Cloudflare (through the edge stack). That a rotation cuts off a connector still holding the old token is confirmed in Phase 2 task 17 |
 | `r2_raw_{access_key_id,secret_access_key}` and `r2_lake_write_{access_key_id,secret_access_key}` | Independent bucket credentials for raw and lake objects | Owner, in Cloudflare | Tier-1 worker | Owner through the protected rebuild bundle | Read and write the named bucket under its lock policy | Revoke that R2 key and replace its two files |
 | `r2_lake_read_{access_key_id,secret_access_key}` and `r2_cdn_{access_key_id,secret_access_key}` | Lake reads and public writes | Owner, in Cloudflare | Publisher | Owner through the protected rebuild bundle | Read the lake, or write the public bucket, depending on the credential | Revoke the affected R2 key and replace its two files |
@@ -41,6 +41,15 @@ The four database passwords never leave the node: no copy exists anywhere else, 
 needed, because a rebuild restores the ledger from its export (`exports/`), not from a copy of the
 database. They are base64url so that `db/migrate.sh` can place them in SQL and in a URL without
 quoting; it refuses any other character.
+
+### Daily reporting credentials
+
+The protected deployer must provision these two files before enabling the reports timer. It also supplies a readonly directory holding optional project-only USD evidence. See [ADR-0028](adr/0028-cost-evidence.md).
+
+| Mount | Reader | Scope and rotation |
+|---|---|---|
+| `r2_analytics_token` | Reporting observer | Account Analytics Read permits activity queries for the account. The observer queries the six configured buckets. The protected environment rotates or revokes this token. |
+| `report_session` | Report sender | A short-lived R2 access key ID, secret and session token authorize GET and PUT on exactly `stats.json` and `cost.json` in the CDN bucket. Protected issuance keeps the parent key off the reporting containers. The issuer replaces the session file atomically before expiry and validates its scope. Stop the sender and issuance during an incident, revoke the parent, and confirm the effective cutoff with the provider. |
 
 ### The one-time token
 

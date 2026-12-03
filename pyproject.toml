@@ -41,6 +41,7 @@ target-version = "py313"
 select = ["B", "E", "F", "I", "SIM", "UP"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]  # Import the jobs by the same module paths the node runs.
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
 
 [tool.pyright]
