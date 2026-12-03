@@ -24,12 +24,14 @@ function stream(value: unknown, slots: number) {
   const known_gaps = count(fields["known_gaps"]);
   const published = count(fields["published"]);
   const grid_30m = count(fields["grid_30m"]);
+  const ledger_30m = "ledger_30m" in fields ? count(fields["ledger_30m"]) : null;
   const complete_24h = count(fields["complete_24h"]);
   const observed_lag_n = count(fields["observed_lag_n"]);
   const observed_p50_s = optional(fields["observed_p50_s"]);
   const observed_p95_s = optional(fields["observed_p95_s"]);
   if (
     expected + known_gaps !== slots ||
+    (ledger_30m !== null && ledger_30m > grid_30m + known_gaps) ||
     grid_30m > complete_24h ||
     complete_24h > published ||
     published > expected ||
@@ -49,6 +51,7 @@ function stream(value: unknown, slots: number) {
     known_gaps,
     published,
     grid_30m,
+    ledger_30m,
     complete_24h,
     observed_lag_n,
     observed_p50_s,
@@ -80,6 +83,8 @@ export function parseStats(value: unknown) {
     english: stream(raw["english"], slots),
     translated: stream(raw["translated"], slots),
   };
+  if ((streams.english.ledger_30m === null) !== (streams.translated.ledger_30m === null))
+    throw Error("Inconsistent full-grid evidence");
   const pub = record(fields["publisher"]);
   const completed_passes = count(pub["completed_passes"]),
     measured_passes = count(pub["measured_passes"]);
@@ -118,6 +123,14 @@ const percentage = new Intl.NumberFormat("en", {
   style: "percent",
   maximumFractionDigits: 1,
 });
+const nearTarget = new Intl.NumberFormat("en", {
+  style: "percent",
+  maximumFractionDigits: 3,
+});
 export function percent(n: number, expected: number) {
-  return expected === 0 ? null : percentage.format(n / expected);
+  if (expected === 0) return null;
+  const ratio = n / expected;
+  // A one-decimal display can put a missed seven-day target exactly on 99%.
+  const format = Math.round(ratio * 1_000) === 990 ? nearTarget : percentage;
+  return format.format(ratio);
 }

@@ -7,13 +7,16 @@ export const statsCopy = {
   translated: "Translated",
   coverage: "Interval coverage",
   metric: "Measure",
-  expected: "Expected intervals",
+  expected: "Expected for 24-hour completeness",
   knownGaps: "Known gaps",
   published: "Published by report time",
   thirty: "Published within 30 minutes",
+  legacyThirty: "Published within 30 minutes (recorded gaps excluded)",
   day: "Published within 24 hours",
   gridNote:
-    "Deadlines run from each scheduled GDELT interval. Expected counts include missing intervals and exclude documented gaps. The end of the reporting window is exclusive.",
+    "The 30-minute figure includes every scheduled interval. The 24-hour figure excludes recorded gaps. Both deadlines run from the scheduled stamp.",
+  legacyGridNote:
+    "This earlier ledger report (v1) excludes recorded gaps from both percentages. Its 30-minute figure covers the remaining intervals.",
   noExpected: "No expected intervals",
   noLag: "No sample",
   lag: "Observed publication lag",
@@ -21,7 +24,7 @@ export const statsCopy = {
   median: "Median",
   p95: "95th percentile",
   lagNote:
-    "Time from local discovery of a GDELT file to publication on GlobaLens.",
+    "Time from local discovery of a GDELT file to its recorded publication in the ledger.",
   publisher: "Publisher activity",
   passes: "Completed passes",
   measured: "Passes with measurements",

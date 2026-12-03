@@ -3,7 +3,7 @@ with bounds as (
   select %(start)s::timestamptz as first, %(end)s::timestamptz as last,
          %(as_of)s::timestamptz as as_of
 ), slots as (
-  select s.stream, g.stamp, i.listed_at,
+  select s.stream, g.stamp, i.listed_at, p.seq is not null as attributed_on_time,
          case when i.state = 'published' and i.published_at <= b.as_of then i.published_at end as live,
          exists (
            select 1 from ingest.known_gap k
@@ -14,6 +14,13 @@ with bounds as (
   cross join generate_series(b.first, b.last - interval '15 minutes', interval '15 minutes') g(stamp)
   cross join unnest(enum_range(null::ingest.stream)) s(stream)
   left join ingest.interval i on (i.stream, i.stamp) = (s.stream, g.stamp)
+  -- The publisher marks the interval and finishes its pass in one transaction, after
+  -- exposing now.json. A known gap only changes the older gap-adjusted measures below.
+  left join ingest.publish_pass p
+    on i.state = 'published' and i.seq = p.seq and p.seq > 0 and i.published_at = p.finished_at
+   and p.manifest_key ~ '^cdn/live/dt=[0-9]{4}-[0-9]{2}-[0-9]{2}/manifest/[0-9a-f]{32}[.]json$'
+   and p.started_at <= p.finished_at and i.listed_at <= p.finished_at
+   and p.finished_at <= g.stamp + interval '30 minutes' and p.finished_at <= b.as_of
 ), samples as (
   select *, case when not gap and live >= listed_at
     then ceil(extract(epoch from live - listed_at))::bigint end as lag_s
@@ -23,6 +30,7 @@ with bounds as (
     'known_gaps', count(*) filter (where gap),
     'expected', count(*) filter (where not gap),
     'published', count(live) filter (where not gap),
+    'ledger_30m', count(*) filter (where attributed_on_time),
     'grid_30m', count(*) filter (where not gap and live <= stamp + interval '30 minutes'),
     'complete_24h', count(*) filter (where not gap and live <= stamp + interval '24 hours'),
     'observed_lag_n', count(lag_s),
