@@ -1,12 +1,18 @@
-"""Run the poller or a tier-1 worker from the command line.
+"""Run the poller, a tier-1 worker or the publisher from the command line.
 
     GL_DATABASE_URL=postgresql://worker@127.0.0.1:5432/globalens \\
     GL_STORE_DIR=/path/outside/the/repository \\
-    python -m worker poll        # or: work
+    python -m worker poll        # or: work, publish
 
-Both run until interrupted. Any number of `work` processes may run at once: the ledger's leases
-keep them apart. This is a local entry point. The node's service units, the role guard in
-front of them and the R2 object store arrive with the deploy tasks.
+All three run until interrupted. Any number of `work` processes may run at once: the ledger's
+leases keep them apart. One `publish` process runs: a second one exits (`worker.publisher`).
+Optional settings:
+
+    GL_WRITE_LOG=/path/writes.jsonl     one line per object PUT, for the write-budget count
+    GL_HEALTHCHECK_URL=https://...      the publisher's dead-man ping; none if unset
+
+Use GL_R2_ACCOUNT_ID in place of GL_STORE_DIR to use R2. GL_R2_SECRETS_DIR defaults to
+/run/secrets. The role reads its own mounted bucket credentials (ADR-0024).
 """
 
 import argparse
@@ -19,18 +25,36 @@ import time
 from pathlib import Path
 from types import FrameType
 
-from worker import feed, poller
 from worker.db import connect
-from worker.ledger import tier1
-from worker.store import FolderStore
+from worker.store import FolderStore, LoggingStore, ObjectStore
 
 log = logging.getLogger("worker")
 
 IDLE_SECONDS = 2.0  # how long a worker waits when the ledger has nothing ready
 
 
-def _work(dsn: str, store_dir: Path, stop: threading.Event) -> None:
-    store = FolderStore(store_dir)
+def configured_store(role: str) -> ObjectStore:
+    store_dir = os.environ.get("GL_STORE_DIR")
+    account = os.environ.get("GL_R2_ACCOUNT_ID")
+    if bool(store_dir) == bool(account):
+        raise ValueError("set exactly one of GL_STORE_DIR and GL_R2_ACCOUNT_ID")
+    store: ObjectStore
+    if store_dir:
+        store = FolderStore(Path(store_dir))
+    else:
+        from worker.r2 import role_store
+
+        store = role_store(
+            role, account or "", Path(os.environ.get("GL_R2_SECRETS_DIR", "/run/secrets"))
+        )
+    write_log = os.environ.get("GL_WRITE_LOG")
+    return LoggingStore(store, Path(write_log)) if write_log else store
+
+
+def _work(dsn: str, store: ObjectStore, stop: threading.Event) -> None:
+    from worker import feed
+    from worker.ledger import tier1
+
     with connect(dsn) as conn:
         while not stop.is_set():
             try:
@@ -48,13 +72,31 @@ def _work(dsn: str, store_dir: Path, stop: threading.Event) -> None:
 
 
 def _poll(dsn: str, stop: threading.Event) -> None:
+    from worker import poller
+
     with connect(dsn) as conn:
         poller.run(conn, stop)
 
 
+def healthcheck_url() -> str | None:
+    path = os.environ.get("GL_HEALTHCHECK_URL_FILE")
+    value = os.environ.get("GL_HEALTHCHECK_URL")
+    if not path:
+        return value or None
+    if value:
+        raise ValueError("configure only one Healthchecks URL source")
+    try:
+        value = Path(path).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        raise ValueError("unreadable Healthchecks URL file") from None
+    if not value.startswith("https://") or any(char.isspace() for char in value):
+        raise ValueError("invalid Healthchecks URL file")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m worker", description=__doc__)
-    parser.add_argument("role", choices=["poll", "work"])
+    parser.add_argument("role", choices=["poll", "work", "publish"])
     arguments = parser.parse_args(argv)
 
     logging.Formatter.converter = time.gmtime  # log times in UTC, like every stamp
@@ -76,12 +118,22 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.role == "poll":
         _poll(dsn, stop)
-    else:
-        store_dir = os.environ.get("GL_STORE_DIR")
-        if not store_dir:
-            parser.error("GL_STORE_DIR is not set")
-        _work(dsn, Path(store_dir), stop)
-    return 0
+        return 0
+    try:
+        store = configured_store(arguments.role)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if arguments.role == "work":
+        _work(dsn, store, stop)
+        return 0
+    from worker import publisher
+
+    try:
+        ping = healthcheck_url()
+    except ValueError as exc:
+        parser.error(str(exc))
+    with connect(dsn) as conn:
+        return publisher.serve(conn, store, stop, healthcheck_url=ping)
 
 
 if __name__ == "__main__":
