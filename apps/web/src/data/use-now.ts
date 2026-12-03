@@ -19,6 +19,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 export function useNowFeed(): { data: DataState; retry: () => void } {
   const [data, setData] = useState<DataState>(() => ({ phase: "loading", since: Date.now() }));
   const lastGood = useRef<NowDoc | null>(null);
+  const selectedEdition = useRef<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -30,6 +31,7 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
       const base = dataPlaneBase(new URL(window.location.href), SITE_HOSTS);
       if (!base) throw new Error("no data plane is configured for this host");
       const edition = editionKey(new URL(location.href));
+      selectedEdition.current = edition;
       const file = edition ? "reader-search/v1/" + edition + "/now.json" : "now.json";
       const response = await fetch(new URL(file, base), {
         cache: "no-store", credentials: "omit", redirect: "error", signal: request.signal,
@@ -53,6 +55,7 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
       if (document.visibilityState === "visible" && !editionKey(new URL(location.href))) void load();
     };
     const restore = () => {
+      if (editionKey(new URL(location.href)) === selectedEdition.current) return;
       inFlight.current?.abort(); inFlight.current = null; lastGood.current = null;
       setData({phase:"loading",since:Date.now()});
       void load();

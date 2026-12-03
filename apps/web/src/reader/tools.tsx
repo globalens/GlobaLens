@@ -13,19 +13,16 @@ const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} 
 export function ReaderTools() {
   const {settled,view,shared,pickedStory,coverage,detent} = useGlobeStage();
   const [tool,setTool] = useState<Tool | null>(null);
+  const [ready,setReady] = useState(false);
+  const pending = useRef<Tool | null>(null);
   const [url,setUrl] = useState("");
   const [copied,setCopied] = useState(false);
   const popup = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const close = useCallback(() => popup.current?.close(),[]);
-  function open(next:Tool) {
+  function open(next:Tool, trigger:HTMLElement) {
     if (tool === next) { close(); return; }
-    if (popup.current?.open) {
-      popup.current.close();
-      requestAnimationFrame(() => open(next));
-      return;
-    }
     if (next === "share") {
       const link = new URL(location.href);
       if (settled) withCamera(link,settled);
@@ -38,8 +35,11 @@ export function ReaderTools() {
       else link.searchParams.delete("drawer");
       setUrl(link.href); setCopied(false);
     }
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setTool(next);
+    opener.current = trigger;
+    if (popup.current?.open) {
+      pending.current = next;
+      popup.current.close();
+    } else setTool(next);
   }
   useEffect(() => {
     if (!tool || popup.current?.open) return;
@@ -47,6 +47,7 @@ export function ReaderTools() {
     else popup.current?.showModal();
   },[tool]);
   useEffect(() => {
+    setReady(true);
     const key = (event:KeyboardEvent) => {
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.isComposing) {
         event.preventDefault();
@@ -61,13 +62,18 @@ export function ReaderTools() {
   },[]);
   return <nav className={styles.tools} aria-label={copy.tools}>
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
-      aria-haspopup="dialog" onClick={() => open(name)}>{copy[name]}</button>)}
+      disabled={!ready} aria-haspopup="dialog" onClick={event => open(name,event.currentTarget)}>{copy[name]}</button>)}
     <dialog data-tool={tool} onKeyDown={event => {if (event.key === "Escape") close();}} ref={popup} className={styles.dialog} aria-labelledby="reader-tool-title"
       onClick={event => {if (event.target === popup.current) {
         const box = popup.current.getBoundingClientRect();
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
       }}}
-      onClose={() => {setTool(null); opener.current?.focus({preventScroll:true});}}>
+      onClose={() => {
+        const next = pending.current;
+        pending.current = null;
+        setTool(next);
+        if (!next) opener.current?.focus({preventScroll:true});
+      }}>
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
         {tool === "search" && <Suspense fallback={null}><Search done={close}/></Suspense>}
