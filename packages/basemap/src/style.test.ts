@@ -69,16 +69,17 @@ describe("the Deep Field style", () => {
     expect(JSON.stringify(style)).not.toContain(OPENFREEMAP_HOST);
   });
 
-  test("has no labels in P1 (Q11): no symbol layers, so no glyphs and no sprite are fetched", () => {
+  test("labels both tile schemas with local fonts and keeps the first view independent of glyph servers", () => {
     for (const mode of MODES) {
-      for (const item of allLayers(mode)) expect(["background", "fill", "line"]).toContain(item.type);
+      const labels = allLayers(mode).filter(item => item.type === "symbol");
+      expect(labels.map(item => item["source-layer"])).toEqual(["places", "place"]);
+      expect(labels.every(item => JSON.stringify(item.layout).includes("name:en"))).toBe(true);
     }
     expect(style).not.toHaveProperty("glyphs");
     expect(style).not.toHaveProperty("sprite");
   });
 
-  test("uses the Deep Field tokens of the visual target (§3.2) and nothing else", () => {
-    expect(COLORS).toEqual({ ocean: "#030910", land: "#11181F", coast: "#2C3742", border: "#232E39" });
+  test("uses named cartographic colours", () => {
     const used = new Set<string>();
     for (const item of allLayers("full")) {
       for (const [property, value] of Object.entries(item.paint)) {
@@ -112,7 +113,7 @@ describe("two sets of layers, because the two sources have different schemas", (
   test("the Protomaps layers read only the Protomaps basemap's layers", () => {
     for (const item of protomapsLayers("full")) {
       expect(item.source).toBe(SOURCE_IDS.protomaps);
-      expect(["earth", "water", "boundaries"]).toContain(item["source-layer"]);
+      expect(["earth", "landcover", "roads", "places", "water", "boundaries"]).toContain(item["source-layer"]);
     }
   });
 
@@ -123,7 +124,7 @@ describe("two sets of layers, because the two sources have different schemas", (
         continue;
       }
       expect(item.source).toBe(SOURCE_IDS.openmaptiles);
-      expect(["water", "boundary"]).toContain(item["source-layer"]);
+      expect(["water", "boundary", "landcover", "transportation", "waterway", "building", "place"]).toContain(item["source-layer"]);
     }
   });
 

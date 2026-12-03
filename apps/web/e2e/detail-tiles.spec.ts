@@ -47,8 +47,8 @@ for (const outcome of ["missing family", "one hole", "sparse parent", "valid emp
     await expect(page.getByRole("link", {name: "Protomaps"})).toBeVisible();
     expect(indexes).toBe(0);
     await expect.poll(() => mapColor(page)).toEqual([3, 9, 16]);
-    for (let i = 0; i < 14; i++) await map.press("[");
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 25 km");
+    for (let i = 0; i < 24; i++) await map.press("[");
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 1 km");
     await expect.poll(() => requested.size).toBeGreaterThanOrEqual(3);
     if (outcome === "sparse parent") await expect.poll(() => parents.size).toBeGreaterThan(0);
     const fallback = outcome === "missing family";

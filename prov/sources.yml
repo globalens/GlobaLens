@@ -57,6 +57,8 @@ sources:
   #   Natural Earth's vector data, version 4.1.0, through the world-atlas npm package (2.0.2,
   #   ADR-0017), projected when the site is built. The credit line on the map names Natural
   #   Earth and links to its site.
+  # Phase 2 also uses Natural Earth 1:50m Populated Places v5.1.2 for offline city
+  # search and regional time-zone hints. apps/web/scripts/gen-places.py pins the input.
   - source_id: natural-earth
     name: Natural Earth, country and first-level administrative boundaries
     terms_url: https://www.naturalearthdata.com/about/terms-of-use/

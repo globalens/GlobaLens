@@ -58,8 +58,8 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   await page.goto("/");
   const map = page.getByRole("region",{name:"Interactive globe"});
   await expect(map).toBeVisible();
-  for (let i=0; i<22; i++) await map.press("[");
-  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 25 km");
+  for (let i=0; i<34; i++) await map.press("[");
+  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 1 km");
   await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
   expect(requests).toBeGreaterThan(0);
   await expect(page.getByRole("link",{name:"Protomaps"})).toBeVisible();
@@ -103,4 +103,23 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   await page.reload();
   await expect(globe).toBeVisible({ timeout: 15_000 });
   await expect(centre).toHaveText(settled);
+});
+
+
+test("a dot previews its own headline, opens its source and can be dismissed with the keyboard", async ({page}) => {
+  await page.goto("/?ll=20,30&z=4");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await expect(globe).toBeVisible();
+  await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached();
+  const box = await globe.boundingBox();
+  if (!box) throw new Error("map canvas has no dimensions");
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x,y);
+  const card = page.getByRole("complementary", {name:"Headline at this point"});
+  await expect(card).toContainText("Synthetic city dispatch");
+  await page.mouse.click(x,y);
+  await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toHaveAttribute("href", /^https?:/);
+  await card.getByRole("button", {name:"Close map headline"}).focus();
+  await page.keyboard.press("Enter");
+  await expect(card).toHaveCount(0);
 });
