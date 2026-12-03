@@ -200,10 +200,8 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
   workflows from events made with a workflow's own token), so `ci-ok` never reports on it. At
   the phase's close, close and reopen the release pull request: a person's event starts the
   workflows. A GitHub App token would remove the step; it is not worth an app before P1 closes.
-- *PyPI updates and `exclude-newer`.* uv refuses anything newer than the fixed date in
-  `pyproject.toml`, and Renovate does not move it, so a PyPI update newer than that date fails
-  its lockfile update until the date is moved in the same pull request. Follow-up: a rolling
-  `exclude-newer = "7 days"` (uv 0.13 accepts it), which would match Renovate's cooldown.
+- *PyPI updates.* uv’s rolling seven-day release cutoff matches Renovate’s cooldown when
+  resolving a new lockfile (ADR-0001).
 - *Image updates from registries with no release dates* (GHCR, used by the devcontainer's
   Docker-in-Docker feature) wait forever under Renovate's default, which requires a date. They
   show on the Dependency Dashboard, where they can be started by hand.

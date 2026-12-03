@@ -46,9 +46,13 @@ row says otherwise.
 
 **Dependency cooldown.** The plan asks for pnpm's `minimumReleaseAge` and a cooldown for PyPI
 (§9, threat model). Options: pnpm's default of one day, or longer. Chosen: 7 days for both
-(`minimumReleaseAge: 10080` in `pnpm-workspace.yaml`; `exclude-newer` in `pyproject.toml`,
-moved forward only by a dependency pull request). A week costs nothing while the project has no
-users. Trigger to shorten it: a security fix that cannot wait, taken as a one-off exception.
+(`minimumReleaseAge: 10080` in `pnpm-workspace.yaml`; `exclude-newer = "7 days"` in
+`pyproject.toml`). A week costs nothing while the project has no users. Trigger to shorten it: a
+security fix that cannot wait, taken as a one-off exception. Changed 2026-11-20 (see Evidence):
+uv's cooldown was a fixed date, `2026-11-08T00:00:00Z`, moved forward only by a dependency pull
+request. Renovate does not move that date, so a PyPI update newer than it would have failed to
+lock (ADR-0011). uv now works out the date on each run, 7 days back, the same wait as pnpm and
+Renovate.
 
 **Python package layout.** A `src/` layout for every Python member (`apps/worker/src/worker/`),
 which is uv's default and needs no path configuration for pytest or pyright; or a flat layout
@@ -137,10 +141,24 @@ at `4d876b9`, which includes task 8:
   `mise run check`, `mise run test` and the rest were run by hand in that container, as
   `vscode`. All pass, the 39 SQL tests included.
 
+The rolling uv cooldown, on 2026-11-20 (uv 0.13.7), on scratch copies of `main` and then on
+this branch:
+
+- `uv lock` writes no date: `uv.lock`'s `[options]` holds `exclude-newer-span = "P7D"` and a
+  placeholder `exclude-newer = "0001-01-01T00:00:00Z"` that uv marks as having no effect. Two
+  runs a minute apart wrote identical files. The switch moved none of the 18 packages.
+- `uv lock --check` and `uv sync --locked` pass, and still pass with the clock moved 30 and 365
+  days ahead (a test-only shim on a scratch copy of the uv binary); a plain `uv lock` then
+  leaves the file unchanged. uv compares the span: "7 days" and "P7D" match, while "1 week",
+  "168 hours" or a date fail `--check` until the lock is redone.
+- A version older than 7 days resolves and a newer one does not: ruff 0.17.5 (uploaded
+  2026-11-12) locks and 0.17.6 (2026-11-19) does not. Moving the dev pin to `ruff==0.17.5`, as
+  a Renovate update would, fails to lock under the fixed date and locks under "7 days".
+
 Not verified: a current Dev Containers CLI or VS Code running the devcontainer from start to
 finish (the newer CLI could not be fetched from npm in that session); the give-up after 8
 blocks inside a live session (it was run by invoking the hook directly); an interactive
-session.
+session; a real Renovate PyPI update under the rolling uv cooldown.
 
 ## Consequences: what gets easier/harder; rollback plan; what we will measure next
 
@@ -178,6 +196,12 @@ where each Claude Code session works, writes its cache to `.turbo/cache` in the 
 not in the worktree (Turborepo's documented default when `cacheDir` is not set). That gives
 cache hits across sessions, and `.gitignore` covers the folder. Setting `"cacheDir":
 ".turbo/cache"` in `turbo.json` would give each worktree its own cache instead.
+
+**uv's cooldown moves with the clock** (since 2026-11-20). A fresh resolution of `uv.lock` now
+depends on the day it runs, where the fixed date made it repeatable; installs stay repeatable,
+because they come from `uv.lock` through `--locked`. The lock checks compare the span, not a
+date, and do not test upload times again, so the 7 days apply whenever uv resolves (`uv lock`,
+`uv add`, an upgrade), as before. To go back, set a date again and run `uv lock`.
 
 **Rollback.** Deleting `.claude/settings.json` removes both hooks and the deny rules. The
 workspaces are ordinary pnpm and uv projects and can be split without rewriting code.

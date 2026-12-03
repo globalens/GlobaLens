@@ -16,7 +16,7 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "PyPI waits 7 days. uv's exclude-newer in pyproject.toml is a fixed date, so a PyPI update newer than it needs that date moved in the same pull request (ADR-0011).",
+      "description": "PyPI waits 7 days. uv also applies a rolling seven-day cutoff when it resolves the lockfile (ADR-0001).",
       "matchDatasources": ["pypi"],
       "minimumReleaseAge": "7 days"
     },
