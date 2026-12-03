@@ -1,0 +1,139 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+
+import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
+import styles from "./stage.module.css";
+import type { CameraSample } from "./interactive-map";
+import type { BasemapMode } from "@globalens/basemap";
+
+import { useNowFeed } from "../data/use-now";
+import { readView, replaceView, withCamera, withLanguage } from "./view-state";
+import { useCoverage } from "./coverage";
+import type { AreaCode } from "../lens/areas";
+
+export type WebGLStatus = "pending" | "ready" | "lost" | "unavailable";
+export type Detent = "peek" | "half" | "full";
+
+export interface GlobeStageApi {
+  /** The longitude and latitude the first paint faces; the WebGL camera starts here. */
+  view: { lon: number; lat: number };
+  webgl: WebGLStatus;
+  setWebGL(status: WebGLStatus): void;
+  camera: CameraSample | null;
+  settled: CameraSample | null;
+  moving: boolean;
+  onCamera(sample: CameraSample, moving: boolean): void;
+  mapMode: BasemapMode;
+  setMapMode(mode: BasemapMode): void;
+  feed: ReturnType<typeof useNowFeed>;
+  coverage: ReturnType<typeof useCoverage>;
+  language: number | null;
+  selectLanguage(language: number | null): void;
+  shared: [number, number] | null;
+  place: string | null;
+  setPlace(name: string | null): void;
+  areaCodes: readonly AreaCode[];
+  setAreaCodes(codes: readonly AreaCode[]): void;
+  /** Where the renderer mounts the WebGL canvas. */
+  webglContainer: HTMLDivElement | null;
+  setWebglContainer(element: HTMLDivElement | null): void;
+  detent: Detent;
+  reading: boolean;
+  peeking: boolean;
+  setDetent(detent: Detent): void;
+}
+
+const GlobeContext = createContext<GlobeStageApi | null>(null);
+
+export function useGlobeStage(): GlobeStageApi {
+  const api = useContext(GlobeContext);
+  if (!api) throw new Error("useGlobeStage: outside the globe layout");
+  return api;
+}
+
+function firstPaintLongitude(): number {
+  const recorded = Number(document.documentElement.dataset["globeLon"]);
+  return Number.isFinite(recorded) && document.documentElement.dataset["globeLon"] !== undefined
+    ? recorded
+    : pickGlobe(new Date().getTimezoneOffset()).lon;
+}
+
+const phoneQuery = "(max-width: 767px)";
+const isPhone = () => window.matchMedia(phoneQuery).matches;
+const serverPhone = () => false;
+function subscribePhone(notify: () => void) {
+  const media = window.matchMedia(phoneQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+export function GlobeProvider({ children }: { children: ReactNode }) {
+  const lastSettled = useRef<CameraSample | null>(null);
+  const [shared, setShared] = useState<[number, number] | null>(null);
+  const [language, setLanguage] = useState<number | null>(null);
+  const selectLanguage = useCallback((next: number | null) => {
+    setLanguage(next);
+    replaceView(url => {
+      if (lastSettled.current) withCamera(url, lastSettled.current);
+      withLanguage(url, next);
+    });
+  }, []);
+  useEffect(() => {
+    const restore = () => {
+      const view = readView(new URL(location.href));
+      setLanguage(view.language);
+      setShared(view.center);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  const feed = useNowFeed();
+  const now = feed.data.phase === "ready" ? feed.data.now : feed.data.phase === "failed" ? feed.data.lastGood : null;
+  const coverage = useCoverage(now);
+  const [place, setPlace] = useState<string | null>(null);
+  const [areaCodes, storeAreaCodes] = useState<readonly AreaCode[]>([]);
+  const setAreaCodes = useCallback((next: readonly AreaCode[]) => {
+    storeAreaCodes(old => old.length === next.length && old.every((area, i) =>
+      area.kind === next[i]?.kind && area.code === next[i]?.code) ? old : next);
+  }, []);
+  const [lon, setLon] = useState(0);
+  const [webgl, setWebGLState] = useState<WebGLStatus>("pending");
+  const [webglContainer, setWebglContainer] = useState<HTMLDivElement | null>(null);
+  const [detent, setDetent] = useState<Detent>("peek");
+  const phone = useSyncExternalStore(subscribePhone, isPhone, serverPhone);
+  const reading = phone && detent === "full";
+  const [camera, setCamera] = useState<CameraSample | null>(null);
+  const [settled, setSettled] = useState<CameraSample | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [mapMode, setMapMode] = useState<BasemapMode>("full");
+  const onCamera = useCallback((next: CameraSample, moving: boolean) => {
+    const changed = (old: CameraSample | null) => old?.latitude === next.latitude && old.longitude === next.longitude &&
+      old.radiusKm === next.radiusKm && old.zoom === next.zoom ? old : next;
+    setCamera(changed);
+    setMoving(moving);
+    if (!moving) {
+      lastSettled.current = next;
+      setSettled(changed);
+    }
+  }, []);
+
+  useEffect(() => {
+    setLon(firstPaintLongitude());
+  }, []);
+
+  const api = useMemo<GlobeStageApi>(
+    () => ({ view: { lon, lat: GLOBE_LATITUDE }, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+      detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
+    [lon, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+  );
+
+  return (
+    <GlobeContext.Provider value={api}>
+      <div className={styles.app} data-webgl={webgl} data-detent={detent}>
+        {children}
+      </div>
+    </GlobeContext.Provider>
+  );
+}

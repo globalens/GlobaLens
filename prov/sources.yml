@@ -23,19 +23,19 @@
 #
 # Each entry notes where its values come from. "The research" is docs/3.0/research/; its
 # data-sources.md was written on 2026-10-28 and marks with [V] what was read on the source's
-# own page that day, and its fact-check table re-read the main claims the same day. Nothing
-# here has been re-read since, so verified_on is that date for all four.
+# own page that day, and its fact-check table re-read the main claims the same day.
+# The source pages were checked again on 30 November 2026.
 #
 # The owner accepted all four entries as written on 19 November 2026: the credit lines worded
-# here, and the blocking values chosen where the sources say nothing. That acceptance is not a
-# re-read of the terms, so verified_on is unchanged.
+# here, and the blocking values chosen where the sources say nothing.
+# The November review retained the credits and flags.
 
 sources:
   # licence, redistribute_ok, nc: master plan §7, sources table ("Free incl. commercial; cite +
   #   link"); the research's data-gdelt.md §(e): "unlimited and unrestricted use", redistributing
   #   and rehosting allowed, "on condition of a citation to the GDELT Project plus a link to
   #   gdeltproject.org". Confirmed on the about page in data-sources.md's fact-check (row 1) and
-  #   in data-gdelt.md's (row 8).
+  #   in data-gdelt.md's (row 8), and in the source's Terms of Use section on 30 November.
   # share_alike: the terms name one condition, the citation and the link.
   # attribution_text: holds the two things the terms require, the name and the link. The
   #   wording is ours.
@@ -47,12 +47,16 @@ sources:
     share_alike: false
     nc: false
     attribution_text: "Source: The GDELT Project (https://www.gdeltproject.org/)"
-    verified_on: 2026-10-28
+    verified_on: 2026-11-30
 
   # licence: the research's data-sources.md §1.4 ("Public domain. Attribution 'unnecessary'",
   #   [V]); master plan §7, sources table ("public domain"). The three flags follow from it.
   # attribution_text: none is required, but the column may not be empty and /attributions lists
   #   every source, so this is a courtesy credit. The wording is ours.
+  # Used from P1 task 12 by the site's first-paint globes: the 1:110m Admin 0 countries of
+  #   Natural Earth's vector data, version 4.1.0, through the world-atlas npm package (2.0.2,
+  #   ADR-0017), projected when the site is built. The credit line on the map names Natural
+  #   Earth and links to its site.
   - source_id: natural-earth
     name: Natural Earth, country and first-level administrative boundaries
     terms_url: https://www.naturalearthdata.com/about/terms-of-use/
@@ -61,10 +65,10 @@ sources:
     share_alike: false
     nc: false
     attribution_text: Made with Natural Earth
-    verified_on: 2026-10-28
+    verified_on: 2026-11-30
 
   # licence: data-sources.md §1.4 ("ODbL Produced Work. OSM attribution required", [V]) and its
-  #   fact-check (row 9, read on docs.protomaps.com/basemaps/downloads); master plan §7, sources
+  #   fact-check (row 9, rechecked on docs.protomaps.com/basemaps/downloads on 30 November); master plan §7, sources
   #   table ("ODbL (attribution visible on the map, also in compact mode)").
   # redistribute_ok: we host our own copy of the file, which is the use that research row
   #   describes (master plan §4, "Basemap").
@@ -84,7 +88,7 @@ sources:
     share_alike: true
     nc: false
     attribution_text: "Protomaps © OpenStreetMap contributors"
-    verified_on: 2026-10-28
+    verified_on: 2026-11-30
 
   # licence: master plan §7, sources table, which puts "Protomaps and OpenFreeMap (OSM)" under
   #   ODbL. The licence of the OpenMapTiles schema is not recorded in the plan or the research.
@@ -92,15 +96,14 @@ sources:
   # nc: "commercial OK" (same row, and fact-check row 9, read on openfreemap.org).
   # share_alike: as for the Protomaps entry.
   # redistribute_ok: we never copy these tiles; the visitor's browser fetches them from
-  #   OpenFreeMap (zoom 7 to 14). Neither the plan nor the research says whether OpenFreeMap's
-  #   terms of service (https://openfreemap.org/tos/, not read) allow hosting a copy, so this
-  #   is the value that blocks until someone reads them.
+  #   OpenFreeMap (zoom 7 to 14, or as the basemap fallback). Its terms allow user-initiated
+  #   offline areas within per-download limits. We use live tiles and keep redistribution blocked.
   - source_id: openfreemap
     name: OpenFreeMap public tiles (OpenMapTiles schema, OpenStreetMap data), zoom 7 to 14
-    terms_url: https://openfreemap.org/
+    terms_url: https://openfreemap.org/tos/
     licence: ODbL-1.0
     redistribute_ok: false
     share_alike: true
     nc: false
     attribution_text: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
-    verified_on: 2026-10-28
+    verified_on: 2026-11-30

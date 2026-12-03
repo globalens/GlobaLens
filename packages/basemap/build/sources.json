@@ -1,0 +1,21 @@
+{
+  "$comment": "Inputs of the geo file that do not change by themselves (P1 task 18). Natural Earth is read at its release commit and each file is checked against its SHA-256 before use. The git blob IDs are the ones GitHub lists for the files at the tag, a second check that these are the released files. A new Natural Earth release is a pull request that changes this file. The Protomaps build comes from pins.json, or from the newest daily build on the monthly run; the tools are pinned in Dockerfile.",
+  "naturalEarth": {
+    "version": "v5.1.2",
+    "commit": "f1890d9f152c896d250a77557a5751a93d494776",
+    "files": {
+      "countries": {
+        "path": "geojson/ne_10m_admin_0_countries.geojson",
+        "sha256": "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255",
+        "bytes": 13287234,
+        "gitBlob": "5ebc66e25fc1af01edaebe9375c546655e04cf1e"
+      },
+      "adm1": {
+        "path": "geojson/ne_10m_admin_1_states_provinces.geojson",
+        "sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "bytes": 40726851,
+        "gitBlob": "4a8438f98ac7dfec7dc1739b1eaf91398ad33f22"
+      }
+    }
+  }
+}

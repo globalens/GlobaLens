@@ -1,0 +1,24 @@
+{
+  "$comment": "The two PMTiles files the site reads (design note Q23), named by content: the first 32 hex digits of the SHA-256, under the data plane's base. Written by build/pin.ts from a build's manifest; never edited by hand. A change to this file is a new basemap, approved by merging its pull request (README.md).",
+  "basemap": {
+    "key": "basemap/84cba626ccb36fa35cff3bbb3cde5726.pmtiles",
+    "sha256": "84cba626ccb36fa35cff3bbb3cde5726bd62152216e3b538d0495ef714b23ecb",
+    "bytes": 45142257,
+    "minzoom": 0,
+    "maxzoom": 6,
+    "source": {
+      "protomaps": "20261128.pmtiles",
+      "schema": "4.15.2"
+    }
+  },
+  "geo": {
+    "key": "geo/2df07216457805a1d446f5b4d07764b1.pmtiles",
+    "sha256": "2df07216457805a1d446f5b4d07764b12d64268aef89e28201c954f4b67c20fe",
+    "bytes": 7630271,
+    "minzoom": 0,
+    "maxzoom": 6,
+    "source": {
+      "naturalEarth": "v5.1.2"
+    }
+  }
+}

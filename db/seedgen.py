@@ -1,20 +1,9 @@
-"""Render the seed rows of db/migrations/0001_ingest.sql from their sources.
+"""Render and check the effective Phase 1 migration seeds.
 
-The first migration seeds two tables, and neither seed is typed by hand:
-
-- `prov.source` comes from `prov/sources.yml`, the source of truth for upstream datasets.
-- `ingest.known_gap` comes from the saved output of the master-list script, one file per stream
-  in `db/seeds/known_gap/` (the command that produced them is in the README beside them).
-
-In the migration the rows sit between a `-- seed:begin <table>` line and a `-- seed:end <table>`
-line. This script owns the lines in between.
-
-    uv run --no-sync python db/seedgen.py check    # exit 1 if the migration and sources differ
-    uv run --no-sync python db/seedgen.py write    # rewrite the rows in the migration
-    uv run --no-sync python db/seedgen.py render prov.source
-    uv run --no-sync python db/seedgen.py json     # the rows as data, for the SQL tests
-
-Exit status: 0 in step, 1 the migration differs from its sources, 2 a source cannot be read.
+The latest marked up-migration for each table describes its full expected seed.
+PostgreSQL tests compare the applied migrations to the same source data.
+Use `render TABLE` for an INSERT, or `render TABLE --values` for a VALUES relation.
+`check` and the legacy `write` command check for drift without editing migrations.
 """
 
 from __future__ import annotations
@@ -30,10 +19,11 @@ from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 import yaml
 
-MIGRATION = Path("db/migrations/0001_ingest.sql")
+MIGRATIONS = Path("db/migrations")
 SOURCES = Path("prov/sources.yml")
 GAP_DIR = Path("db/seeds/known_gap")
 
@@ -71,6 +61,13 @@ class Source:
 
 
 @dataclass(frozen=True)
+class RegistryEntry:
+    row: Source
+    name: str
+    terms_url: str
+
+
+@dataclass(frozen=True)
 class Gap:
     stream: str
     first_stamp: datetime
@@ -82,7 +79,7 @@ class Gap:
 # --- prov/sources.yml ----------------------------------------------------------------------
 
 
-def load_sources(path: Path) -> list[Source]:
+def load_registry(path: Path) -> list[RegistryEntry]:
     try:
         document: object = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as error:
@@ -95,11 +92,11 @@ def load_sources(path: Path) -> list[Source]:
     if not isinstance(entries, list) or not entries:
         raise SeedError(f"{path}: `sources` must be a list with at least one entry")
 
-    sources: list[Source] = []
+    sources: list[RegistryEntry] = []
     for number, entry in enumerate(cast("list[object]", entries), start=1):
         source = read_source(mapping(entry, f"{path}: entry {number}"), f"{path}: entry {number}")
-        if any(source.source_id == earlier.source_id for earlier in sources):
-            raise SeedError(f"{path}: source_id {source.source_id!r} appears twice")
+        if any(source.row.source_id == earlier.row.source_id for earlier in sources):
+            raise SeedError(f"{path}: source_id {source.row.source_id!r} appears twice")
         sources.append(source)
     return sources
 
@@ -114,7 +111,7 @@ def mapping(value: object, where: str) -> dict[str, object]:
     return cast("dict[str, object]", items)
 
 
-def read_source(entry: dict[str, object], where: str) -> Source:
+def read_source(entry: dict[str, object], where: str) -> RegistryEntry:
     missing = sorted((SOURCE_KEYS | OTHER_KEYS) - set(entry))
     unknown = sorted(set(entry) - SOURCE_KEYS - OTHER_KEYS)
     if missing:
@@ -137,7 +134,15 @@ def read_source(entry: dict[str, object], where: str) -> Source:
             f"{where}: source_id {text['source_id']!r} must be lower-case letters and digits,"
             " joined by `-` or `.`"
         )
-    return Source(
+    url = urlsplit(text["terms_url"])
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.password is not None
+    ):
+        raise SeedError(f"{where}: terms_url must be a public HTTPS URL")
+    row = Source(
         source_id=text["source_id"],
         licence=text["licence"],
         redistribute_ok=flags["redistribute_ok"],
@@ -146,6 +151,7 @@ def read_source(entry: dict[str, object], where: str) -> Source:
         attribution_text=text["attribution_text"],
         verified_on=verified_on,
     )
+    return RegistryEntry(row, text["name"], text["terms_url"])
 
 
 def text_value(value: object, where: str) -> str:
@@ -229,7 +235,7 @@ def stamp(text: str, path: Path) -> datetime:
 def load_rows(root: Path) -> dict[str, Sequence[Source | Gap]]:
     return {
         "ingest.known_gap": load_gaps(root / GAP_DIR),
-        "prov.source": load_sources(root / SOURCES),
+        "prov.source": [entry.row for entry in load_registry(root / SOURCES)],
     }
 
 
@@ -248,16 +254,17 @@ def literal(value: object) -> str:
     raise TypeError(f"no SQL literal for {value!r}")
 
 
-def render(table: str, rows: Sequence[Source | Gap]) -> str:
+def render_values(rows: Sequence[Source | Gap]) -> str:
     columns = [field.name for field in fields(rows[0])]
     values = [
         "  (" + ", ".join(literal(getattr(row, name)) for name in columns) + ")" for row in rows
     ]
-    return f"insert into {table}\n  ({', '.join(columns)})\nvalues\n" + ",\n".join(values) + ";\n"
+    return "values\n" + ",\n".join(values) + "\n"
 
 
-def render_all(root: Path) -> dict[str, str]:
-    return {table: render(table, rows) for table, rows in load_rows(root).items()}
+def render(table: str, rows: Sequence[Source | Gap]) -> str:
+    columns = ", ".join(field.name for field in fields(rows[0]))
+    return f"insert into {table}\n  ({columns})\n" + render_values(rows).rstrip("\n") + ";\n"
 
 
 def as_data(root: Path) -> dict[str, list[dict[str, object]]]:
@@ -295,46 +302,36 @@ def current_rows(migration: str, table: str, path: Path) -> str:
 
 
 def check(root: Path) -> int:
-    path = root / MIGRATION
-    migration = path.read_text(encoding="utf-8")
-    differing = 0
-    for table, wanted in render_all(root).items():
-        have = current_rows(migration, table, path)
-        if have == wanted:
-            continue
-        differing += 1
-        print(f"{MIGRATION}: the {table} seed differs from its source:", file=sys.stderr)
-        sys.stderr.writelines(
-            difflib.unified_diff(
-                have.splitlines(keepends=True),
-                wanted.splitlines(keepends=True),
-                fromfile="in the migration",
-                tofile="from the source",
-            )
-        )
+    # Migration numbers are zero-padded. Only the up section describes the release seed.
+    migrations = sorted((root / MIGRATIONS).glob("[0-9]*_*.sql"), reverse=True)
+    current = load_rows(root)
+    pending = set(current)
+    differing = False
+    for path in migrations:
+        up = path.read_text(encoding="utf-8").split("-- migrate:down", 1)[0]
+        for table in TABLES:
+            if table not in pending or f"-- seed:begin {table} " not in up:
+                continue
+            have = current_rows(up, table, path)
+            rows = current[table]
+            wanted = render_values(rows) if have.startswith("values\n") else render(table, rows)
+            pending.remove(table)
+            if have != wanted:
+                differing = True
+                print(f"{path.name}: {table} seed differs from its source", file=sys.stderr)
+                sys.stderr.writelines(
+                    difflib.unified_diff(
+                        have.splitlines(keepends=True),
+                        wanted.splitlines(keepends=True),
+                        fromfile="in the migration",
+                        tofile="from the source",
+                    )
+                )
+    if pending:
+        raise SeedError(f"missing migration seed block: {', '.join(sorted(pending))}")
     if differing:
-        print(
-            "If 0001 has not been applied to production, rewrite the rows with"
-            " `uv run --no-sync python db/seedgen.py write`."
-            " If it has, the change belongs in a new migration (db/README.md).",
-            file=sys.stderr,
-        )
-    return 1 if differing else 0
-
-
-def write(root: Path) -> int:
-    path = root / MIGRATION
-    migration = path.read_text(encoding="utf-8")
-    updated = migration
-    for table, wanted in render_all(root).items():
-        current_rows(updated, table, path)  # exactly one block, or an error
-        updated = block(table).sub(lambda match, rows=wanted: match[1] + rows + match[3], updated)
-    if updated != migration:
-        path.write_text(updated, encoding="utf-8")
-        print(f"{MIGRATION}: seed rows rewritten")
-    else:
-        print(f"{MIGRATION}: seed rows already in step")
-    return 0
+        print("Put the new seed in a new migration. See db/README.md.", file=sys.stderr)
+    return int(differing)
 
 
 def main(arguments: list[str]) -> int:
@@ -347,10 +344,12 @@ def main(arguments: list[str]) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="exit 1 if the migration's seed differs from its sources")
-    commands.add_parser("write", help="rewrite the seed rows in the migration")
+    commands.add_parser("write", help="check the seeds without rewriting migration history")
     commands.add_parser("json", help="print the rows as JSON")
+    commands.add_parser("credits", help="print source credits for the static attributions page")
     one_table = commands.add_parser("render", help="print the SQL for one table")
     one_table.add_argument("table", choices=TABLES)
+    one_table.add_argument("--values", action="store_true", help="print the VALUES relation only")
     options = parser.parse_args(arguments)
     # The credits contain "©": write UTF-8 whatever the locale of the calling shell is.
     for stream in (sys.stdout, sys.stderr):
@@ -360,14 +359,27 @@ def main(arguments: list[str]) -> int:
     command = cast("str", options.command)
 
     try:
-        if command == "check":
+        if command in ("check", "write"):
             return check(root)
-        if command == "write":
-            return write(root)
+        if command == "credits":
+            rows = [
+                {
+                    "source_id": entry.row.source_id,
+                    "name": entry.name,
+                    "terms_url": entry.terms_url,
+                    "licence": entry.row.licence,
+                    "attribution_text": entry.row.attribution_text,
+                }
+                for entry in load_registry(root / SOURCES)
+            ]
+            print(json.dumps(rows, ensure_ascii=False))
+            return 0
         if command == "json":
             print(json.dumps(as_data(root), indent=2, ensure_ascii=False))
             return 0
-        print(render_all(root)[cast("str", options.table)], end="")
+        table = cast("str", options.table)
+        rows = load_rows(root)[table]
+        print(render_values(rows) if options.values else render(table, rows), end="")
         return 0
     except SeedError as error:
         print(f"seedgen: {error}", file=sys.stderr)

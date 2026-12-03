@@ -27,7 +27,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
-EXPECTED_WORKFLOWS = {"ci.yml", "claude-review.yml", "codeql.yml", "release-please.yml"}
+EXPECTED_WORKFLOWS = {
+    "basemap.yml",
+    "ci.yml",
+    "claude-review.yml",
+    "codeql.yml",
+    "release-please.yml",
+}
 
 # GitHub's permission scopes for GITHUB_TOKEN, and the only write access any job may hold.
 SCOPES = {
@@ -383,3 +389,29 @@ def test_postgres_image_blob_host_is_limited_to_the_architecture_tests() -> None
     assert {name for name, job in jobs.items() if host in endpoints(steps(job, name)[0])} == {
         "test"
     }
+
+
+def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
+    host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
+    build = by_name("basemap.yml").jobs()["build"]
+    assert host in endpoints(steps(build, "build")[0])
+
+
+def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
+    """Release checks use the same built files and the Chrome installed on the x64 runner."""
+    job = by_name("ci.yml").jobs()["check"]
+    job_steps = steps(job, "check")
+    assert job["runs-on"] == "ubuntu-24.04"
+    runs = [str(step.get("run", "")).strip() for step in job_steps]
+    export = runs.index("mise run web:check")
+    browser = runs.index(
+        "mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1"
+    )
+    assert export < browser
+    for step in (job_steps[export], job_steps[browser]):
+        assert "if" not in step
+        assert "continue-on-error" not in step
+    assert (
+        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
+        == "chrome"
+    )
