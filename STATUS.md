@@ -23,3 +23,9 @@ The reference is `6c265c7`. The final PR records the tree comparison. The longer
 - Review the two kernel walkthroughs and the recorded reader tour. Independent UI and accessibility review comes next. The overlap fix uses CSS Grid and the existing Playwright suite.
 - Name the Android device and decide the proposed C4 controls before collecting physical measurements. Decide the source-row identity proposal before Phase 2.
 - Approve hosting, escrow, custodians and protected CI before the live soak and rebuild. Defer scheduled map artifacts until the reader lands. Keep release approval and production activation with the owner.
+
+## Resume here · Phase 2 reader, 3 December
+
+The reader work starts at the merged Phase 1 handoff (`3dbd869`). The [reader plan](docs/design/p2.md) records the implementation and review sequence. The query now groups near-copies and ranks local reporting by distance band and outlet count. Historical hours load from the immutable manifest even if the startup point cap omitted them. The controls, globe linkage and comparison with the frozen baseline follow in the reader series. Private milestone images live in `.local/review/phase2-reader` in the primary checkout.
+
+**Owner hosting decision.** Approve a public, rights-cleared frozen edition first. Serve the existing static site on the free workers.dev address and its immutable map and data objects from the planned range-capable bucket within the free allowance. The current PMTiles file exceeds the Workers static asset size limit, and that asset server answers range requests with the whole file. Decide whether to enable the bucket for this preview. [Static asset limits](https://developers.cloudflare.com/workers/platform/limits/) · [Range support](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)

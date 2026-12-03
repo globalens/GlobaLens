@@ -297,3 +297,12 @@ test("a corrupt full-length response can be retried within the same headline sel
   expect((await query.next(signal)).rows).toHaveLength(2);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+test("topic matches count only in-ring identities and survive pagination", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  const filtered = new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,null,undefined,"  MORNING   report ");
+  const page = await filtered.next(new AbortController().signal);
+  expect(page.rows.map(row => [row.title,row.copies])).toEqual([["Synthetic morning report",1]]);
+  const absent = new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,null,undefined," .* ");
+  expect((await absent.next(new AbortController().signal)).rows).toEqual([]);
+});
