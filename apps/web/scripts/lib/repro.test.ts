@@ -41,6 +41,22 @@ test("the font marker cannot cross a policy, a resource, or executable content",
   expect(canonicalFontMarker(page(descriptive, marker))).toBe(page(descriptive, marker));
 });
 
+test("nonstandard or ambiguous head markup remains byte-for-byte unchanged", () => {
+  const otherMarker = '<meta content="" name="next-size-adjust"/>';
+  const heads = [
+    descriptive + "<!-- exported metadata -->" + marker,
+    descriptive + "<template><title>Preview</title></template>" + marker,
+    descriptive + "<script>console.log('preview');</script>" + marker,
+    descriptive + '<link href="/font.woff2"  rel="preload"/>' + marker,
+    descriptive + '<meta name="description" content="One" content="Two"/>' + marker,
+    descriptive + otherMarker + marker,
+  ];
+  for (const head of heads) expect(canonicalFontMarker(page(head))).toBe(page(head));
+
+  const entityTitle = "<title>News &amp; weather</title>";
+  expect(canonicalFontMarker(page(preload + entityTitle + marker))).toBe(page(preload + marker + entityTitle));
+});
+
 test("the release comparison rejects every changed byte, novel file and removed file", () => {
   const root = mkdtempSync(join(tmpdir(), "globalens-repro-test-"));
   const a = join(root, "first");
