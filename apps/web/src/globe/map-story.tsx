@@ -1,6 +1,6 @@
 "use client";
 
-import { directionOf, langByIndex, strings } from "@globalens/ui";
+import { directionOf, langByIndex, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useRef, useState } from "react";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
@@ -45,6 +45,7 @@ export function MapStory({base, point, pinned, close}: {base:string; point:Story
     {row ? <>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
+      {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       {row.outlet && <bdi>{row.outlet}</bdi>}
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>

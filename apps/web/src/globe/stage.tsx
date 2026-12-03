@@ -14,6 +14,7 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
+import {storyId as sharedStory} from "../reader/share";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
 
@@ -32,6 +33,14 @@ export function GlobeStage() {
   useEffect(() => {
     if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
   }, [runtime, coverage.windowData, language]);
+  const restoredStory = useRef("");
+  useEffect(() => {
+    if (!runtime || webgl !== "ready" || !windowData) return;
+    const id = sharedStory(new URL(location.href));
+    if (id && restoredStory.current !== id.iv + "/" + id.key && runtime.showStory(id)) {
+      restoredStory.current = id.iv + "/" + id.key;
+    }
+  },[runtime,webgl,windowData]);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
   const onPreview = useCallback((point: StoryPoint | null, pinned: boolean) => setPreview(point ? {point,pinned} : null), []);
   useEffect(() => { if (opening) runtime?.setOpening(opening.longitude, opening.latitude); }, [runtime,opening]);

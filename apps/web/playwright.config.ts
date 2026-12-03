@@ -7,7 +7,7 @@
 // (CI may install Playwright's own Chromium and set it to "chromium").
 import { defineConfig } from "@playwright/test";
 
-const PORT = 4321;
+const PORT = Number(process.env["GLOBALENS_E2E_PORT"] ?? 4321);
 const channel = process.env["GLOBALENS_BROWSER_CHANNEL"] ?? "chrome";
 
 export default defineConfig({

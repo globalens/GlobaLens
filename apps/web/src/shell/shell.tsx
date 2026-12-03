@@ -35,7 +35,7 @@ function useClock(data: { phase: string }): number {
   return now;
 }
 
-export function Shell({ children }: { children?: ReactNode }) {
+export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
   const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -109,6 +109,7 @@ export function Shell({ children }: { children?: ReactNode }) {
   return (
     <>
       <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+        {tools}
         {peeking && <LanguageControls />}
       </TopBar>
       <Panel

@@ -1,7 +1,7 @@
 // Shared helpers for the browser checks.
 import type { Page, Route } from "@playwright/test";
 
-export const ORIGIN = "http://127.0.0.1:4321";
+export const ORIGIN = `http://127.0.0.1:${process.env["GLOBALENS_E2E_PORT"] ?? 4321}`;
 export const STRINGS = {
   failed: "Couldn’t load the latest data.",
   retry: "Retry",

@@ -10,6 +10,9 @@ import { serve } from "../scripts/serve.ts";
 
 const data = await mkdtemp(join(tmpdir(), "globalens-map-test-"));
 await cp(new URL("./fixtures/lens-feed/", import.meta.url), data, {recursive: true});
+execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.reader.search",
+  fileURLToPath(new URL("./fixtures/lens-feed/",import.meta.url)), data],
+  {cwd:fileURLToPath(new URL("../../../",import.meta.url))});
 await cp(new URL("../../../tests/fixtures/stats/operations.json", import.meta.url), join(data, "stats.json"));
 // Both public routes consume bytes from the normal report command through the real local origin.
 execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.cost.report",

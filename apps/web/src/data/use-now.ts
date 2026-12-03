@@ -4,6 +4,7 @@
 // while the page is visible. The panel's loading, failed and stale states come from here.
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {editionKey} from "../reader/share";
 import type { DataState } from "../shell/state";
 import { dataPlaneBase } from "./base";
 import { SITE_HOSTS } from "./hosts";
@@ -28,10 +29,13 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
     try {
       const base = dataPlaneBase(new URL(window.location.href), SITE_HOSTS);
       if (!base) throw new Error("no data plane is configured for this host");
-      const response = await fetch(new URL("now.json", base), {
+      const edition = editionKey(new URL(location.href));
+      const file = edition ? "reader-search/v1/" + edition + "/now.json" : "now.json";
+      const response = await fetch(new URL(file, base), {
         cache: "no-store", credentials: "omit", redirect: "error", signal: request.signal,
       });
       const doc = await readNowResponse(response, lastGood.current ? UPDATE_BYTES : FIRST_LOAD_BYTES);
+      if (edition && doc.search !== "reader-search/v1/" + edition + "/") throw new Error("Different shared edition");
       if (inFlight.current !== request) return;
       lastGood.current = newer(lastGood.current, doc);
       setData({ phase: "ready", now: lastGood.current });
@@ -46,11 +50,18 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
   useEffect(() => {
     void load();
     const refresh = () => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible" && !editionKey(new URL(location.href))) void load();
     };
+    const restore = () => {
+      inFlight.current?.abort(); inFlight.current = null; lastGood.current = null;
+      setData({phase:"loading",since:Date.now()});
+      void load();
+    };
+    window.addEventListener("popstate",restore);
     const timer = window.setInterval(refresh, REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      window.removeEventListener("popstate",restore);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
       inFlight.current?.abort();

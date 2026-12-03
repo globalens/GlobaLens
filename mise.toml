@@ -165,3 +165,13 @@ done
 description = "Measure the built globe's first paint, linked rows and keyboard response on a local replay"
 depends = ["web:check"]
 run = "node apps/web/scripts/measure-view.mjs"
+
+[tasks."reader:preview"]
+description = "Build and serve a frozen reader on loopback. Pass its CDN and pinned map directories."
+depends = ["web:build"]
+run = "uv run --no-sync python -m apps.jobs.reader.preview"
+
+[tasks."web:reader-engines"]
+description = "Test search, map links, replay and accessibility in Chromium, Firefox and WebKit at three screen sizes"
+depends = ["web:build"]
+run = "pnpm --filter @globalens/web exec playwright test --config playwright.reader.config.ts"

@@ -94,6 +94,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       const view = readView(new URL(location.href));
       setLanguage(view.language);
       setShared(view.center);
+      const drawer = new URL(location.href).searchParams.get("drawer");
+      setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
     };
     restore();
     window.addEventListener("popstate", restore);

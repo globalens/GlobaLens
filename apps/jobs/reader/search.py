@@ -89,7 +89,7 @@ def build_search(source: Path, destination: Path) -> Path:
                 _, index = parse_title_index(read(hour.titles.key))
                 yield hour.points, index
 
-    rows: dict[tuple[bytes, int, int], Result] = {}
+    rows: dict[tuple[bytes, int, int, int, int], Result] = {}
     for points, titles in units():
         positions = {
             (p.iv, p.key): p for p in shards.read_points(read(points.ref.key), points.points)
@@ -109,7 +109,7 @@ def build_search(source: Path, destination: Path) -> Path:
                     "latitude": round(math.degrees(math.atan2(pos.z, math.hypot(pos.x, pos.y))), 4),
                     "longitude": round(math.degrees(math.atan2(pos.y, pos.x)), 4),
                 }
-                identity = (title.title_hash, pos.x, pos.y)
+                identity = (title.title_hash, title.lang, pos.x, pos.y, pos.z)
                 old = rows.get(identity)
                 if old is None or (item["iv"], item["key"]) > (old["iv"], old["key"]):
                     rows[identity] = item
@@ -125,7 +125,9 @@ def build_search(source: Path, destination: Path) -> Path:
             terms[bucket(word)][word].append(i)
     for n in range(256):
         _write(target / f"terms-{n}.json", terms[n])
-    _write(destination / "now.json", {**json.loads(raw), "reader_search": folder.as_posix() + "/"})
+    pointer = {**json.loads(raw), "reader_search": folder.as_posix() + "/"}
+    _write(target / "now.json", pointer)
+    _write(destination / "now.json", pointer)
     return target
 
 

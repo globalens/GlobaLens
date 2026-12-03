@@ -11,7 +11,7 @@ type Tool = "search" | "timeline" | "share";
 const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} as const;
 
 export function ReaderTools() {
-  const {settled,view,shared} = useGlobeStage();
+  const {settled,view,shared,pickedStory,coverage,detent} = useGlobeStage();
   const [tool,setTool] = useState<Tool | null>(null);
   const [url,setUrl] = useState("");
   const [copied,setCopied] = useState(false);
@@ -30,6 +30,12 @@ export function ReaderTools() {
       const link = new URL(location.href);
       if (settled) withCamera(link,settled);
       else if (!link.searchParams.has("ll")) link.searchParams.set("ll", [shared?.[1] ?? view.lat,shared?.[0] ?? view.lon].join(","));
+      const edition = coverage.shownNow?.search?.split("/")[2];
+      if (edition) link.searchParams.set("edition",edition);
+      if (pickedStory) link.searchParams.set("story",pickedStory.iv + "." + pickedStory.key);
+      else link.searchParams.delete("story");
+      if (detent !== "peek") link.searchParams.set("drawer",detent);
+      else link.searchParams.delete("drawer");
       setUrl(link.href); setCopied(false);
     }
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

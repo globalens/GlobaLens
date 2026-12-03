@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { firstPaintScript } from "../../globe/first-paint";
 import { GlobeProvider } from "../../globe/provider";
 import { GlobeStage } from "../../globe/stage";
+import { ReaderTools } from "../../reader/tools";
 import { Shell } from "../../shell/shell";
 
 export default function GlobeLayout({ children }: { children: ReactNode }) {
@@ -17,7 +18,7 @@ export default function GlobeLayout({ children }: { children: ReactNode }) {
         {/* Runs as the parser reaches it, before React loads: picks the globe for this time zone. */}
         <script dangerouslySetInnerHTML={{ __html: firstPaintScript() }} />
       </main>
-      <Shell>{children}</Shell>
+      <Shell tools={<ReaderTools/>}>{children}</Shell>
     </GlobeProvider>
   );
 }
