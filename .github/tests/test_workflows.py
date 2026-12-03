@@ -404,11 +404,11 @@ def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> Non
     assert job["runs-on"] == "ubuntu-24.04"
     runs = [str(step.get("run", "")).strip() for step in job_steps]
     export = runs.index("mise run web:check")
-    browser = runs.index(
-        "mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1"
-    )
-    assert export < browser
-    for step in (job_steps[export], job_steps[browser]):
+    playwright = "mise exec -- pnpm --filter @globalens/web exec playwright test"
+    browser = runs.index(f"{playwright} --workers=1")
+    native = runs.index(f"{playwright} --config playwright.hosting.config.ts")
+    assert export < native < browser
+    for step in (job_steps[export], job_steps[native], job_steps[browser]):
         assert "if" not in step
         assert "continue-on-error" not in step
     assert (

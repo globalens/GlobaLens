@@ -1,0 +1,112 @@
+.feed .period {
+  display: grid;
+  gap: 10px;
+  margin: 22px 0 30px;
+}
+.period div {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.period dt,
+.period span,
+.comparison small {
+  color: var(--color-text-2);
+}
+.period dd,
+.period dt {
+  margin: 0;
+  font: var(--type-ui);
+}
+.period time {
+  white-space: nowrap;
+}
+.feed h3 {
+  font: var(--type-headline-sm);
+  margin: 0;
+}
+.feed .comparison,
+.feed .publisher {
+  padding: 22px 0;
+}
+.comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+  font: var(--type-ui);
+}
+.comparison th,
+.comparison td {
+  padding: 9px 0 9px 12px;
+  text-align: right;
+  vertical-align: baseline;
+}
+.comparison th:first-child {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 450;
+}
+.comparison thead th {
+  color: var(--color-text-2);
+  font-weight: 500;
+}
+.comparison tr {
+  border-bottom: 1px solid var(--color-border-country);
+}
+.comparison tbody tr:last-child {
+  border-bottom: 0;
+}
+.comparison td {
+  width: 24%;
+  font-variant-numeric: tabular-nums;
+}
+.comparison small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.publisher dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 20px 0 0;
+}
+.publisher dt {
+  color: var(--color-text-2);
+  font: var(--type-ui);
+}
+.publisher dd {
+  margin: 4px 0 0;
+  font: var(--type-data);
+}
+.feed button {
+  margin-top: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: var(--type-ui);
+  color: var(--color-text-1);
+  background: var(--color-void);
+  border: 1px solid var(--color-border-country);
+  border-radius: 4px;
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .period div {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .comparison th,
+  .comparison td {
+    padding-left: 8px;
+  }
+  .comparison td {
+    width: 25%;
+  }
+}
+.feed { margin-top: clamp(22px, 4vw, 32px); }
+.ratio { font: 450 clamp(17px, 2.8vw, 23px)/1.2 var(--font-mono); }
+.comparison progress { display: block; margin: 5px 0 5px auto; width: min(70px, 100%); height: 3px; appearance: none; border: 0; border-radius: 2px; background: var(--color-border-country); }
+.comparison progress::-webkit-progress-bar { border-radius: 2px; background: var(--color-border-country); }
+.comparison progress::-webkit-progress-value { background: var(--color-lens-500); border-radius: 2px; }
+.comparison progress::-moz-progress-bar { background: var(--color-lens-500); border-radius: 2px; }

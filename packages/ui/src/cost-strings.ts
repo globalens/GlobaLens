@@ -1,0 +1,20 @@
+/** Phase 1 public operating costs. Raw provider labels never reach the page. */
+export const costCopy = {
+  utc: "UTC", cost: "Cost", stats: "Stats", title: "Operating costs", panel: "Monthly operating costs",
+  intro: "What it costs to run GlobaLens, measured against the monthly budget.",
+  statsIntro: "The latest published figures for GlobaLens.",
+  waiting: "Waiting for the first cost report.", failed: "The cost report is unavailable.",
+  retry: "Try again", noScript: "Enable JavaScript to load the daily report.",
+  subtotal: "Known subtotal", total: "Recorded recurring spend", budget: "Monthly budget",
+  stale: "The latest provider figures are older than the daily reporting window.",
+  missing: "Provider figures are pending.", cutoff: "Provider figures through", recorded: "Ledger through",
+  pending: "Pending", charges: "Recurring charges", usage: "R2 usage",
+  allowance: "Project usage for the UTC calendar month. Cloudflare applies the free allowance across the account’s billing period.",
+  node: "Paid node", domain: "Domain", r2: "Cloudflare R2",
+  storage_milli_gb_month: "Standard storage", class_a: "Class A operations", class_b: "Class B operations",
+  gb: "GB-month", requests: "requests", of: "of", cap: "◆ At or above the limit",
+  warning: "△ At least 80% used", emptyLedger: "No one-off charges recorded for this month.",
+  oneOff: "One-off ledger", drill: "Infrastructure drills", evaluation: "Evaluation runs",
+  launch: "Launch", backfill: "Historical backfill",
+  excluded: "The maintainer’s Claude subscription is excluded.",
+} as const;

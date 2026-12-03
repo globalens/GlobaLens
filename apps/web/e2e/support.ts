@@ -26,10 +26,9 @@ export function nowJson(now: number, { stampAgo = 10, writtenAgo = 2, seq = 412 
   };
 }
 
-/** Answer the local data plane's now.json with a body, an HTTP error, or after a delay. */
-export async function serveNow(page: Page, answer: { body?: unknown; status?: number; delayMs?: number }) {
+/** Answer the local data plane's now.json with a body or an HTTP error. */
+export async function serveNow(page: Page, answer: { body?: unknown; status?: number }) {
   await page.route("**/data/now.json", async (route: Route) => {
-    if (answer.delayMs) await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
     if (answer.status && answer.status >= 400) return route.fulfill({ status: answer.status, body: "" });
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer.body) });
   });

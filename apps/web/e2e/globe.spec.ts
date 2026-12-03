@@ -69,6 +69,7 @@ test("the phone preview fits the duplicate badge and exposes the drawer action",
   test.skip(info.project.name !== "phone", "the preview is a phone detent");
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.goto("/");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:15_000});
   const badge = page.getByText("+1 copy · 2 outlets");
   const handle = page.getByRole("button", {name:"Show more of the list"});
   await expect(badge).toBeVisible();
@@ -86,6 +87,8 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   test.skip(info.project.name !== "phone", "this gesture requires a touch viewport");
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
+  const globe = page.getByRole("region", { name: "Interactive globe" });
+  await expect(globe).toBeVisible({ timeout: 15_000 });
   const centre = page.getByLabel("Lens centre");
   await expect(centre).toHaveText("20.00° N 30.00° E");
   const cdp = await page.context().newCDPSession(page);
@@ -98,5 +101,6 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   await expect(centre).not.toHaveText("20.00° N 30.00° E");
   const settled = await centre.innerText();
   await page.reload();
+  await expect(globe).toBeVisible({ timeout: 15_000 });
   await expect(centre).toHaveText(settled);
 });

@@ -11,3 +11,6 @@ export { copiesLabel, information, interpolate, staleCopy, strings, type Stream 
 export { formatClock, formatUtc, formatUtcClock } from "./time";
 
 export { dataAgeLabel } from "./strings";
+
+export { costCopy } from "./cost-strings";
+export { statsCopy } from "./stats-strings";

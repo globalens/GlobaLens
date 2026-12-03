@@ -10,6 +10,7 @@ test("number keys filter city lights and area headlines without rereading the po
     if (request.url().includes("/titles/")) titleReads.push(request.url());
   });
   await page.goto("/?story=sample#details");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:15_000});
   const city = page.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(city).toHaveCount(1);
   await expect(page.getByText("Data 9 min old")).toBeVisible();
@@ -56,13 +57,15 @@ test("number keys filter city lights and area headlines without rereading the po
 test("shared coordinates, zoom and language restore after reload and browser history traversal", async ({page}) => {
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/?story=sample&ll=50.45,30.52&z=4.5&lang=uk#detail");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await expect(globe).toBeVisible({timeout:15_000});
   const center = page.getByLabel("Lens centre");
   const radius = page.getByLabel("Lens radius");
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(page.getByRole("combobox",{name:"More languages"})).toHaveValue("uk");
   const initialRadius = await radius.innerText();
   const length = await page.evaluate(() => history.length);
-  await page.getByRole("region",{name:"Interactive globe"}).press("[");
+  await globe.press("[");
   await expect(radius).not.toHaveText(initialRadius);
   await expect.poll(() => new URL(page.url()).searchParams.get("z")).toBe("5");
   await page.keyboard.press("5");
@@ -72,6 +75,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   expect(await page.evaluate(() => history.length)).toBe(length);
   const afterZoom = await radius.innerText();
   await page.reload();
+  await expect(globe).toBeVisible({timeout:15_000});
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(radius).toHaveText(afterZoom);
   await expect(page.getByRole("button",{name:"5 RU"})).toHaveAttribute("aria-pressed","true");

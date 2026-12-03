@@ -18,6 +18,7 @@ const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function dataPlaneBase(location: URL, hosts: SiteHosts): string | null {
   const host = location.hostname.toLowerCase();
   if (LOCAL.has(host)) return new URL("/data/", location.origin).href;
+  if (location.protocol !== "https:" || location.port) return null;
   const { production, preview } = hosts;
   if (production.site && host === production.site.toLowerCase()) return production.dataPlane;
   if (preview.siteSuffix) {
