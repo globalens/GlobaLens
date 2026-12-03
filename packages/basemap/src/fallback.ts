@@ -52,6 +52,8 @@ export interface MapLike {
 export interface BasemapWatch {
   /** The mode the map is in now. */
   readonly mode: BasemapMode;
+  /** The renderer settled with a group of missing provider tiles. */
+  detailTilesMissing(): void;
   /** Remove every listener. The layers stay as they are. */
   stop(): void;
 }
@@ -143,6 +145,9 @@ export function watchBasemap(map: MapLike, options: WatchOptions = {}): BasemapW
   return {
     get mode() {
       return mode;
+    },
+    detailTilesMissing() {
+      if (!failed.openmaptiles) fail("openmaptiles");
     },
     stop() {
       map.off("error", onError);
