@@ -28,3 +28,7 @@
 
 .dialog[data-tool=timeline] { position:fixed; inset-block-start:calc(var(--gl-inset-top, 48px) + 6px); inset-inline:0;
   inset-block-end:auto; margin:0 auto; z-index:14; }
+
+.world {margin:0;padding:0;list-style:none;}
+.world li {padding:10px 0; border-block-start:1px solid var(--color-border-subtle);}
+.world li div {margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:6px; font:var(--type-caption);}

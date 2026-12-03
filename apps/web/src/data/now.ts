@@ -18,6 +18,8 @@ export interface StreamClock {
 export interface NowDoc {
   /** Delivered body bytes, present when the feed fetched the pointer. */
   bytes?: number;
+  /** Optional display index tied to this exact immutable publication. */
+  search?: string;
   seq: number;
   writtenAt: number;
   manifest: string;
@@ -60,7 +62,9 @@ export function parseNow(value: unknown): NowDoc | null {
     if (stamp === null || listedAt === null) return null;
     clocks[name] = { stamp, listedAt };
   }
-  return { seq, writtenAt, manifest, streams: clocks };
+  const hash = /^live\/dt=\d{4}-\d{2}-\d{2}\/manifest\/([a-f0-9]{32})\.json$/.exec(manifest)?.[1];
+  const search = hash ? "reader-search/v1/" + hash + "/" : null;
+  return { seq, writtenAt, manifest, streams: clocks, ...(search && value["reader_search"] === search && {search}) };
 }
 
 /** The browser ignores a seq at or below one it has seen (design note §6.1). */
