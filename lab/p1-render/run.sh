@@ -26,7 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PORT="${SPIKE_PORT:-5173}"
 BASE="http://127.0.0.1:${PORT}"
-STATE="$(mktemp -t p1-render-host-state)"
+STATE="$(mktemp "${TMPDIR:-/tmp}/p1-render-host-state.XXXXXXXX")"
 NODE="node --experimental-websocket"
 SERVER_PID=""
 
