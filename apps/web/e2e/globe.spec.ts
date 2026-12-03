@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { nowJson, serveNow, warmPixelsAt } from "./support";
+import { visibleMap, nowJson, serveNow, warmPixelsAt } from "./support";
 
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -22,16 +22,12 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
 });
 
-test("the city fixture draws a visible attention disc at the ring centre", async ({page}, info) => {
+test("the city fixture draws a visible attention disc at the ring centre", async ({page}) => {
   await page.goto("/");
   const map = page.getByRole("region", {name:"Interactive globe"});
   await expect(map).toBeVisible({timeout:15_000});
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toHaveCount(1);
-  const size = page.viewportSize();
-  if (!size) throw new Error("viewport missing");
-  const desktop = info.project.name === "desktop";
-  const x = desktop ? (size.width + 360) / 2 : size.width / 2;
-  const y = desktop ? (size.height + 44) / 2 : (size.height + 48 - 120) / 2;
+  const {x, y} = await visibleMap(page);
   await expect.poll(() => warmPixelsAt(page,x,y), {timeout:8_000}).toBeGreaterThan(2);
 });
 

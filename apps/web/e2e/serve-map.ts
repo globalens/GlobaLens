@@ -13,6 +13,8 @@ await cp(new URL("./fixtures/lens-feed/", import.meta.url), data, {recursive: tr
 execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.reader.search",
   fileURLToPath(new URL("./fixtures/lens-feed/",import.meta.url)), data],
   {cwd:fileURLToPath(new URL("../../../",import.meta.url))});
+// Tests that select the multilingual synthetic pointer fetch its immutable shards here.
+await cp(new URL("./fixtures/reader-scripts/live/", import.meta.url), join(data, "live"), {recursive: true});
 await cp(new URL("../../../tests/fixtures/stats/operations.json", import.meta.url), join(data, "stats.json"));
 // Both public routes consume bytes from the normal report command through the real local origin.
 execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.cost.report",

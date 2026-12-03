@@ -14,6 +14,7 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "test-results",
   reporter: [["list"]],
+  expect: {toHaveScreenshot: {pathTemplate: "{testDir}/screenshots/{arg}{ext}"}},
   forbidOnly: true,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,

@@ -1,0 +1,38 @@
+import {expect, test} from "@playwright/test";
+
+// This suite runs only against the locally generated synthetic day in serve-map.ts.
+// Cropping to the newspaper keeps GPU map differences out of the font and layout check.
+test("the synthetic newspaper fits the reader in visual and keyboard order", async ({page}, info) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
+  await page.route("**/data/now.json", route => route.fulfill({path: pointer.pathname}));
+  await page.goto("/?ll=20,30");
+  const plate = page.getByRole("complementary", {name: "In the Lens"});
+  const headline = plate.locator("li > a").first();
+  await expect(headline).toBeVisible();
+  await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible();
+  await expect(plate.getByText("Fixture region, Fixture country")).toBeVisible();
+  for (const [tag, dir] of [["ar","rtl"],["he","rtl"],["hi","ltr"],["ja","ltr"],["th","ltr"],["en","ltr"]] as const) {
+    await expect(plate.locator(`li a[lang="${tag}"]`)).toHaveAttribute("dir", dir);
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect(plate).toHaveScreenshot("synthetic-reader-" + info.project.name + ".png", {
+    scale: "css", animations: "disabled", threshold: 0.22, maxDiffPixelRatio: 0.013,
+  });
+  if (info.project.name === "phone") {
+    const more = plate.getByRole("button", {name: "Show more of the list"});
+    await more.press("Enter");
+    await more.press("Space");
+    await expect(plate.getByRole("button", {name: "Show less of the list"})).toBeFocused();
+    await plate.getByRole("combobox").focus();
+    await expect(plate).toHaveScreenshot("synthetic-reader-expanded.png", {scale:"css", animations:"disabled", threshold:0.22, maxDiffPixelRatio:0.013});
+  }
+  const filter = plate.getByRole("combobox", {name: "Source language"});
+  await filter.focus();
+  await page.keyboard.press("Tab");
+  if (await plate.getByRole("group", {name:"In the Lens", exact:true}).evaluate(el => document.activeElement === el))
+    await page.keyboard.press("Tab");
+  await expect(headline).toBeFocused();
+  expect(await plate.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});

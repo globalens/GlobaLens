@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import {visibleMap} from "./support";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
@@ -81,7 +82,10 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   const retained = await details.elementHandle();
   if (!retained) throw new Error("missing copy disclosure");
   const initial = new URL(page.url()).searchParams.get("ll");
-  await page.getByRole("region", {name:"Interactive globe"}).press("ArrowRight");
+  // Move a short distance within the aperture. A full arrow-key step can move
+  // beyond the entire ring on a narrow phone.
+  const centre = await visibleMap(page);
+  await page.mouse.click(centre.x + 28, centre.y);
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).not.toBe(initial);
   await expect(region.locator("[aria-busy]").first()).toHaveAttribute("aria-busy", "false");
   await expect(region.getByRole("term")).toHaveCount(2);

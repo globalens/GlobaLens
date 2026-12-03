@@ -98,7 +98,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
   });
 
-  // A populated phone peek reserves its 120 px for the place and first original.
+  // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
   const clockBlocks = populatedPeek || (!!windowData?.entries.length && displayed && now - displayed.writtenAt > 86_400_000)
@@ -110,7 +110,6 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     <>
       <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
-        {peeking && <LanguageControls />}
       </TopBar>
       <Panel
         ref={panelRef}
@@ -131,14 +130,17 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                   {detent === "full" ? strings.panel.less : strings.panel.more}
                 </span>
               </button>
-              <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+              <p className={styles.eyebrow}>{strings.panel.eyebrow}
                 {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              </p>
+              <h2 className={styles.place}>
+                {webgl === "ready" && place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.panel.local}
               </h2>
-              {webgl === "ready" && place !== null && <p className={styles.place}>
-                {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+              {(settled || staticLens) && <p className={styles.radius}>
+                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? MAX_APERTURE_KM : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
               </p>}
             </div>
-            {!peeking && <LanguageControls />}
+            <LanguageControls />
           </>
         }
         footer={reading ? <Attribution /> : undefined}
