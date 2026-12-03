@@ -1,6 +1,7 @@
 // The publisher (#16) emits an immutable pass manifest, an optional hourly manifest, and one
 // Arrow object per entry. A combined object holds point and area tables; area counts represent
 // the entire unit/hour, so an hour crossing the window boundary cannot be partially included.
+import { editionEnd, HOUR, latestEdition, type Edition } from "../reader/edition";
 import { lastDataTime, type NowDoc, type StreamName } from "./now";
 import { FIRST_LOAD_BYTES, UPDATE_BYTES, boundedBody, objectKey, readJson } from "./point-window-http";
 
@@ -31,6 +32,9 @@ export interface PointWindowEntry<T> {
 export interface PointWindow<T> {
   base: string;
   seq: number;
+  selection?: Edition;
+  /** UTC hours present in the published day, independent of the render cap. */
+  hours?: readonly number[];
   maxPoints: number;
   entries: readonly PointWindowEntry<T>[];
   pointRows: number;
@@ -44,6 +48,7 @@ export interface PointWindow<T> {
 interface LoadOptions<T> {
   base: string;
   now: NowDoc;
+  selection?: Edition;
   maxPoints: number;
   signal: AbortSignal;
   previous?: PointWindow<T> | null | undefined;
@@ -52,7 +57,7 @@ interface LoadOptions<T> {
 }
 
 const QUARTER = 15 * 60_000;
-const DAY = 24 * 60 * 60_000;
+
 const STREAMS = ["english", "translated"] as const;
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -160,9 +165,12 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   if (!base.endsWith("/")) throw new Error("data-plane base needs a trailing slash");
   if (count(maxPoints) > 300_000) throw new Error("render budget exceeds the desktop cap");
   const previous = options.previous?.base === base ? options.previous : undefined;
-  if (previous && (previous.seq > now.seq || (previous.seq === now.seq && previous.maxPoints === maxPoints)))
+  const selection = options.selection ?? latestEdition;
+  const oldSelection = previous?.selection ?? latestEdition;
+  const sameWindow = selection.at === oldSelection.at && selection.span === oldSelection.span;
+  if (previous && sameWindow && (previous.seq > now.seq || (previous.seq === now.seq && previous.maxPoints === maxPoints)))
     return previous;
-  const budget = previous ? UPDATE_BYTES : FIRST_LOAD_BYTES;
+  const budget = previous && sameWindow ? UPDATE_BYTES : FIRST_LOAD_BYTES;
   let bytesFetched = count(now.bytes);
   if (bytesFetched > budget) throw new Error("now.json exceeds the point-window budget");
 
@@ -209,8 +217,11 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     }
   }
   candidates.sort((a, b) => b.latestMs - a.latestMs);
-  const end = lastDataTime(now),
-    cutoff = end - DAY;
+  const latest = lastDataTime(now);
+  const end = editionEnd(latest, selection.at);
+  const cutoff = end - selection.span * HOUR;
+  const hours = [...new Set(candidates.filter(c => c.latestMs > latest - 24 * HOUR)
+    .map(c => Math.floor(c.latestMs / HOUR) * HOUR))].sort((a,b) => a-b);
   const cache = new Map((previous?.entries ?? []).map((entry) => [entry.ref.key, entry]));
   const entries: PointWindowEntry<T>[] = [];
   let pointRows = 0;
@@ -218,8 +229,8 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   for (const candidate of candidates) {
     const { stamps, ref, titles } = candidate;
     const newest = candidate.latestMs;
-    if (newest <= cutoff) continue;
-    if (newest > end) throw new Error("point stamp is newer than the feed");
+    if (newest > latest) throw new Error("point stamp is newer than the feed");
+    if (newest <= cutoff || newest > end) continue;
     const cached = cache.get(ref.key);
     if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
     if (
@@ -242,5 +253,5 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     entries.push(entry);
     pointRows += ref.rows;
   }
-  return { base, seq: now.seq, maxPoints, entries, pointRows, bytesFetched, limited, hour };
+  return { base, seq: now.seq, selection, hours, maxPoints, entries, pointRows, bytesFetched, limited, hour };
 }

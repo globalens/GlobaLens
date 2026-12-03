@@ -234,3 +234,17 @@ it("cancels the reader when accumulated chunks exceed the remaining budget", asy
   await expect(boundedBody(new Response(body), 12)).rejects.toThrow(/budget/);
   expect(cancelled).toBe(true);
 });
+
+it("loads the selected historical hour even when the initial day's point cap excluded it", async () => {
+  const now = pointer();
+  const a = ref(1, 75_000), b = ref(2, 80_000);
+  const {fetcher} = server({[now.manifest]:pass(now, [unit(stamp,a),unit(older,b)]), [a.key]:16,[b.key]:16});
+  const day = await loadPointWindow({...options(now),fetcher});
+  expect(day.entries.map(e => e.data)).toEqual([a.key]);
+  const hourStart = Math.floor(Date.parse(older) / 3_600_000) * 3_600_000;
+  const replay = await loadPointWindow({...options(now),fetcher,previous:day,selection:{at:hourStart,span:1}});
+  expect(replay.entries.map(e => e.data)).toEqual([b.key]);
+  expect(replay.limited).toBe(false);
+  const latest = await loadPointWindow({...options(now),fetcher,previous:replay});
+  expect(latest.entries.map(e => e.data)).toEqual([a.key]);
+});
