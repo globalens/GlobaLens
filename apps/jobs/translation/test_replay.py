@@ -20,10 +20,10 @@ from worker.dataplane import object_key
 from worker.shards import Article, point_shard, title_shards
 from worker.translation import Gloss
 
-from apps.jobs.translation.__main__ import approved, draft
 from apps.jobs.translation.gloss import review_key
 from apps.jobs.translation.input import Title
 from apps.jobs.translation.install import LOCK
+from apps.jobs.translation.pipeline import approved, draft
 from apps.jobs.translation.policy import Policies
 from apps.jobs.translation.replay import Replay
 
@@ -296,3 +296,55 @@ def test_offline_review_sheet_displays_arbitrary_titles_as_inert_text(tmp_path: 
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     assert f"script-src 'sha256-{digest}'" in page
     assert title not in page
+
+
+def test_unreadable_snapshot_withholds_only_that_publisher(tmp_path: Path):
+    policies(tmp_path)
+    source = tmp_path / "policies.json"
+    doc = json.loads(source.read_text())
+    broken = b"User-agent: *\n#\xff"
+    (tmp_path / "invalid.txt").write_bytes(broken)
+    doc["broken.example"] = {
+        **doc["ok.example"],
+        "robots": "invalid.txt",
+        "sha256": hashlib.sha256(broken).hexdigest(),
+    }
+    source.write_text(json.dumps(doc))
+    result = Policies(source, date(2026, 11, 10))
+    assert result.permits(Title("es", TITLE, "ok.example", "https://ok.example/news"))
+    assert not result.permits(Title("es", TITLE, "broken.example", "https://broken.example/news"))
+    source.unlink()
+    assert not Policies(source, date(2026, 11, 10)).outlets
+
+
+def test_prepare_reuses_model_results_and_revokes_before_more_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from types import SimpleNamespace
+
+    from apps.jobs.translation import pipeline
+    from apps.jobs.translation.prepare import prepare
+
+    replay = fixture(tmp_path / "source")
+    policy = policies(tmp_path)
+    state = tmp_path / "private"
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    review = tmp_path / "review.json"
+    key = review_key("es", model, TITLE, "The park opens")
+    review.write_text(json.dumps({"reviewed_outputs": [key]}))
+    calls: list[str] = []
+
+    def model_run(*args: object, **options: object):
+        calls.append(str(options["input"]))
+        return SimpleNamespace(returncode=0, stdout='["The park opens"]\n')
+
+    monkeypatch.setattr(pipeline.subprocess, "run", model_run)
+    assert prepare(replay, policy, tmp_path, ["es"], state, review) == (1, 1)
+    assert prepare(replay, policy, tmp_path, ["es"], state, review) == (0, 1)
+    assert len(calls) == 1
+    assert prepare(
+        replay, policies(tmp_path, reserve_all=True), tmp_path, ["es"], state, review
+    ) == (0, 0)
+    assert len(calls) == 1
+    assert (state / "drafts.jsonl").read_text() == ""
+    assert not json.loads((state / "catalogue.json").read_text())["rows"]
