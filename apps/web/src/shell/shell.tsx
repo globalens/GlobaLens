@@ -81,11 +81,12 @@ export function Shell({ children }: { children?: ReactNode }) {
     };
   }, [reading]);
   const { data, retry } = feed;
+  const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
   const cap = useMemo(() => {
-    if ((webgl === "ready" || webgl === "lost") && settled) return createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM);
-    if (webgl === "unavailable" || webgl === "lost") return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
-    return null;
-  }, [webgl, settled, view.lat, view.lon, shared]);
+    if (staticLens) return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    // A settled ring already has projected coordinates and radius while its tiles load.
+    return settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
+  }, [staticLens, settled, view.lat, view.lon, shared]);
   const windowData = coverage.windowData;
   const now = useClock(data);
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
@@ -142,7 +143,7 @@ export function Shell({ children }: { children?: ReactNode }) {
         footer={reading ? <Attribution /> : undefined}
       >
         <StateBlocks blocks={panelStatus} onRetry={retry} />
-        {shared && (webgl === "unavailable" || (webgl === "lost" && !settled)) &&
+        {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens}</p>}
         {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
