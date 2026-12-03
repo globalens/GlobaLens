@@ -15,6 +15,7 @@ import styles from "./stage.module.css";
 import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
 import { readView, replaceView, withCamera } from "./view-state";
+import { createTopicPoints } from "./topic-points";
 import { createLights } from "./lights";
 import { watchDetailTiles } from "./detail-tiles";
 
@@ -79,6 +80,9 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let entries: readonly CoverageEntry[] = [];
   let washes: ReturnType<typeof createWashes> | undefined;
   let lights: ReturnType<typeof createLights> | undefined;
+  const empty = [] as const;
+  let topicRows: readonly StoryId[] | null = null;
+  let topicPoints: ReturnType<typeof createTopicPoints> | undefined;
   let language: number | null = initial.language;
   let lastLanguage: number | null | undefined;
   let moved = false;
@@ -117,7 +121,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
     navigationStarted = true;
     onExplore();
-    map.jumpTo({center:[longitude, latitude]});
+    // Listed topic results already lie inside the ring. Recentring would replace the query being inspected.
+    if (topicRows === null) map.jumpTo({center:[longitude, latitude]});
     inspect(point, true);
   }
   function clearHover() {
@@ -128,15 +133,41 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   map.getCanvas().addEventListener("mouseleave",clearHover);
 
   function drawLights(camera: CameraSample) {
+    const visible = topicRows === null ? entries : empty;
     if (!lights || (lastCamera?.longitude === camera.longitude && lastCamera.latitude === camera.latitude &&
-        lastCamera.radiusKm === camera.radiusKm && lastEntries === entries && lastLanguage === language)) return;
+        lastCamera.radiusKm === camera.radiusKm && lastEntries === visible && lastLanguage === language)) return;
     lastCamera = camera;
-    lastEntries = entries;
+    lastEntries = visible;
     const cap = createLensCap(camera.longitude, camera.latitude, camera.radiusKm / EARTH_RADIUS_KM);
     lastLanguage = language;
-    lights.draw(entries, cap, language);
+    lights.draw(visible, cap, language);
   }
 
+
+  function setTopicRows(rows: readonly StoryId[] | null) {
+    const changedMode = (rows === null) !== (topicRows === null);
+    if (rows === topicRows && loaded) return;
+    topicRows = rows;
+    if (!loaded) return;
+    if (changedMode) {
+      washes?.showCounts(rows === null);
+      drawLights(sample());
+    }
+    if (rows?.length && !topicPoints) topicPoints = createTopicPoints(map);
+    topicPoints?.update(entries, rows ?? empty);
+    if (rows !== null && (!preview || !topicPoints?.find(storyId(preview)))) {
+      inspect(null, false);
+      highlight(null);
+    }
+  }
+
+  function pick(x:number,y:number,radius:number) {
+    return topicRows === null ? lights?.pick(x,y,radius) : topicPoints?.pick(x,y,radius);
+  }
+
+  function findPoint(id: StoryId) {
+    return topicRows === null ? findStoryPoint(entries,id) : topicPoints?.find(id);
+  }
 
   function ringPixels() {
     const box = container.getBoundingClientRect();
@@ -241,6 +272,9 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     addGlobeLabels(map);
     lights = createLights(map);
     loaded = true;
+    const initialRows = topicRows;
+    topicRows = null;
+    setTopicRows(initialRows);
     restore();
     watch = watchBasemap(map, { onModeChange(mode) { onMode(mode); onReady(mode !== "none"); } });
     settle();
@@ -260,6 +294,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   map.on("move", () => {
     if (!loaded || adjusting) return;
     moved = true;
+    if (topicRows?.length) setTopicRows(empty);
     // MapLibre animates continuously. Sampling the projected ring and rebuilding per-shard
     // uniforms on every touch event needlessly competes with placement and tile drawing.
     // Settle always publishes the exact final projection.
@@ -277,7 +312,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     window.clearTimeout(hoverTimer);
     const {x,y} = event.point;
     hoverTimer = window.setTimeout(() => {
-      const point = lights?.pick(x,y,6) ?? null;
+      const point = pick(x,y,6) ?? null;
       map.getCanvas().style.cursor = point ? "pointer" : "";
       inspect(point, false);
     }, 110);
@@ -285,7 +320,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   map.on("click", event => {
     navigationStarted = true;
     onExplore();
-    const point = lights?.pick(event.point.x,event.point.y,9);
+    const point = pick(event.point.x,event.point.y,9);
     if (point) openPoint(point);
     else { inspect(null, false); map.jumpTo({center:event.lngLat}); }
   });
@@ -308,6 +343,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   };
   map.getCanvas().addEventListener("keydown", keyboard);
   return {
+    setTopicRows,
     setOpening(longitude: number, latitude: number) {
       if (navigationStarted || readView(new URL(location.href)).center) return;
       openingCenter = [longitude, latitude];
@@ -327,17 +363,18 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       if (!loaded) replaceView(url => withCamera(url, {longitude,latitude,zoom:5}));
     },
     showStory(id: StoryId) {
-      const point = findStoryPoint(entries,id);
+      const point = findPoint(id);
       if (!point) return false;
       openPoint(point);
       return true;
     },
     highlightStory(id: StoryId | null) {
-      highlight(id ? findStoryPoint(entries,id) : preview);
+      highlight(id ? findPoint(id) ?? null : preview);
     },
     dismiss() { inspect(null, false); map.getCanvas().focus({preventScroll:true}); },
     zoomBy(delta: number) { navigationStarted = true; onExplore(); map.setZoom(map.getZoom() + delta); },
     setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
+    if (topicRows?.length && (next !== entries || selectedLanguage !== language)) setTopicRows(empty);
     if (preview) {
       const retained = next.includes(preview.entry) ? preview : findStoryPoint(next, storyId(preview));
       if (!retained || selectedLanguage !== null && retained.entry.data.points.lang[retained.row] !== selectedLanguage) inspect(null, false);
@@ -358,6 +395,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     marker?.remove();
     map.getCanvas().removeEventListener("mouseleave",clearHover);
     watch?.stop();
+    topicPoints?.destroy();
     lights?.destroy();
     map.getCanvas().removeEventListener("keydown", keyboard);
     map.remove();

@@ -1,7 +1,7 @@
 "use client";
 
 // The globe: the SVG first paint and, from task 13, the WebGL canvas above it.
-import { strings } from "@globalens/ui";
+import { readerStrings, strings } from "@globalens/ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
@@ -14,6 +14,7 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
+import {useTopic} from "../reader/use-topic";
 import {storyId as sharedStory} from "../reader/share";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
@@ -21,7 +22,7 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
+  const { topicPage, moving, settled, reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
@@ -35,6 +36,11 @@ export function GlobeStage() {
   useEffect(() => {
     runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
+  const topic = useTopic();
+  const topicRows = !topic ? null : !moving && !coverage.failed && topicPage?.topic === topic &&
+    topicPage.language === language && topicPage.settled === settled && topicPage.entries === windowData?.entries
+    ? topicPage.rows : noEntries;
+  useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   const restoredStory = useRef("");
   useEffect(() => {
     if (!runtime || webgl !== "ready" || !windowData) return;
@@ -42,7 +48,7 @@ export function GlobeStage() {
     if (id && restoredStory.current !== id.iv + "/" + id.key && runtime.showStory(id)) {
       restoredStory.current = id.iv + "/" + id.key;
     }
-  },[runtime,webgl,windowData]);
+  },[runtime,webgl,windowData,topicRows]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
@@ -123,10 +129,11 @@ export function GlobeStage() {
           </div>}
           <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
+            {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
-              {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
+              {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p></>}
           </details>
           {!reading && <Attribution />}
         </div>

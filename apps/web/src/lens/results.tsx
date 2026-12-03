@@ -44,7 +44,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, onCopiesOpen}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
-  const {highlightStory,pickedStory,showStoryOnMap,webgl,setDetent,reading} = useGlobeStage();
+  const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl,setDetent,reading} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -79,17 +79,22 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         if (signal.aborted) return;
         motion.current = positions ? {positions, signal} : null;
         setPage(next);
+        if (topic && !area) setTopicPage({topic, entries, language:language ?? null, settled, rows:next.rows});
         setClock(Date.now());
         setStatus("ready");
       }
     } catch {
-      if (!selection.abort.signal.aborted) setStatus("error");
+      if (!selection.abort.signal.aborted) {
+        if (topic && !area) { setPage(null); setTopicPage(null); }
+        setStatus("error");
+      }
     } finally {
       selection.busy = false;
     }
   }
 
   useEffect(() => {
+    if (topic && !area) { setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
@@ -102,8 +107,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     return () => {
       abort.abort();
       active.current = null;
+      if (topic && !area) setTopicPage(null);
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, settled, setTopicPage]);
 
   const copy = strings.headlines;
   return (
@@ -151,7 +157,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 
 export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
   const topic = useTopic();
-  const {navigationRevision} = useGlobeStage();
+  const {navigationRevision, webgl} = useGlobeStage();
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
@@ -161,6 +167,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
       {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
         {readerStrings.topic} · <bdi>{topic}</bdi> ×
       </button>}
+      {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {groups.map(group => {

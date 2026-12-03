@@ -13,12 +13,23 @@ import { nearestNewsPoint } from "./news-point";
 import type { StoryId } from "./story-point";
 import type { mountMap } from "./interactive-map";
 import { useCoverage, vectorsFor } from "./coverage";
+import type { TitleEntry } from "../lens/query";
 import type { AreaCode } from "../lens/areas";
 
 export type WebGLStatus = "pending" | "ready" | "lost" | "unavailable";
 export type Detent = "peek" | "half" | "full";
 
+export interface TopicPage {
+  topic: string;
+  entries: readonly TitleEntry[];
+  language: number | null;
+  settled: CameraSample | null;
+  rows: readonly StoryId[];
+}
+
 export interface GlobeStageApi {
+  topicPage: TopicPage | null;
+  setTopicPage(page: TopicPage | null): void;
   /** The longitude and latitude the first paint faces; the WebGL camera starts here. */
   view: { lon: number; lat: number };
   opening: {longitude: number; latitude: number} | null;
@@ -115,6 +126,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [opening, setOpening] = useState<{longitude:number;latitude:number} | null>(null);
   const map = useRef<ReturnType<typeof mountMap> | null>(null);
   const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
+  const [topicPage, setTopicPage] = useState<TopicPage | null>(null);
   const [pickedStory, setPickedStory] = useState<StoryId | null>(null);
   const [navigationRevision, setNavigationRevision] = useState(0);
   const goToPlace = useCallback((longitude: number, latitude: number) => {
@@ -166,9 +178,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+    [topicPage, lon, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (
