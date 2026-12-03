@@ -383,12 +383,19 @@ def test_every_osv_exception_names_one_advisory_with_a_reason_and_an_end_date() 
     assert '--config "${GITHUB_WORKSPACE}/.github/osv-scanner.toml"' in by_name("ci.yml").text
 
 
-def test_postgres_image_blob_host_is_limited_to_the_architecture_tests() -> None:
-    host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
-    jobs = by_name("ci.yml").jobs()
-    assert {name for name, job in jobs.items() if host in endpoints(steps(job, name)[0])} == {
-        "test"
+def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
+    required = {
+        "deb.debian.org:80",
+        "ghcr.io:443",
+        "pkg-containers.githubusercontent.com:443",
+        "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
     }
+    for name, job in by_name("ci.yml").jobs().items():
+        allowed = set(endpoints(steps(job, name)[0]))
+        if name == "test":
+            assert required <= allowed
+        else:
+            assert required.isdisjoint(allowed)
 
 
 def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
