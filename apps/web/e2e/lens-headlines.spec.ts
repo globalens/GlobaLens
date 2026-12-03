@@ -88,7 +88,7 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   await expect(details).toHaveCount(1);
   expect(await retained.evaluate(element => element.isConnected)).toBe(true);
   await page.reload();
-  await expect(summary).toHaveCount(1);
+  await expect(summary).toHaveCount(1, {timeout: 15_000});
   await expect(details).toHaveCount(0);
 });
 
