@@ -15,3 +15,11 @@ test("decodes publisher cell titles, original Unicode, nullable URLs and copy ha
   expect(rows[0]?.url).toBe("https://first.example/example");
   expect(() => decodeCityTitles(bytes, 10)).toThrow();
 });
+
+test("legacy titles remain readable and a CPU gloss stays attached to its own row", () => {
+  expect(decodeCityTitles(bytes, 4).every(row => row.gloss === undefined)).toBe(true);
+  const enriched = new Uint8Array(readFileSync(new URL("../tests/fixtures/translated.arrow", import.meta.url)));
+  const rows = decodeCityTitles(enriched, 2);
+  expect(rows[0]?.gloss).toEqual({ text: "The park opens", source: "mt", model: "synthetic-v1", rough: true });
+  expect(rows[1]?.gloss).toBeUndefined();
+});

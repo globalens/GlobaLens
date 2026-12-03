@@ -9,6 +9,11 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
+import pyarrow as pa
+
+from gdelt.lang import from_srclc
+
+from apps.jobs.translation.shard import Gloss, enrich
 from worker.shards import Article, point_shard, read_areas, read_points, title_shards
 
 HERE = Path(__file__).resolve().parent
@@ -84,6 +89,15 @@ def main() -> None:
     cells, country = title_shards(title_rows)
     assert len(cells) == 1 and country is None
     (HERE / "titles.arrow").write_bytes(cells[0].data)
+    spanish = from_srclc("spa")
+    assert spanish is not None
+    translated_rows = [
+        replace(title_rows[0], title="El parque abre", title_hash=sha256(b"El parque abre").digest()[:8], lang=spanish.index),
+        title_rows[1],
+    ]
+    source = title_shards(translated_rows)[0][0].data
+    table = pa.ipc.open_stream(source).read_all()
+    (HERE / "translated.arrow").write_bytes(enrich(table, [Gloss("The park opens", "synthetic-v1", True), None]))
 
 
 if __name__ == "__main__":
