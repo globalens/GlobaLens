@@ -21,9 +21,11 @@ dev = [
 package = false
 # Always a Python that uv installed itself, never one that happens to be on this machine.
 python-preference = "only-managed"
-# Supply-chain cooldown: never resolve a release newer than this date. Moved forward only by a
-# dependency pull request (docs/adr/0001-monorepo-and-toolchain.md).
-exclude-newer = "2026-11-08T00:00:00Z"
+# Supply-chain cooldown: never resolve anything uploaded in the last 7 days, the same wait as
+# pnpm's minimumReleaseAge and Renovate's (docs/adr/0001-monorepo-and-toolchain.md). uv works
+# out the date on each run and uv.lock stores only the span ("P7D"), so the lock does not change
+# with the date. Respelling it ("1 week") changes the stored span and needs a re-lock.
+exclude-newer = "7 days"
 
 [tool.uv.workspace]
 members = ["apps/worker", "packages/gdelt", "packages/glcore"]
