@@ -11,7 +11,7 @@ export function Attribution() {
   const showingMap = webgl === "ready";
   const showingHighZoom = mapMode === "openfreemap-only" || (mapMode === "full" && (camera?.zoom ?? 0) >= 7);
   return (
-    <p className={styles.attribution} aria-label={strings.attribution.label}>
+    <nav className={styles.attribution} aria-label={strings.attribution.label}>
       <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>
         {strings.attribution.gdelt}
       </a>
@@ -27,6 +27,6 @@ export function Attribution() {
         {" · "}<a href="https://www.openstreetmap.org/copyright">{strings.attribution.osm}</a>
       </>}
       {" · "}<Link href="/attributions" prefetch={false}>{strings.attribution.sources}</Link>
-    </p>
+    </nav>
   );
 }

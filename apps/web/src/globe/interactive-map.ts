@@ -11,6 +11,7 @@ import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
 import { readView, replaceView, withCamera } from "./view-state";
 import { createLights } from "./lights";
+import { watchDetailTiles } from "./detail-tiles";
 
 export interface CameraSample {
   longitude: number;
@@ -58,6 +59,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   map.keyboard.disableRotation();
   map.getCanvas().setAttribute("aria-label", strings.globe.interactive);
   let watch: ReturnType<typeof watchBasemap> | undefined;
+  const stopDetailTiles = watchDetailTiles(map, () => watch?.detailTilesMissing());
   let adjusting = false;
   let loaded = false;
   let entries: readonly CoverageEntry[] = [];
@@ -209,5 +211,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     lights?.destroy();
     map.getCanvas().removeEventListener("keydown", keyboard);
     map.remove();
+    stopDetailTiles();
   } };
 }

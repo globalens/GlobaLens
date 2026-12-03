@@ -389,3 +389,9 @@ def test_postgres_image_blob_host_is_limited_to_the_architecture_tests() -> None
     assert {name for name, job in jobs.items() if host in endpoints(steps(job, name)[0])} == {
         "test"
     }
+
+
+def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
+    host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
+    build = by_name("basemap.yml").jobs()["build"]
+    assert host in endpoints(steps(build, "build")[0])
