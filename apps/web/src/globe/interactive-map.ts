@@ -8,7 +8,7 @@ import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels } from "./country-labels";
-import { nearbyCity } from "./places";
+import { nearbyCity, type Place } from "./places";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
 import styles from "./stage.module.css";
@@ -83,7 +83,9 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let lastLanguage: number | null | undefined;
   let moved = false;
   let lastMovingSample = -Infinity;
-  let lastCity: {longitude:number; latitude:number; name:string | null} | null = null;
+  let lastCity: {longitude:number; latitude:number; place:Place | null} | null = null;
+  let cityLabel: Marker | undefined;
+  let labelledPlace: Place | null = null;
   let lastCamera: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
 
@@ -186,9 +188,27 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       const view = washes.view([cx, cy], radius);
       onAreas(view.codes);
       if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
-        lastCity = {longitude:camera.longitude, latitude:camera.latitude, name:nearbyCity(camera.longitude, camera.latitude)?.name ?? null};
+        lastCity = {longitude:camera.longitude, latitude:camera.latitude, place:nearbyCity(camera.longitude, camera.latitude)};
       }
-      onPlace(lastCity.name ?? view.place);
+      onPlace(lastCity.place?.name ?? view.place);
+      // At planetary scales, the nearest city's tile label is usually absent. Point
+      // the reader at its actual coordinates, even in a dense cluster of stories.
+      const place = camera.zoom < 3.5 ? lastCity.place : null;
+      if (labelledPlace !== place) {
+        labelledPlace = place;
+        cityLabel?.remove();
+        cityLabel = undefined;
+        if (place) {
+          const element = document.createElement("span");
+          element.className = styles.cityLabel ?? "";
+          element.lang = "en";
+          element.dir = "ltr";
+          element.setAttribute("aria-hidden","true");
+          element.textContent = place.name.split(",")[0] ?? place.name;
+          cityLabel = new Marker({element,anchor:"bottom",offset:[0,-9],opacityWhenCovered:"0"})
+            .setLngLat([place.longitude,place.latitude]).addTo(map);
+        }
+      }
     }
   }
 
@@ -356,6 +376,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     window.removeEventListener("popstate", restoreHistory);
     window.clearTimeout(hoverTimer);
     marker?.remove();
+    cityLabel?.remove();
     map.getCanvas().removeEventListener("mouseleave",clearHover);
     watch?.stop();
     lights?.destroy();

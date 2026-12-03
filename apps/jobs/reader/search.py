@@ -13,7 +13,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from worker import shards
 from worker.dataplane import is_content_key
@@ -24,7 +24,14 @@ CHUNK = 64
 _CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]")
 
 
+class EnglishLine(TypedDict):
+    text: str
+    model: str
+    rough: bool
+
+
 class Result(TypedDict):
+    gloss: NotRequired[EnglishLine]
     title: str
     outlet: str
     language: int
@@ -37,7 +44,9 @@ class Result(TypedDict):
 
 def tokens(text: str) -> Iterator[str]:
     folded = "".join(
-        c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c)
+        c
+        for c in unicodedata.normalize("NFKD", text.lower())
+        if not unicodedata.category(c).startswith("M")
     )
     for word in re.findall(r"[^\W_]+", folded):
         if len(word) > 1 and all(_CJK.fullmatch(c) for c in word):
@@ -109,6 +118,12 @@ def build_search(source: Path, destination: Path) -> Path:
                     "latitude": round(math.degrees(math.atan2(pos.z, math.hypot(pos.x, pos.y))), 4),
                     "longitude": round(math.degrees(math.atan2(pos.y, pos.x)), 4),
                 }
+                if title.gloss:
+                    item["gloss"] = {
+                        "text": title.gloss.text,
+                        "model": title.gloss.model,
+                        "rough": title.gloss.rough,
+                    }
                 identity = (title.title_hash, title.lang, pos.x, pos.y, pos.z)
                 old = rows.get(identity)
                 if old is None or (item["iv"], item["key"]) > (old["iv"], old["key"]):
@@ -121,7 +136,9 @@ def build_search(source: Path, destination: Path) -> Path:
     for i in range(0, len(ordered), CHUNK):
         _write(target / f"rows-{i // CHUNK}.json", ordered[i : i + CHUNK])
     for i, row in enumerate(ordered):
-        for word in sorted(set(tokens(row["title"]))):
+        gloss = row.get("gloss")
+        searchable = row["title"] + (" " + gloss["text"] if gloss else "")
+        for word in sorted(set(tokens(searchable))):
             terms[bucket(word)][word].append(i)
     for n in range(256):
         _write(target / f"terms-{n}.json", terms[n])

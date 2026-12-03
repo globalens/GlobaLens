@@ -44,7 +44,7 @@ function httpUrl(href: string): string | null {
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
 export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
   const dir = directionOf(lang);
-  const distance = distanceKm === undefined ? undefined : distanceKm.toLocaleString() + " km";
+  const distance = distanceKm === undefined ? undefined : distanceKm === 0 ? "<1 km" : "≈" + distanceKm.toLocaleString() + " km";
   const link = httpUrl(href);
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
@@ -72,8 +72,8 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
         </bdi>
-        {onMap && <button className={styles.locate} type="button" onClick={onMap} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
-          <span aria-hidden="true">◎ </span>{distance ?? readerStrings.onMap}
+        {onMap && <button className={styles.locate} type="button" onClick={onMap} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
+          <span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}
         </button>}
         {link && (
           <span className={styles.out} aria-hidden="true">

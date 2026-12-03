@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { visibleMap, warmPixelsAt, withoutWebGL2 } from "./support";
+import { warmPixelsAt, withoutWebGL2 } from "./support";
 
 test("number keys filter city lights and area headlines without rereading the point shard", async ({page}) => {
   await page.clock.setFixedTime(new Date("2026-11-30T00:09:00Z"));
@@ -21,8 +21,12 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect(details).not.toHaveAttribute("open", "");
   const reads = pointReads.length, titles = titleReads.length;
   expect(reads).toBeGreaterThan(0);
-  const {x, y} = await visibleMap(page);
-  const hasLight = async () => (await warmPixelsAt(page,x,y)) > 2;
+  const hasLight = async () => {
+    // The masthead can change height when the selected feed has no interval.
+    const ring = await page.locator("[data-lens-ring]").boundingBox();
+    if (!ring) throw new Error("expected a visible Lens ring");
+    return (await warmPixelsAt(page,ring.x + ring.width/2,ring.y + ring.height/2)) > 2;
+  };
   await expect.poll(hasLight).toBe(true);
   await page.keyboard.press("2");
   await expect(city).toHaveCount(0);

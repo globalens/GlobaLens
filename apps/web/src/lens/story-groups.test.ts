@@ -47,3 +47,20 @@ test("a local story leads wider regional coverage, even with more distant outlet
   news.add(story(3,"The weather update", "three.example", {hash:"2"}), 2);
   expect(news.ranked().map(r => r.key)).toEqual([1,3]);
 });
+
+test("a syndicated headline can insert a short description without becoming a second story", () => {
+  const news = new StoryGroups();
+  news.add(story(1,"City ferry resumes service after inspectors approve the winter timetable"));
+  news.add(story(2,"City ferry on the northern route resumes service after inspectors approve the winter timetable"));
+  news.add(story(3,"City ferry may resume service after inspectors approve the winter timetable"));
+  expect(news.ranked().map(r => r.copies)).toEqual([1,0]);
+});
+
+test("an approved English gloss can match a complete, distinctive English original", () => {
+  const news = new StoryGroups();
+  const title = "Forest crews reopen the northern trail after winter repairs";
+  news.add(story(1,title,"one.example",{lang:0}));
+  news.add(story(2,"Una noticia de prueba","dos.example",{lang:2,gloss:{text:title,model:"test",rough:false,source:"mt"}}));
+  news.add(story(3,"Otra noticia de prueba","tres.example",{lang:3,gloss:{text:title,model:"test",rough:true,source:"mt"}}));
+  expect(news.ranked().map(r => r.languages)).toEqual([[0,2],[3]]);
+});

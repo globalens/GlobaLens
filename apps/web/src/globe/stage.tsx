@@ -14,14 +14,13 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
-import {storyId as sharedStory} from "../reader/share";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
 
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
+  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest } = useGlobeStage();
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
@@ -35,14 +34,11 @@ export function GlobeStage() {
   useEffect(() => {
     runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
-  const restoredStory = useRef("");
   useEffect(() => {
-    if (!runtime || webgl !== "ready" || !windowData) return;
-    const id = sharedStory(new URL(location.href));
-    if (id && restoredStory.current !== id.iv + "/" + id.key && runtime.showStory(id)) {
-      restoredStory.current = id.iv + "/" + id.key;
+    if (requestedStory && runtime && webgl === "ready" && windowData && runtime.showStory(requestedStory)) {
+      clearStoryRequest();
     }
-  },[runtime,webgl,windowData]);
+  },[runtime,webgl,windowData,requestedStory,clearStoryRequest]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);

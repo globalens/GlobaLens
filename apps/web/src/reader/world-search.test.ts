@@ -14,3 +14,18 @@ test("search rejects an invalid location or outbound scheme", async () => {
     {market:[0]} : [{...row,url:"javascript:alert(1)"}]));
   await expect(searchWorld(root,"market",new AbortController().signal,fetcher)).rejects.toThrow("Invalid topic result");
 });
+
+test("intersects the entire query before limiting results and accepts a marked English line", async () => {
+  const words = "one two three four five six seven eight ninth".split(" ");
+  const posts:Record<string,Record<string,number[]>> = {};
+  for (const word of words) {
+    const name = "terms-"+bucket(word)+".json";
+    (posts[name] ??= {})[word] = word === "ninth" ? [12] : Array.from({length:13},(_,i)=>i);
+  }
+  const gloss = {text:"A synthetic English title",model:"fixture",rough:false};
+  const fetcher:typeof fetch = async url => {
+    const name = String(url).slice(root.length);
+    return new Response(JSON.stringify(name.startsWith("rows") ? Array.from({length:13},()=>({...row,gloss})) : posts[name]));
+  };
+  expect(await searchWorld(root,words.join(" "),new AbortController().signal,fetcher)).toEqual([{...row,gloss}]);
+});

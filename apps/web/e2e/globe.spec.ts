@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { visibleMap, nowJson, serveNow, warmPixelsAt } from "./support";
+import { nowJson, serveNow, warmPixelsAt } from "./support";
 
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -11,6 +11,7 @@ import { useNowFeed } from "../data/use-now";
 import { readView, replaceView, withCamera, withLanguage } from "./view-state";
 import { nearestNewsPoint } from "./news-point";
 import type { StoryId } from "./story-point";
+import {storyId as sharedStory} from "../reader/share";
 import type { mountMap } from "./interactive-map";
 import { useCoverage, vectorsFor } from "./coverage";
 import type { AreaCode } from "../lens/areas";
@@ -23,7 +24,9 @@ export interface GlobeStageApi {
   view: { lon: number; lat: number };
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
-  goToPlace(longitude: number, latitude: number): void;
+  goToPlace(longitude: number, latitude: number, story?: StoryId): void;
+  requestedStory: StoryId | null;
+  clearStoryRequest(): void;
   highlightStory(story: StoryId | null): void;
   showStoryOnMap(story: StoryId): void;
   navigationRevision: number;
@@ -82,6 +85,8 @@ function subscribePhone(notify: () => void) {
 export function GlobeProvider({ children }: { children: ReactNode }) {
   const lastSettled = useRef<CameraSample | null>(null);
   const [shared, setShared] = useState<[number, number] | null>(null);
+  const [requestedStory, requestStory] = useState<StoryId | null>(null);
+  const clearStoryRequest = useCallback(() => requestStory(null), []);
   const [language, setLanguage] = useState<number | null>(null);
   const selectLanguage = useCallback((next: number | null) => {
     setLanguage(next);
@@ -94,6 +99,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     const restore = () => {
       const view = readView(new URL(location.href));
       setLanguage(view.language);
+      requestStory(sharedStory(new URL(location.href)));
       setShared(view.center);
       const drawer = new URL(location.href).searchParams.get("drawer");
       setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
@@ -117,7 +123,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
   const [pickedStory, setPickedStory] = useState<StoryId | null>(null);
   const [navigationRevision, setNavigationRevision] = useState(0);
-  const goToPlace = useCallback((longitude: number, latitude: number) => {
+  const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId) => {
+    requestStory(story ?? null);
     setNavigationRevision(revision => revision + 1);
     if (map.current) map.current.goToPlace(longitude, latitude);
     else {
@@ -166,9 +173,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+    [lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (

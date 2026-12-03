@@ -1,6 +1,7 @@
 import {boundedBody, readJson} from "../data/point-window-http";
 
 export interface WorldHit {
+  gloss?: {text:string;model:string;rough:boolean};
   title:string; outlet:string; url:string | null; language:number; latitude:number; longitude:number; iv:number; key:number;
 }
 function terms(text:string) {
@@ -16,7 +17,11 @@ export function bucket(word:string) {
 function hit(row:unknown):row is WorldHit {
   if (!row || typeof row !== "object") return false;
   const r = row as Record<string,unknown>;
-  return typeof r.title === "string" && typeof r.outlet === "string" &&
+  const gloss = r.gloss as Partial<NonNullable<WorldHit["gloss"]>> | null;
+  const validGloss = gloss === undefined || (gloss && typeof gloss === 'object' &&
+    typeof gloss.text === 'string' && gloss.text.length > 0 && gloss.text.length <= 600 &&
+    typeof gloss.model === 'string' && gloss.model.length > 0 && gloss.model.length <= 180 && typeof gloss.rough === 'boolean');
+  return !!validGloss && typeof r.title === "string" && typeof r.outlet === "string" &&
     (r.url === null || (typeof r.url === "string" && /^https?:\/\//i.test(r.url))) &&
     typeof r.latitude === "number" && Math.abs(r.latitude) <= 90 &&
     typeof r.longitude === "number" && Math.abs(r.longitude) <= 180 &&
@@ -32,7 +37,7 @@ export async function searchWorld(root:string, query:string, signal:AbortSignal,
     return readJson(await boundedBody(response, 1_000_000));
   };
   const pages = new Map<number,Promise<unknown>>();
-  const postings = await Promise.all(words.slice(0,8).map(async word => {
+  const postings = await Promise.all(words.map(async word => {
     const part = bucket(word);
     if (!pages.has(part)) pages.set(part,read("terms-"+part+".json"));
     const page = await pages.get(part);
@@ -52,7 +57,7 @@ export async function searchWorld(root:string, query:string, signal:AbortSignal,
     const data = await chunks.get(part);
     if (!Array.isArray(data) || !hit(data[id%64])) throw new Error("Invalid topic result");
     const row = data[id%64] as WorldHit;
-    if (words.length <= 8 || words.every(word => terms(row.title).includes(word))) result.push(row);
+    result.push(row);
   }
   return result;
 }

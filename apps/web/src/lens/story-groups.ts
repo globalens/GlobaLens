@@ -1,5 +1,5 @@
 import type { CityTitle } from "@globalens/lens/title-table";
-import type { OutletCopies } from "@globalens/ui";
+import { LANGS, type OutletCopies } from "@globalens/ui";
 
 export interface RankedTitle extends CityTitle {
   proximity: number;
@@ -35,6 +35,8 @@ function articleUrl(raw: string | null): string | null {
   } catch { return null; }
 }
 
+const english = LANGS.findIndex(language => language.tag === "en");
+
 function signature(text: string) {
   // Bound the cost of untrusted input. Retain numbers and word order.
   const words = text.slice(0, 768).normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
@@ -43,7 +45,18 @@ function signature(text: string) {
 }
 
 function qualifiers(words: string[]): string {
-  return words.filter(w => /\p{N}/u.test(w) || /^(?:not|no|never|denies|denied|sans|pas|nicht|kein|sin|não|не)$/u.test(w)).join(" ");
+  return words.filter(w => /\p{N}/u.test(w) || /^(?:not|no|never|denies|denied|may|might|could|allegedly|alleged|reportedly|unlikely|formerly|sans|pas|nicht|kein|sin|não|не)$/u.test(w)).join(" ");
+}
+
+/** A short appositive can break several trigrams in an otherwise verbatim headline. */
+function oneInsertion(a: string[], b: string[]) {
+  const shorter = a.length < b.length ? a : b;
+  const longer = shorter === a ? b : a;
+  const extra = longer.length - shorter.length;
+  if (shorter.length < 9 || extra < 1 || extra > Math.min(5, shorter.length / 2)) return false;
+  let prefix = 0;
+  while (prefix < shorter.length && shorter[prefix] === longer[prefix]) prefix++;
+  return shorter.slice(prefix).every((word,i) => word === longer[prefix+i+extra]);
 }
 
 function newest(a: CityTitle, b: CityTitle) {
@@ -67,7 +80,11 @@ export class StoryGroups {
     const url = articleUrl(row.url);
     const urlKey = url && "url:" + url;
     const hashKey = "hash:" + row.hash;
-    let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined);
+    const englishTitle = row.lang === english ? row.title : row.gloss && !row.gloss.rough ? row.gloss.text : null;
+    const wordsInEnglish = englishTitle && signature(englishTitle).words;
+    const glossKey = wordsInEnglish && wordsInEnglish.length >= 8 ? "en:" + wordsInEnglish.join(" ") : null;
+    let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined) ??
+      (glossKey ? this.#exact.get(glossKey) : undefined);
     if (!group) {
       const {words, anchors} = signature(row.title);
       if (words.length >= 7) {
@@ -79,8 +96,9 @@ export class StoryGroups {
         }
         for (const [candidate, shared] of candidates) {
           // Require near-complete overlap on the shorter title as well as comparable lengths.
-          if (shared >= .82 * Math.min(anchors.size, candidate.anchors.size) &&
-              shared >= .68 * Math.max(anchors.size, candidate.anchors.size) &&
+          const similar = shared >= .82 * Math.min(anchors.size, candidate.anchors.size) &&
+            shared >= .68 * Math.max(anchors.size, candidate.anchors.size);
+          if ((similar || oneInsertion(words,candidate.words)) &&
               qualifiers(words) === qualifiers(candidate.words)) {
             group = candidate;
             break;
@@ -103,6 +121,7 @@ export class StoryGroups {
     }
     this.#exact.set(hashKey, group);
     if (urlKey) this.#exact.set(urlKey, group);
+    if (glossKey) this.#exact.set(glossKey, group);
     group.count++;
     group.languages.add(row.lang);
     if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {

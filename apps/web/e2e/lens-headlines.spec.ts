@@ -122,7 +122,7 @@ for (const reduced of [false, true]) {
     let longitude = 30;
     for (let n = 0; n < 7 && longitude < 75; n++) {
       const before = sharedCenter();
-      await globe.press("ArrowRight");
+      await globe.press("Shift+ArrowRight");
       await expect.poll(sharedCenter).not.toBe(before);
       longitude = Number(sharedCenter()?.split(",")[1]);
     }

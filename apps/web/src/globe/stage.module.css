@@ -256,3 +256,9 @@
 }
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
 @media (max-height: 640px) { .hint { display: none; } }
+.cityLabel {
+  pointer-events:none; padding:2px 5px; border-radius:3px;
+  background:#101b22ed; color:#f6f5e8; font:600 12px/1.25 var(--font-ui);
+  white-space:nowrap;
+}
+.cityLabel::after {content:"";position:absolute;inset:100% auto auto 50%;height:7px;border-left:1px solid #d5d6bd;}

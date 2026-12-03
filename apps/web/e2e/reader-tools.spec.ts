@@ -43,7 +43,8 @@ test("worldwide topic search opens a mapped story outside the current ring", asy
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   await results.getByRole("button",{name:"Explore this location"}).click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
-  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Headline at this point"})
+    .getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
