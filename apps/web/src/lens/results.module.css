@@ -20,3 +20,5 @@
   .rows > li:first-child { grid-row: span 2; }
 }
 .broader { margin:0; padding:12px 16px 6px; font:var(--type-caption); color:var(--color-text-2); }
+
+.topicScope { display:inline; margin-inline:8px; font:var(--type-caption); color:var(--color-text-2); }
