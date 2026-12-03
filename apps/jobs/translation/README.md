@@ -8,7 +8,7 @@ Run from the repository root after installing the ordinary Python workspace and 
    python -m apps.jobs.translation.install "$PRIVATE/models" es de fr it pt
    ```
 
-2. Read a publisher's `robots.txt` using the GlobaLensBot user agent and inspect its current policy. Store the exact robots response privately, along with a dated policy entry for that precise article hostname. For a declined, unclear, inaccessible or unreviewed publisher, omit the entry or mark it reserved. Check the robots file for publisher-specific restrictions in addition to the machine-readable signals. An illustrative entry follows.
+2. Read a publisher's `robots.txt` using the GlobaLensBot user agent and inspect its current policy. Store the exact robots response privately, along with a dated policy entry for that precise article hostname. Preserve the HTTP status and policy headers in their own file. Keep only status, content type, Content-Signal, TDM, RSL and Link headers. For a declined, unclear, inaccessible or unreviewed publisher, omit the entry or mark it reserved. Check the robots file for publisher-specific restrictions in addition to the machine-readable signals. An illustrative entry follows.
 
    ```json
    {
@@ -16,7 +16,9 @@ Run from the repository root after installing the ordinary Python workspace and 
        "reserved": false,
        "checked_on": "2026-12-03",
        "robots": "snapshots/paper.example.txt",
-       "sha256": "<sha256 of the reviewed response bytes>"
+       "sha256": "<sha256 of the reviewed response bytes>",
+       "headers": "snapshots/paper.example.headers",
+       "headers_sha256": "<sha256 of the reviewed status and policy headers>"
      }
    }
    ```
@@ -37,4 +39,17 @@ Run from the repository root after installing the ordinary Python workspace and 
      --drafts "$PRIVATE/es.jsonl" --review "$PRIVATE/review.json" --destination "$PRIVATE/cdn"
    ```
 
-This job reads a frozen local data plane. Live enrichment leasing, automated weekly policy collection and free-node deployment remain separate Phase 2 work.
+## Preparing a normal publishing pass
+
+A loaded interval's paired facts and display files can be read before the publisher's first pass. Replace `--source "$SOURCE_CDN"` with one or more `--interval "$FACTS_FILE"` options during drafting and catalogue creation. The job verifies both files against the interval's content key. Supply every interval that the resulting catalogue should cover.
+
+```sh
+python -m apps.jobs.translation --interval "$FACTS_FILE" --policies "$PRIVATE/policies.json" catalogue \
+  --drafts "$PRIVATE/es.jsonl" --review "$PRIVATE/review.json" --out "$PRIVATE/catalogue.json"
+```
+
+The ordinary guarded `python -m worker publish` process can read this file through the optional `GL_TRANSLATION_CATALOGUE` environment variable. It joins by language, original and exact article URL, validates the outlet and policy date, and emits approved text in the city and country title shards. A replaced catalogue takes effect on the next publishing pass. Removal, corruption, an expired policy or a missing outlet reverts affected titles to their originals. The same binary runs on hosts without model weights. No service or production configuration is activated by this change. Distributed job leasing, automated weekly policy collection and the free-node comparison remain separate Phase 2 work.
+
+## Human review
+
+Generate a private offline worksheet with `python -m apps.jobs.translation.review --drafts "$PRIVATE/es.jsonl" --out "$PRIVATE/review.html"`. It samples each language by a deterministic digest of the input without filtering by output quality. Open the file locally, enter individual judgments and export them before closing. The JSON export contains hashes and decisions only. Publication still checks the exact current output, its surface validation and the publisher policy.

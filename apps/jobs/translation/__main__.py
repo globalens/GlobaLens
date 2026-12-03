@@ -11,18 +11,19 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from glcore.untrusted import sanitize
+from worker.translation import Gloss, row_key
 
 from .gloss import Assessment, review_key, valid_output
+from .input import LakeIntervals, Title, TitleSource
 from .install import LOCK
 from .policy import Policies
-from .replay import Replay, Title
-from .shard import Gloss
+from .replay import Replay
 
 ENGINE = Path(__file__).with_name("translate.mjs")
 
 
 def draft(
-    replay: Replay,
+    source: TitleSource,
     policy: Policies,
     installed: Path,
     lang: str,
@@ -33,18 +34,15 @@ def draft(
     model = json.loads(LOCK.read_text())["models"][lang]["revision"]
     titles = {
         title.text
-        for title in replay.titles()
-        if title
-        and title.lang == lang
-        and policy.permits(title)
-        and sanitize(title.text) == title.text
+        for title in source.titles()
+        if title.lang == lang and policy.permits(title) and sanitize(title.text) == title.text
     }
     ordered = sorted(titles, key=lambda text: review_key(lang, model, text, ""))
     if limit is not None:
         ordered = ordered[:limit]
     batches = [list(batch) for batch in batched(ordered, 32, strict=False)]
     request = "".join(json.dumps(batch, ensure_ascii=False) + "\n" for batch in batches)
-    if destination.resolve().is_relative_to(replay.source):
+    if isinstance(source, Replay) and destination.resolve().is_relative_to(source.source):
         raise ValueError("drafts must be written outside the source replay")
     if not ordered:
         with NamedTemporaryFile(dir=destination.parent, delete=False) as empty:
@@ -106,7 +104,14 @@ def approved(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", required=True, type=Path)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--source", type=Path, help="frozen CDN root")
+    inputs.add_argument(
+        "--interval",
+        type=Path,
+        action="append",
+        help="loaded facts file in a local lake (repeatable)",
+    )
     parser.add_argument("--policies", required=True, type=Path)
     subs = parser.add_subparsers(dest="action", required=True)
     drafts = subs.add_parser("draft")
@@ -115,16 +120,21 @@ def main() -> None:
     drafts.add_argument("--out", type=Path, required=True)
     drafts.add_argument("--limit", type=int)
     publish = subs.add_parser("publish")
-    publish.add_argument("--drafts", nargs="+", type=Path, required=True)
-    publish.add_argument("--review", type=Path, required=True)
+    catalog = subs.add_parser(
+        "catalogue", help="prepare the read-only catalogue for worker publish"
+    )
+    catalog.add_argument("--out", type=Path, required=True)
+    for target in (publish, catalog):
+        target.add_argument("--drafts", nargs="+", type=Path, required=True)
+        target.add_argument("--review", type=Path, required=True)
     publish.add_argument("--destination", type=Path, required=True)
     args = parser.parse_args()
     policy = Policies(args.policies, datetime.now(UTC).date())
-    replay = Replay(args.source)
+    source = Replay(args.source) if args.source else LakeIntervals(args.interval)
     if args.action == "draft":
         if args.limit is not None and args.limit <= 0:
             parser.error("--limit must be positive")
-        count = draft(replay, policy, args.models, args.language, args.out, args.limit)
+        count = draft(source, policy, args.models, args.language, args.out, args.limit)
         print(f"Drafted {count} distinct eligible titles")
         return
     review = json.loads(args.review.read_text())
@@ -138,7 +148,29 @@ def main() -> None:
             return None
         return glosses.get(title.lang, {}).get(title.text)
 
-    count = replay.publish(args.destination, lookup)
+    if args.action == "catalogue":
+        fresh = {
+            host: {"checked_on": status.checked_on.isoformat(), "reserved": status.reserved}
+            for host, status in policy.outlets.items()
+        }
+        entries: dict[str, tuple[str, str, str, bool]] = {}
+        for title in source.titles():
+            item = lookup(title)
+            if item:
+                entries[row_key(title.lang, title.text, title.url)] = (
+                    title.host,
+                    item.text,
+                    item.model,
+                    item.rough,
+                )
+        with NamedTemporaryFile("w", dir=args.out.parent, delete=False, encoding="utf-8") as out:
+            json.dump({"v": 1, "outlets": fresh, "rows": entries}, out, ensure_ascii=False)
+        os.replace(out.name, args.out)
+        print(f"Prepared {len(entries)} eligible URL-specific translations")
+        return
+    if not isinstance(source, Replay):
+        parser.error("publish requires a frozen --source CDN; use catalogue with --interval")
+    count = source.publish(args.destination, lookup)
     print(f"Published {count} eligible reviewed translations across the frozen title shards")
 
 
