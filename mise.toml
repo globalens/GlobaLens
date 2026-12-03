@@ -62,24 +62,6 @@ description = "GKG parse throughput on one core. Pass real GKG files or folders 
 depends = ["install"]
 run = "uv run --no-sync python bench/parse_bench.py"
 
-[tasks."tofu:validate"]
-description = "fmt -check, init -backend=false and validate for every stack under infra/live. Needs no credentials, but downloads the providers each stack's lock file pins, so it is not part of check."
-run = """
-#!/usr/bin/env bash
-set -euo pipefail
-for dir in infra/live/*/; do
-  stack=${dir%/}
-  if ! compgen -G "${stack}/*.tf" > /dev/null; then
-    echo "skip ${stack} (no .tf files yet)"
-    continue
-  fi
-  echo "== ${stack}"
-  tofu -chdir="${stack}" fmt -check -diff
-  tofu -chdir="${stack}" init -input=false -backend=false -lockfile=readonly > /dev/null
-  tofu -chdir="${stack}" validate
-done
-"""
-
 [tasks."tofu:plan"]
 description = "Read-only plan of every stack under infra/live, each checked by infra/policy/check-plan.sh. Never applies. Needs read-only credentials and the escrowed passphrase (infra/live/bootstrap/README.md)."
 run = """
@@ -108,5 +90,23 @@ for dir in infra/live/*/; do
   tofu -chdir="${stack}" plan -input=false -lock=false -out="${plans}/plan"
   tofu -chdir="${stack}" show -json "${plans}/plan" | sh infra/policy/check-plan.sh "${stack}"
   rm -f "${plans}/plan"
+done
+"""
+
+[tasks."tofu:validate"]
+description = "fmt -check, init -backend=false and validate for every stack under infra/live. Needs no credentials, but downloads the providers each stack's lock file pins, so it is not part of check."
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+for dir in infra/live/*/; do
+  stack=${dir%/}
+  if ! compgen -G "${stack}/*.tf" > /dev/null; then
+    echo "skip ${stack} (no .tf files yet)"
+    continue
+  fi
+  echo "== ${stack}"
+  tofu -chdir="${stack}" fmt -check -diff
+  tofu -chdir="${stack}" init -input=false -backend=false -lockfile=readonly > /dev/null
+  tofu -chdir="${stack}" validate
 done
 """
