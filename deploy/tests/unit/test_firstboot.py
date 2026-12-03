@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -47,6 +48,20 @@ def bundle_of(**found: str) -> bytes:
 
 
 BUNDLE = bundle_of(tunnel_token=TUNNEL_TOKEN)
+
+
+def test_a_command_failure_reports_only_the_program_and_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = ["systemctl", "synthetic-private-argument"]
+
+    def failed(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 1, "synthetic-private-output", TUNNEL_TOKEN)
+
+    monkeypatch.setattr(fb.subprocess, "run", failed)
+    with pytest.raises(fb.BootError) as failure:
+        fb.run_command(command)
+    assert str(failure.value) == "systemctl exited with status 1"
 
 
 def ruleset(*, policy: str = "drop", handle: int = 1, packets: int = 0) -> str:
@@ -237,14 +252,23 @@ def test_a_bundle_that_is_not_the_one_the_token_names_is_refused() -> None:
         fb.parse_bundle(BUNDLE, hashlib.sha256(b"another bundle").hexdigest())
 
 
+def test_an_unknown_bundle_field_is_refused_without_echoing_its_name() -> None:
+    data = bundle_of(tunnel_token=TUNNEL_TOKEN, **{"synthetic-private-field": "placeholder"})
+    with pytest.raises(fb.BootError) as failure:
+        fb.parse_bundle(data, hashlib.sha256(data).hexdigest())
+    assert str(failure.value) == "the bundle contains an unrecognized credential field"
+
+
 # --- fetching it -----------------------------------------------------------------------------
 
 
-def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not() -> None:
+def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     token = fb.parse_token(token_for(BUNDLE))
     waits: list[float] = []
     answers: list[Exception | bytes] = [
-        fb.FetchFailed("URLError", retryable=True),
+        fb.FetchFailed("synthetic-private-network-detail", retryable=True),
         fb.FetchFailed("HTTP 503", retryable=True),
         BUNDLE,
     ]
@@ -257,6 +281,9 @@ def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not() -> None:
 
     assert fb.redeem(token, flaky, waits.append) == BUNDLE
     assert waits == [5.0, 10.0]
+    printed = capsys.readouterr().out
+    assert "trying again in 5 s" in printed
+    assert "synthetic-private-network-detail" not in printed
 
     waits.clear()
     with pytest.raises(fb.BootError, match="HTTP 404"):

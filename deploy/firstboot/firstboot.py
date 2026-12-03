@@ -127,8 +127,7 @@ def run_command(command: Sequence[str]) -> str:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise BootError(f"{command[0]} could not run: {type(error).__name__}") from None
     if done.returncode != 0:
-        shown = " ".join(command[:4])
-        raise BootError(f"`{shown}` exited with {done.returncode}: {done.stderr.strip()[:400]}")
+        raise BootError(f"{command[0]} exited with status {done.returncode}")
     return done.stdout
 
 
@@ -365,15 +364,15 @@ def write_node_env(root: Path, node: str) -> None:
     write_file(root / NODE_ENV, text, 0o644)
 
 
-def write_local_secrets(root: Path) -> list[str]:
-    """The database passwords that are missing, generated here. Returns the names written."""
+def write_local_secrets(root: Path) -> bool:
+    """Generate missing database passwords and report whether any were written."""
     folder = secrets_folder(root)
-    written: list[str] = []
+    written = False
     for name in LOCAL_SECRETS:
         if not (folder / name).exists():
             # base64url: no quoting needed in SQL or in a URL (db/migrate.sh refuses others).
             write_secret(folder, name, secrets.token_urlsafe(32))
-            written.append(name)
+            written = True
     return written
 
 
@@ -440,9 +439,9 @@ def _describe(error: BaseException) -> str:
     """A failed request in words that cannot hold the address."""
     reason = getattr(error, "reason", error)
     if isinstance(reason, ssl.SSLCertVerificationError):
-        return f"certificate not trusted ({reason.verify_message})"
-    if isinstance(reason, OSError) and reason.strerror:
-        return f"{type(reason).__name__}: {reason.strerror}"
+        return f"certificate not trusted (verification code {reason.verify_code})"
+    if isinstance(reason, OSError) and reason.errno is not None:
+        return f"{type(reason).__name__} (errno {reason.errno})"
     return type(reason).__name__
 
 
@@ -481,7 +480,7 @@ def redeem(token: Token, fetch: Fetch, sleep: Callable[[float], None]) -> bytes:
                 raise BootError(
                     f"the bundle could not be fetched ({error}) after {tries}"
                 ) from None
-            say(f"fetching the bundle failed ({error}); trying again in {wait:g} s")
+            say(f"fetching the bundle failed; trying again in {wait:g} s")
             sleep(wait)
     raise AssertionError("unreachable")
 
@@ -503,15 +502,17 @@ def parse_bundle(data: bytes, digest: str) -> dict[str, str]:
     if not isinstance(found, dict):
         raise BootError("the bundle's secrets are not a JSON object")
     values = cast("dict[str, object]", found)
-    unknown = sorted(set(values) - set(BUNDLE_SECRETS))
-    if unknown:
-        raise BootError(f"the bundle holds secrets no node takes: {unknown}")
+    if values.keys() - BUNDLE_SECRETS.keys():
+        raise BootError("the bundle contains an unrecognized credential field")
     missing = sorted(
         name for name, required in BUNDLE_SECRETS.items() if required and name not in values
     )
     if missing:
         raise BootError(f"the bundle lacks {missing}")
-    for name, value in values.items():
+    for name in BUNDLE_SECRETS:
+        if name not in values:
+            continue
+        value = values[name]
         if not isinstance(value, str) or not _SECRET_VALUE.fullmatch(value):
             raise BootError(f"the bundle's {name} is not 1 to 4096 printable characters")
     return cast("dict[str, str]", values)
@@ -541,8 +542,10 @@ def first_boot(
     install_units(root, runner, live, program)
     shut_ssh(root, runner, live)
     write_node_env(root, node)
-    generated = write_local_secrets(root)
-    say(f"node settings written; database passwords generated: {', '.join(generated) or 'none'}")
+    if write_local_secrets(root):
+        say("node settings written; missing database passwords generated")
+    else:
+        say("node settings written; database passwords generated: none")
 
     done = root / DONE
     try:
@@ -561,7 +564,7 @@ def first_boot(
             "secrets_from_bundle": sorted(bundle),
         }
         write_file(done, json.dumps(record, indent=2) + "\n", 0o600)
-        say(f"secrets from the bundle written: {', '.join(sorted(bundle))}")
+        say("secrets from the bundle written")
     finally:
         with contextlib.suppress(FileNotFoundError):
             token_file.unlink()

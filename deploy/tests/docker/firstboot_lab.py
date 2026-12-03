@@ -165,6 +165,7 @@ def serve(address: str, port: int, folder: Path, mode: str) -> None:
             return
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(folder / "server.pem", folder / "server.key")
     httpd = http.server.HTTPServer((address, port), Handler)
     httpd.socket = context.wrap_socket(httpd.socket, server_side=True)

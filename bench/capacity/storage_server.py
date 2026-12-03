@@ -94,6 +94,7 @@ class Storage(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain("/tls/cert.pem", "/tls/key.pem")
     with ThreadingHTTPServer(("0.0.0.0", 443), Storage) as server:
         server.socket = context.wrap_socket(server.socket, server_side=True)
