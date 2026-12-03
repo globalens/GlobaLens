@@ -8,6 +8,7 @@ import { selectTopic, useTopic } from "../reader/use-topic";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
+import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
@@ -42,8 +43,8 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, onCopiesOpen}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
   const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl,setDetent,reading} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
@@ -98,7 +99,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic, spatial), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -109,7 +110,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       active.current = null;
       if (topic && !area) setTopicPage(null);
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, settled, setTopicPage]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial]);
 
   const copy = strings.headlines;
   return (
@@ -159,6 +160,8 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
   const topic = useTopic();
   const {navigationRevision, webgl} = useGlobeStage();
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
+  const spatial = useMemo(() => new SpatialReader(), []);
+  useEffect(() => () => spatial.close(), [spatial]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
@@ -168,7 +171,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
         {readerStrings.topic} · <bdi>{topic}</bdi> ×
       </button>}
       {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
-      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} />
+      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
@@ -182,7 +185,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count.toLocaleString()}</span>}
             </button>
-            {expanded && <ResultsPage {...view} cache={cache} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} area={opened.group} />}
           </div>
         );
       })}
