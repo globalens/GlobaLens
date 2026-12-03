@@ -98,7 +98,7 @@ def conn(connect: Callable[[], Connection]) -> Connection:
 @pytest.fixture(autouse=True)
 def empty_ledger(admin: Connection) -> None:
     """Every test starts with no interval. The seeded gaps of June 2025 stay."""
-    admin.execute("truncate ingest.interval")
+    admin.execute("truncate ingest.interval, ingest.publish_pass")
     admin.execute("delete from ingest.known_gap where first_stamp >= timestamptz '2026-01-01'")
 
 
