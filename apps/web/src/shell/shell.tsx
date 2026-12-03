@@ -113,6 +113,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       </TopBar>
       <Panel
         ref={panelRef}
+        id="reader-headlines"
         label={strings.panel.label}
         className={styles.panel}
         header={

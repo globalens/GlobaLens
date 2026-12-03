@@ -35,6 +35,7 @@ export interface PointWindow<T> {
   selection?: Edition;
   /** UTC hours present in the published day, independent of the render cap. */
   hours?: readonly number[];
+  hourlyCounts?: readonly number[];
   maxPoints: number;
   entries: readonly PointWindowEntry<T>[];
   pointRows: number;
@@ -220,8 +221,14 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   const latest = lastDataTime(now);
   const end = editionEnd(latest, selection.at);
   const cutoff = end - selection.span * HOUR;
-  const hours = [...new Set(candidates.filter(c => c.latestMs > latest - 24 * HOUR)
-    .map(c => Math.floor(c.latestMs / HOUR) * HOUR))].sort((a,b) => a-b);
+  const counts = new Map<number,number>();
+  for (const candidate of candidates) {
+    if (candidate.latestMs <= latest - 24 * HOUR) continue;
+    const hourStart = Math.floor(candidate.latestMs / HOUR) * HOUR;
+    counts.set(hourStart,(counts.get(hourStart) ?? 0) + candidate.ref.rows);
+  }
+  const hours = [...counts.keys()].sort((a,b) => a-b);
+  const hourlyCounts = hours.map(hour => counts.get(hour) ?? 0);
   const cache = new Map((previous?.entries ?? []).map((entry) => [entry.ref.key, entry]));
   const entries: PointWindowEntry<T>[] = [];
   let pointRows = 0;
@@ -253,5 +260,5 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     entries.push(entry);
     pointRows += ref.rows;
   }
-  return { base, seq: now.seq, selection, hours, maxPoints, entries, pointRows, bytesFetched, limited, hour };
+  return { base, seq: now.seq, selection, hours, hourlyCounts, maxPoints, entries, pointRows, bytesFetched, limited, hour };
 }

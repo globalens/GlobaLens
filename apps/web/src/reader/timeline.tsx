@@ -1,20 +1,21 @@
 import {readerStrings as copy} from "@globalens/ui";
 import {useEffect, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
-import type {WindowSpan} from "./edition";
+import {lastDataTime} from "../data/now";
+import {editionEnd, HOUR, type WindowSpan} from "./edition";
 import styles from "./tools.module.css";
 
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
 
 export function Timeline() {
   const {coverage} = useGlobeStage();
-  const {selection, selectEdition, hours, windowData} = coverage;
+  const {selection, selectEdition, hours, hourlyCounts, shownNow, windowData} = coverage;
   const [playing,setPlaying] = useState(false);
   const index = selection.at === null ? hours.length - 1 : hours.indexOf(selection.at);
   const at = hours[index];
   function choose(next: number) {
     const hour = hours[next];
-    if (hour !== undefined) selectEdition({at:hour,span:selection.at === null ? 1 : selection.span});
+    if (hour !== undefined) selectEdition({at:hour,span:selection.at === null && selection.span === 24 ? 1 : selection.span});
   }
   useEffect(() => {
     if (!playing || !windowData) return;
@@ -31,14 +32,23 @@ export function Timeline() {
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
   if (!hours.length) return <p role="status">{copy.noHours}</p>;
-  const formatted = at === undefined ? copy.outsideDay : new Intl.DateTimeFormat(undefined,{
+  const end = shownNow ? editionEnd(lastDataTime(shownNow), at ?? null) : at;
+  const start = end === undefined ? undefined : Math.max(hours[0] ?? end, end - selection.span*HOUR + HOUR/4);
+  const format = new Intl.DateTimeFormat(undefined,{
     month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
-  }).format(at);
+  });
+  const formatted = start === undefined || end === undefined || at === undefined ? copy.outsideDay :
+    format.formatRange(Math.min(start,end),end);
+  const peak = Math.max(1,...hourlyCounts);
   return <section className={styles.timeline} aria-label={copy.time}>
-    <div className={styles.timeHead}><strong>{formatted}</strong>
+    <div className={styles.timeHead}><div><small>{copy.collected}</small><strong>{formatted}</strong></div>
       <button type="button" disabled={selection.at === null && selection.span === 24} onClick={() => {
         setPlaying(false); selectEdition({at:null,span:24});
       }}>{copy.latest}</button></div>
+    <div className={styles.histogram} aria-hidden="true">
+      {hourlyCounts.map((count,i) => <i key={hours[i]} style={{height:Math.max(4,Math.round(100*count/peak)) + "%"}}
+        data-in-window={i <= index && i > index - selection.span || undefined} />)}
+    </div>
     <input type="range" min={0} max={Math.max(0,hours.length-1)} value={Math.max(0,index)}
       aria-label={copy.replayHour} aria-valuetext={formatted} disabled={hours.length<2}
       onChange={event => { setPlaying(false); choose(Number(event.target.value)); }} />
@@ -56,5 +66,6 @@ export function Timeline() {
         {spans.map(([span,label]) => <option key={span} value={span}>{label}</option>)}
       </select>
     </div>
+    <p className={styles.timeHelp}>{copy.collectedHelp}</p>
   </section>;
 }

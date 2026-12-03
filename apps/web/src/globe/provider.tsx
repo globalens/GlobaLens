@@ -26,6 +26,7 @@ export interface GlobeStageApi {
   goToPlace(longitude: number, latitude: number): void;
   highlightStory(story: StoryId | null): void;
   showStoryOnMap(story: StoryId): void;
+  navigationRevision: number;
   pickedStory: StoryId | null;
   setPickedStory(story: StoryId | null): void;
   webgl: WebGLStatus;
@@ -108,14 +109,16 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [areaCodes, storeAreaCodes] = useState<readonly AreaCode[]>([]);
   const setAreaCodes = useCallback((next: readonly AreaCode[]) => {
     storeAreaCodes(old => old.length === next.length && old.every((area, i) =>
-      area.kind === next[i]?.kind && area.code === next[i]?.code) ? old : next);
+      area.kind === next[i]?.kind && area.code === next[i]?.code && area.name === next[i]?.name) ? old : next);
   }, []);
   const [lon, setLon] = useState(0);
   const [opening, setOpening] = useState<{longitude:number;latitude:number} | null>(null);
   const map = useRef<ReturnType<typeof mountMap> | null>(null);
   const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
   const [pickedStory, setPickedStory] = useState<StoryId | null>(null);
+  const [navigationRevision, setNavigationRevision] = useState(0);
   const goToPlace = useCallback((longitude: number, latitude: number) => {
+    setNavigationRevision(revision => revision + 1);
     if (map.current) map.current.goToPlace(longitude, latitude);
     else {
       replaceView(url => withCamera(url, {longitude, latitude, zoom:5}));
@@ -163,9 +166,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, opening, attachMap, goToPlace, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+    [lon, opening, attachMap, goToPlace, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (

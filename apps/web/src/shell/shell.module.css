@@ -88,11 +88,11 @@
 }
 @media (min-width:768px) {
   .panel {
-    display: grid; grid-template-columns: clamp(180px, 20%, 300px) minmax(0,1fr);
+    display: grid; grid-template-columns: clamp(180px, 22%, 350px) minmax(0,1fr);
     align-content: start; overflow: auto; overscroll-behavior: contain;
   }
   .panel > header {
-    align-self: stretch; min-height: calc(var(--gl-inset-bottom) - 3px);
+    position: sticky; inset-block-start:0; align-self: start; min-height: calc(var(--gl-inset-bottom) - 3px);
     padding: clamp(16px, 1.8vw, 28px); border-inline-end: 1px solid var(--color-border-subtle);
     border-block-end: 0;
   }
@@ -215,4 +215,21 @@
 .attribution a:hover {
   color: var(--color-text-2);
   text-decoration: underline;
+}
+
+@media (max-width:767px) {
+  .clocks[data-archive] .clockWarning {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .clocks[data-archive] summary > span { white-space:nowrap; }
+}
+@media (max-width:359px) {
+  .topBar { gap:2px 4px; }
+  .brand { font-size:20px; }
+  .brandMark { display:none; }
+}
+.shortAge {display:none;}
+@media (max-width:767px) {
+  .shortAge {display:inline;}
+  .longAge {position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;}
 }

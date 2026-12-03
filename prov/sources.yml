@@ -58,7 +58,8 @@ sources:
   #   ADR-0017), projected when the site is built. The credit line on the map names Natural
   #   Earth and links to its site.
   # Phase 2 also uses Natural Earth 1:50m Populated Places v5.1.2 for offline city
-  # search and regional time-zone hints. apps/web/scripts/gen-places.py pins the input.
+  # search and regional time-zone hints, and 1:110m Admin 0 v5.1.2 labels for the
+  # whole planet. gen-places.py and gen-country-labels.py pin the source bytes.
   - source_id: natural-earth
     name: Natural Earth, country and first-level administrative boundaries
     terms_url: https://www.naturalearthdata.com/about/terms-of-use/

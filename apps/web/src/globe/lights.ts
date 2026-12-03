@@ -96,10 +96,10 @@ export function createLights(map: LibreMap) {
         }
         return new ScatterplotLayer<unknown, {cap: LensCap; language: number | null; beforeId:string}>({
           id: "city-" + entry.ref.key, data, extensions, cap, language, beforeId:"graticule",
-          getRadius: 2, radiusUnits: "pixels", getFillColor: [249, 190, 120, 210],
+          getRadius: 1.6, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
           pickable: true, billboard: false,
           parameters: {
-            blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one",
+            blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one-minus-src-alpha",
             depthCompare: "always", depthWriteEnabled: false,
           },
         });

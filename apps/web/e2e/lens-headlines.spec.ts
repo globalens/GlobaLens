@@ -39,6 +39,8 @@ test("settling shows linked city titles and leaves country titles behind their g
   } else {
     await title.focus();
     await page.keyboard.press("Tab");
+    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(copies).toBeFocused();
     await page.keyboard.press("Enter");
   }
@@ -65,7 +67,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
   const before = reads.filter(p=>p.includes("/titles/")).length;
-  await list.getByRole("button",{name:/Country-level coverage.*XX/}).click();
+  await list.getByRole("button",{name:/Country-level coverage.*Fixture country/}).click();
   await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();
   expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
   await title.click();

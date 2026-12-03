@@ -7,6 +7,7 @@ import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
+import { addGlobeLabels } from "./country-labels";
 import { nearbyCity } from "./places";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
@@ -227,6 +228,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     washes.update(entries, language);
     map.moveLayer("graticule");
     map.moveLayer("deep-field/pm/places");
+    addGlobeLabels(map);
     lights = createLights(map);
     loaded = true;
     restore();

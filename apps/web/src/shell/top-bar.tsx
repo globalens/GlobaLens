@@ -74,7 +74,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
       </Link>
       {children}
       <span className="visually-hidden" role="status">{noticeText}</span>
-      <details className={styles.clocks} onKeyDown={event => {
+      <details data-archive={oldEdition || undefined} className={styles.clocks} onKeyDown={event => {
         if (event.key === "Escape" && event.currentTarget.open) {
           event.currentTarget.open = false;
           summary.current?.focus({preventScroll: true});
@@ -83,7 +83,8 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
         <summary ref={summary} id="data-clock-summary">
         <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
-          <span>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
+          <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
+          {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}

@@ -153,3 +153,9 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .title:lang(ko) { font-family: AppleMyungjo, Batang, "Noto Serif CJK KR", serif; }
 .title:lang(zh) { font-family: "Songti SC", SimSun, "Noto Serif CJK SC", serif; }
 .title:lang(zh-Hant), .title:lang(zh-TW), .title:lang(zh-HK) { font-family: "Songti TC", PMingLiU, "Noto Serif CJK TC", serif; }
+
+.meta .locate { font:inherit; color:var(--color-text-2); min-height:24px; white-space:nowrap; }
+@media (max-width:480px) {
+  .source {display:block; padding-block:4px;}
+  .source dd {margin-block-start:2px;}
+}

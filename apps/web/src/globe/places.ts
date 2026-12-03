@@ -4,7 +4,10 @@ export interface Place { name: string; latitude: number; longitude: number }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
 const cities = index as unknown as readonly City[];
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
-const display = ([city, country, longitude, latitude]: City): Place => ({name: city === country ? city : city + ", " + country, longitude, latitude});
+function display([city, country, longitude, latitude]: City): Place {
+  const shortCountry = country === "United States of America" ? "United States" : country;
+  return {name: city === shortCountry ? city : city + ", " + shortCountry, longitude, latitude};
+}
 
 export function searchPlaces(input: string): Place[] {
   const term = fold(input);

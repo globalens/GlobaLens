@@ -18,6 +18,8 @@ import {storyId as sharedStory} from "../reader/share";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
 
+const noEntries = [] as const;
+
 export function GlobeStage() {
   const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
   const windowData = coverage.windowData;
@@ -31,7 +33,7 @@ export function GlobeStage() {
   }, [windowData, language]);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
-    if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
+    runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
   const restoredStory = useRef("");
   useEffect(() => {

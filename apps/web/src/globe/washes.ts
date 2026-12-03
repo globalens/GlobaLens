@@ -27,7 +27,7 @@ export function createWashes(map: MapLibre) {
         "fill-color": "#F9BE78",
         "fill-outline-color": "rgba(0,0,0,0)",
         "fill-opacity": ["interpolate", ["linear"], ["zoom"],
-          2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.06, 10, 0.12, 100, 0.20, 1000, 0.30],
+          2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.06, 10, 0.09, 100, 0.14, 1000, 0.20],
           7, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.015, 1000, 0.045],
           11, 0],
       },
@@ -66,7 +66,8 @@ export function createWashes(map: MapLibre) {
 
     const featureKey = (f: MapGeoJSONFeature) => f.sourceLayer + "/" + f.id;
     // Native point-in-polygon handles holes, projected interiors and visible world copies.
-    const hits = new Set((atCenter ?? map.queryRenderedFeatures(center, options)).map(featureKey));
+    const centerHits = atCenter ?? map.queryRenderedFeatures(center, options);
+    const hits = new Set(centerHits.map(featureKey));
     const candidates = map.queryRenderedFeatures([[x-radius,y-radius],[x+radius,y+radius]],options);
     const longitude = map.getCenter().lng;
     function project(position: number[]): Pixel {
@@ -96,7 +97,16 @@ export function createWashes(map: MapLibre) {
         }
       }
     }
-    return [...hits].flatMap(key => [...(active.get(key)?.groups.values() ?? [])])
+    const names = new Map<string,string>();
+    for (const feature of [...centerHits, ...candidates]) {
+      const name = feature.properties?.name;
+      if (typeof name === "string" && name.trim()) names.set(featureKey(feature), name);
+    }
+    return [...hits].flatMap(key => {
+      const name = names.get(key);
+      const groups = [...(active.get(key)?.groups.values() ?? [])];
+      return name ? groups.map(group => ({...group, name})) : groups;
+    })
       .sort((a,b) => a.kind - b.kind || a.code.localeCompare(b.code));
   }
   function view(center: [number, number], radius: number) {

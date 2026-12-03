@@ -1,6 +1,6 @@
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 
-export interface AreaCode { kind: 1 | 2 | 5; code: string }
+export interface AreaCode { kind: 1 | 2 | 5; code: string; name?: string }
 export interface AreaGroup extends AreaCode { count: number }
 type Areas = DecodedPointShard["areas"];
 export function areaCount(areas: Areas | undefined, area: AreaCode, language: number | null = null): number {

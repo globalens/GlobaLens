@@ -116,7 +116,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
               lead={!area && index === 0} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
-              mapLabel={row.distanceKm === undefined ? undefined : readerStrings.onMap + " · " + row.distanceKm.toLocaleString() + " km"}
+              distanceKm={row.distanceKm}
               onMap={area || webgl !== "ready" ? undefined : () => {
                 if (reading) setDetent("half");
                 showStoryOnMap(row);
@@ -151,6 +151,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 
 export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
   const topic = useTopic();
+  const {navigationRevision} = useGlobeStage();
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
@@ -160,7 +161,8 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
       {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
         {readerStrings.topic} · <bdi>{topic}</bdi> ×
       </button>}
-      <ResultsPage key={String(view.language) + "/" + topic} {...view} cache={cache} />
+      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} />
+      {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
@@ -171,7 +173,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
               if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
-              <bdi>{group.code}</bdi><span>{group.count}</span>
+              <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count.toLocaleString()}</span>}
             </button>
             {expanded && <ResultsPage {...view} cache={cache} area={opened.group} />}
           </div>

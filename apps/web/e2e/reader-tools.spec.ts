@@ -58,3 +58,14 @@ test("shared links reopen the same edition and pinned story without consulting t
   await page.goto(url.href);
   await expect(page.getByRole("complementary",{name:"Headline at this point"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
+
+test("a newly selected city never inherits headlines from the previous location", async ({page}) => {
+  await page.goto("/?ll=20,30");
+  const original = page.getByRole("link",{name:"Synthetic city dispatch"});
+  await expect(original).toBeVisible();
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("London");
+  await page.getByRole("button",{name:/London, United Kingdom/}).first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toMatch(/^51\./);
+  await expect(original).toHaveCount(0, {timeout:500});
+});

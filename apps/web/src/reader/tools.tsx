@@ -44,7 +44,10 @@ export function ReaderTools() {
   useEffect(() => {
     if (!tool || popup.current?.open) return;
     if (tool === "timeline") popup.current?.show();
-    else popup.current?.showModal();
+    else {
+      popup.current?.showModal();
+      if (tool === "search") popup.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+    }
   },[tool]);
   useEffect(() => {
     setReady(true);
@@ -62,7 +65,7 @@ export function ReaderTools() {
   },[]);
   return <nav className={styles.tools} aria-label={copy.tools}>
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
-      disabled={!ready} aria-haspopup="dialog" onClick={event => open(name,event.currentTarget)}>{copy[name]}</button>)}
+      id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup="dialog" onClick={event => open(name,event.currentTarget)}>{copy[name]}</button>)}
     <dialog data-tool={tool} onKeyDown={event => {if (event.key === "Escape") close();}} ref={popup} className={styles.dialog} aria-labelledby="reader-tool-title"
       onClick={event => {if (event.target === popup.current) {
         const box = popup.current.getBoundingClientRect();

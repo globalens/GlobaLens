@@ -23,7 +23,7 @@ export interface ListRowProps {
   timeZone?: string | undefined;
   lead?: boolean;
   selected?: boolean;
-  mapLabel?: string | undefined;
+  distanceKm?: number | undefined;
   languages?: readonly string[] | undefined;
   gloss?: {text:string; rough:boolean} | undefined;
   onHighlight?: ((active:boolean) => void) | undefined;
@@ -42,8 +42,9 @@ function httpUrl(href: string): string | null {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, mapLabel, languages, gloss, onHighlight, onMap }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
   const dir = directionOf(lang);
+  const distance = distanceKm === undefined ? undefined : distanceKm.toLocaleString() + " km";
   const link = httpUrl(href);
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
@@ -71,6 +72,9 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
         </bdi>
+        {onMap && <button className={styles.locate} type="button" onClick={onMap} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
+          <span aria-hidden="true">◎ </span>{distance ?? readerStrings.onMap}
+        </button>}
         {link && (
           <span className={styles.out} aria-hidden="true">
             ↗
@@ -98,9 +102,6 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           </div>
         </details>
       ) : <span className={styles.copies}>{label}</span>)}
-      {onMap && <button className={styles.locate} type="button" onClick={onMap}>
-        <span aria-hidden="true">◎ </span>{mapLabel ?? readerStrings.onMap}
-      </button>}
     </li>
   );
 }

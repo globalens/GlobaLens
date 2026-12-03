@@ -85,5 +85,6 @@ export function useCoverage(now: NowDoc | null) {
   const matches = snapshot?.windowData.selection?.at === selection.at &&
     snapshot.windowData.selection.span === selection.span;
   return { selection, selectEdition, hours:snapshot?.windowData.hours ?? [],
+    hourlyCounts:snapshot?.windowData.hourlyCounts ?? [],
     windowData:matches ? snapshot.windowData : null, shownNow: snapshot?.now ?? null, failed, retry };
 }

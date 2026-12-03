@@ -57,3 +57,10 @@ test("a touched ADM1 polygon returns original kind 2 and 5 filters separately", 
   washes.update(entries([[2,"X01",1],[5,"X01",1],[1,"X01",1]]));
   expect(washes.touched([0,0],1)).toEqual([{kind:2,code:"X01"},{kind:5,code:"X01"}]);
 });
+
+test("a touched area keeps its human-readable boundary name alongside the publisher code", () => {
+  const region = {...ring("UKE4", [square(0,0,5)], "adm1"), properties:{name:"Greater London"}};
+  const {washes} = setup([region], [region]);
+  washes.update(entries([[5,"UKE4",1]]));
+  expect(washes.touched([0,0],1)).toEqual([{kind:5,code:"UKE4",name:"Greater London"}]);
+});

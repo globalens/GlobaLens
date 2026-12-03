@@ -6,7 +6,7 @@
   --gl-inset-top: var(--layout-top-bar);
   --gl-inset-left: 0px;
   --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
-  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .197), 160px);
+  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
   --gl-crossfade: 400ms;
 
@@ -17,7 +17,7 @@
 @media (max-width: 767px) {
   .app {
     --gl-inset-bottom: round(nearest, 31dvh, 2px);
-    --gl-ring: min(19vw, 15dvh, 104px);
+    --gl-ring: min(20vw, 15dvh, 104px);
   }
 
   .app[data-detent="half"] {
@@ -50,9 +50,7 @@
   top: calc(var(--gl-inset-top) + (100% - var(--gl-inset-top) - var(--gl-inset-bottom)) / 2 - var(--gl-radius) * 1.08);
   max-width: none;
   user-select: none;
-  transition:
-    opacity var(--gl-crossfade) var(--ease-out),
-    top var(--motion-sheet) var(--ease-out);
+  transition: opacity var(--gl-crossfade) var(--ease-out);
 }
 
 .svg:not([src]) {
@@ -236,4 +234,8 @@
 @media (max-height: 640px) and (max-width: 767px) {
   .zoom { right: 6px; top: 6px; transform: none; grid-auto-flow: column; }
   .zoom button + button { border-block-start: 0; border-inline-start: 1px solid var(--color-border-subtle); }
+}
+.stage:has(.webgl canvas:focus-visible) .viewport::after {
+  content:""; position:absolute; inset:3px; pointer-events:none;
+  border:2px solid var(--color-lens-500); border-radius:5px;
 }
