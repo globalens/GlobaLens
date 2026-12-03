@@ -18,6 +18,11 @@ conftest = "0.71.1"
 description = "Install JavaScript and Python dependencies exactly as locked"
 run = ["pnpm install --frozen-lockfile", "uv sync --locked"]
 
+[tasks."bench:data-plane"]
+description = "The data plane's bytes and R2 writes against the P1 budgets: `measure` a folder store, or `replay` a fixture day first. Arguments after --."
+depends = ["install"]
+run = "uv run --no-sync python bench/data_plane.py"
+
 [tasks.check]
 description = "Lint, types and unit tests. The Stop hook and CI run this."
 depends = ["install"]

@@ -21,14 +21,18 @@ Two mechanisms carry it:
 
 | File | What is in it |
 |---|---|
-| `fence.py` | Every SQL statement of the ledger: enqueue, lease, and the fenced commits |
+| `fence.py` | Every SQL statement of tier 1: enqueue, lease, and the fenced commits |
 | `keys.py` | Object keys derived from content |
 | `backoff.py` | How long a failed file waits |
 | `tier1.py` | `walk`: one lease taking one file through fetch, verify and load |
+| `publish.py` | The publisher: its lock, its pass number, the ready rule, `run_pass`, and the commit that names the pass |
 
 Outside this folder, and not part of the kernel: `worker/poller.py` (enqueues files),
 `worker/feed.py` (GDELT's listings, HTTP), `worker/lake.py` (the Parquet bytes),
-`worker/store.py` (the object store), `worker/__main__.py` (the processes).
+`worker/store.py` (the object store), `worker/__main__.py` (the processes), and for the
+publisher `worker/dataplane.py` (what a pass writes), `worker/shards.py` and
+`worker/manifest.py` (the bytes of the shards and the JSON), `worker/cells.py` (H3 base cells)
+and `worker/publisher.py` (the process that runs the passes).
 
 ## The row and its states
 
@@ -44,10 +48,12 @@ stateDiagram-v2
   fetched --> listed: release, when the size or MD5 differs
   listed --> gap: to_gap, when it still fails 7 days after it was listed
   verified --> dead: to_dead, when it cannot be opened or over 10% of its lines fail
+  loaded --> published: publish.commit, by the newest pass, after its now.json
 ```
 
-`loaded → published` is the publisher's (task 11). `loaded`, `gap` and `dead` end tier 1: the
-lease statement never picks them.
+`loaded`, `gap` and `dead` end tier 1: the lease statement never picks them. `loaded →
+published` is the publisher's (`publish.py`, below), and nothing moves a row out of
+`published`.
 
 | Transition | Done first, outside the database | Written by the commit |
 |---|---|---|
@@ -207,7 +213,100 @@ each has a test. They are listed so that the review can disagree with them.
    ago that fails its next try becomes a gap, even if the workers were down for those 7 days and
    that try was its first.
 
+The publisher's (task 11):
+
+9. The fence is the pass number, in both statements of the commit, plus a newest-pass check
+   and a conditional replacement of the observed public pointer, with a transaction-level lock (`SERIAL`) ordering numbers
+   and commits. The design note gives the publisher an advisory lock; the lock is kept, as what
+   decides who publishes, but safety does not rest on it.
+10. A pass reads the ledger after it takes its number, as §7.5 orders the steps, and once
+    before, to decide whether anything is due without burning a number.
+11. A stamp is ready at once when the other stream is `gap`, `dead` or already `published`, not
+    only when both are loaded or after 15 minutes.
+12. An interval older than the window (the 24 closed hours before the hourly cut) is committed
+    as `published` with no objects: no reader would reach them.
+13. Each source hour has one scheduled seal at 15 past the following hour. The database time
+    at which a pass took its number decides membership. A commit that crosses the cutoff
+    cannot change an already exposed unit. Later arrivals keep separate immutable entries.
+
+### Reconstructing the window after a cut, outage or upgrade
+
+1. Read each published interval with the original pass's `started_at`. Join its source hour
+   to the committed `objects.compaction_hour` receipts. An open unit is the source stamp and
+   the streams of that stamp published under the same pass number.
+2. Include eligible units in the preceding hour's scheduled compaction. Rebuild an older
+   canonical hour only when a committed receipt shows a publisher reached its seal. A missed
+   seal keeps the original indexed units through expiry. From first publication every v2
+   unit has a separate title index in the existing v1 hourly format. Every entry names disjoint (stream, stamp) coverage.
+3. Keep a pre-upgrade publisher's active entries by loading its last committed immutable pass
+   manifest, its hourly manifest and the live hourly title indexes. Check content hashes,
+   sequence and exact ledger coverage. Reuse those references unchanged. Missing metadata,
+   changed coverage, or an unknown layout stops the pass before pointer replacement. Existing
+   readers continue using v1 manifests. Reverting to the older writer can rewrite the window.
+   During rollback, keep that writer stopped if the earlier write envelope is unacceptable.
+4. Write the new manifest and conditionally expose its pointer as usual. Only a successful
+   fenced commit persists `layout=2` and the scheduled source hour in the pass's JSON receipt.
+   A burned pass number records neither. A previously exposed unfinished pass recovers through
+   the same higher-numbered conditional publication as an ordinary crash.
+
+### Why a delayed pointer stays fenced
+
+A PostgreSQL session can die with an object request still travelling. Its replacement can
+acquire the advisory lock, expose a later pass and finish the SQL commit before the delayed
+request reaches storage. The origin must compare the *version* that the old pass observed.
+
+| Where the old publisher stops | Recovery |
+|---|---|
+| Before its newest-pass check | A higher allocated number fences it before it sends the pointer. |
+| After its check, before its request lands | The later pointer has a different ETag. The delayed conditional request fails and a fresh observation fences the old pass. A cold reader keeps the later manifest. |
+| After its pointer lands, before SQL commit | The old SQL commit is fenced if a newer number exists. The newer pass may replace the visible, unfinished predecessor and publish the still-loaded intervals. |
+| After the origin accepts its write but the acknowledgement is lost | An SDK retry may return 412. The pass can acknowledge its own identical visible bytes while still the newest. The SQL commit checks the number again. |
+
+The publisher reads pointer bytes and ETag together from the origin after writing every
+immutable dependency. It checks the public sequence and the newest number in the database.
+It sends a create-only request for an absent pointer, otherwise it matches the exact ETag.
+An object-store 412 triggers a fresh GET. A newer visible sequence fences the pass. A lower
+sequence that advanced since the last observation allows another conditional attempt. Burned
+numbers can produce gaps, so the observed predecessor need not be adjacent or have a finished
+SQL row. A final observation can confirm an accepted request after the last allowed PUT.
+
+The pass makes at most three conditional calls. Each has the existing SDK ceiling of three
+network attempts. Its write record counts the attempts and submitted bytes the SDK reports,
+including rejected preconditions. The write log also counts reported attempts ending in a
+service error. An interrupted process or transport failure without response metadata can
+leave incomplete local accounting. Reconcile hosted usage with provider request metrics.
+
+An unrecognized pointer, missing strong validator, same sequence with different bytes,
+nonadvancing conflict, or exhausted retry budget ends the pass before SQL commit.
+A bucket lock (409), bad permissions, and transport errors also end the pass. The process
+uses its usual retry schedule. Owner-approved hosted tests must confirm these R2 responses.
+
 ## Known limits
+
+- **Takeover and restore.** P1 protects a single ledger with increasing pass numbers. The P2
+  epoch still fences a restored or promoted ledger. Before changing between conditional and
+  older unconditional publishers, stop writers and drain in-flight requests. The wire format
+  of an existing v1 pointer, manifest references and SQL rows needs no migration. Reverting
+  reopens the delayed-write risk.
+
+- **One unreadable lake file stops publishing.** The plan is built after the pass has taken its
+  number, from the lake files of every ready interval. If one is missing, damaged or of another
+  schema version, the pass raises, the process logs it and tries again 30 seconds later, and
+  every try burns a number. Nothing is published until someone looks; the dead-man ping stops
+  with the commits, so Healthchecks.io pages after its 60-minute grace. A per-interval way to set
+  one file aside, as tier 1's `dead` does, is not built. No row the parser kept can do this:
+  `worker/shards.py`'s `read_articles` turns every such row into an article.
+- **Repeated failures can exhaust a write allowance.** A planned stamp costs at most 70
+  healthy PUTs including raw and lake, and a scheduled compaction costs at most 63. These
+  leave room for two additional attempts under the plan's 72 and 65. A lost response,
+  conditional refusal, crash or forced restart can spend more. The signed fixture replay in
+  `tests/pg/replay_late_writes.py` counts every returned status at the origin. The receipts
+  of finished SQL passes alone cannot count requests from processes that died. A long outage
+  may return a partial point window under the render and transfer caps. An upgraded writer
+  preserves any already oversized inline metadata from the old writer until its intervals expire.
+- **The fence lives in one database.** A second publisher on another database (P2's promoted
+  standby) has its own `publish_pass`, and the pass number fences nothing across the two. That is
+  what P2's ledger epoch is for.
 
 - **A file enqueued with no listing can only become a gap.** When the poller fills in stamps it
   missed, a stamp that its one read of the master list does not show is enqueued with no size
@@ -218,6 +317,93 @@ each has a test. They are listed so that the review can disagree with them.
   ledger row without a token), or let the worker that holds the row look the listing up and
   commit it under its token. The hourly reconciler of Phase 3 is the plan's own answer.
 - **A wrong first listing is just as sticky**, for the same reason.
+
+## `publish.py`
+
+One process publishes. It runs passes; a pass turns the `loaded` intervals that are ready into
+the data plane under `cdn/` and then commits them as `published`.
+
+**The lock decides who publishes; the pass number is the fence.** `lock` is
+`pg_try_advisory_lock` on one fixed key, taken by the process on its own connection, for its
+session. A second process gets `false` and exits (`worker/publisher.py`, status 3). If the
+publisher dies, its connection goes and the lock with it.
+
+The lock is not what makes publishing safe. Tier 1 is fenced by the row's token, but a
+`loaded` row carries none: `to_loaded` cleared it. So the publisher's token is its pass
+number. Both statements of its commit end in `PUBLISH_WHERE`:
+
+```sql
+   and %(seq)s = (select max(seq) from ingest.publish_pass)
+```
+
+A pass whose number is no longer the largest changes 0 rows, exactly as a stale lease token
+does, and for the same reason: the check and the write are one statement. `CLAUDE.md`'s ledger
+rule says this in one clause.
+
+One difference from tier 1 needs a second lock. Tier 1's check is on the row it writes: if
+another transaction changes that row first, PostgreSQL waits for it and evaluates the `where`
+again against the new version. The publisher's check reads another table, `publish_pass`, and a
+statement reads another table as it was when the statement began: a number taken by another
+session a moment later would not be seen. So `take_seq` and `commit` each take
+`pg_advisory_xact_lock(SERIAL)` first, a lock held to the end of their transaction. A number
+cannot be taken while a commit is checking, and a commit cannot check while a number is being
+taken. `test_no_number_is_taken_while_a_commit_is_checking` holds the lock and shows `take_seq`
+waiting for it.
+
+That works only at READ COMMITTED, where each statement reads what was committed before it
+began, so the statements after the lock see every number taken before the lock was granted.
+At REPEATABLE READ every statement of a transaction reads the snapshot of its first one, which
+here is taken before the wait. PostgreSQL's default is READ COMMITTED; both transactions state
+it anyway, as their first statement, and `worker/db.py` makes it the session's default for
+every worker connection. `test_the_fence_holds_on_a_connection_whose_default_is_repeatable_read`
+sets the stricter level on the connection and shows the fence still refusing.
+
+**A pass** (`run_pass`), step by step:
+
+1. Look: is any interval ready, or has an hourly cut passed since this process last committed
+   (`DataPlane.due`)? If not, return `IDLE`. No number is taken, so an idle publisher writes
+   nothing to `publish_pass`.
+2. `take_seq`: in one transaction, READ COMMITTED, `SERIAL`, then
+   `insert … select coalesce(max(seq), 0) + 1 … returning seq`. The table is never deleted from (the worker role has no `delete`) and its
+   primary key refuses a number twice, so a number is never taken again. A pass that dies after
+   this has burned its number.
+3. Read the ledger again, now that it has its number: `ready` and `published`. The order
+   matters. Any commit that lands after this read comes from a pass that was the newest when it
+   committed, so its number is larger than this one, and its own `now.json` comes after this
+   pass's. Reading before taking the number would let a pass miss a commit and then write a
+   `now.json` without it.
+4. PUT every object of the plan (`worker/dataplane.py`), in the order the plan gives: shards and
+   compactions, title indexes, the hourly manifest, the pass manifest. Each object names only
+   objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
+   does not is refused before anything is written. An object already in the store is not PUT
+   again: `exists` is a HEAD, a PUT is a Class A write.
+5. Read the pointer and ETag from one GET, check `is_newest`, then pause at `CHECKED`.
+   Conditionally write `now.json` against that version. The test scheduler can hold a request
+   here while a second publisher exposes and commits a later pass.
+6. `commit`: in one transaction, READ COMMITTED, `SERIAL`, then the ready intervals become
+   `published` with `seq` and `published_at`, and the pass row gets `manifest_key`,
+   `finished_at` and `objects` (its PUTs by object class, its HEADs, the objects it skipped).
+   If the first statement changes fewer rows than there are intervals, or the second changes no
+   row, the transaction rolls back and the pass returns `FENCED`: a later pass exists, or an
+   interval was no longer `loaded`.
+
+**The ready rule** (`ready`): a `loaded` interval is ready when the other stream of its stamp
+has finished one way or another (`loaded`, `published`, `gap` or `dead`), or when it has waited
+`READY_WAIT`, 15 minutes, since it loaded. Two loaded streams of one stamp are ready together and
+published as one unit; a late stream is published on its own in a later pass.
+
+**What a crash leaves**, at each place a pass can die:
+
+| Dies | `now.json` names | The intervals | The next pass |
+|---|---|---|---|
+| Before its number | the last pass's manifest | `loaded` | runs as if nothing happened |
+| After its number, before `now.json` | the last pass's manifest, whose objects all exist | `loaded` | takes the next number; objects already PUT are found and skipped |
+| Between `now.json` and the commit | this pass's manifest, whose objects all exist | `loaded` | publishes them again under the next number, with the same shard keys |
+| After the commit | this pass's manifest | `published` | nothing to redo |
+
+Everything a pass writes except `now.json` is stored under the hash of its bytes, and the same
+ledger gives the same bytes (`worker/dataplane.py`). So a repeated pass writes the same objects
+to the same keys, and a crashed pass's objects are garbage, not corruption.
 
 ## The questions of §7.8
 
@@ -255,19 +441,28 @@ wrote the same bytes to the same key as the winner. If the two ran different cod
 bytes went to a different key that no row names: garbage, not corruption. The ledger row names
 the key that counts.
 
-**Why does `now.json` go last, and what is a burned `seq`?** Both belong to the publisher, which
-is task 11 and has no code yet. The design note's answers (§7.5): `now.json` is the only pointer
-that changes, so it is written after everything it names exists, and a crash before it leaves
-readers on the previous, complete state. A pass takes its number in a transaction of its own
-before it writes anything; if the pass then dies, the number is spent, so `seq` has gaps and
-never repeats or goes back.
+**Why does `now.json` go last?** It is the only object that is written over; everything else
+is new under a new key. A reader starts from it and follows what it names. Written last, it
+only ever names objects that exist, so a crash anywhere before it leaves readers on the last
+complete pass, and a crash after it leaves them on this pass, also complete. The commit comes
+after it because the ledger must never say `published` about something no reader can reach.
+`test_now_json_is_the_last_put_and_what_it_names_is_already_there` checks the order, and the
+property test's invariant 5d checks it after every step of every history.
+
+**What is a burned `seq`?** A pass takes its number in a transaction of its own, before it
+writes anything (`take_seq`). If the pass dies, the number stays taken and unfinished in
+`publish_pass`: it is burned. The next pass takes the number after it, so `seq` has gaps and
+never repeats or goes back. That is what lets the browser ignore any `now.json` whose `seq` is
+not above the last one it saw. `test_a_burned_seq_is_never_taken_again` burns one and checks
+the next pass.
 
 **What would the tests miss?**
 
 - Anything outside the model. A file that GDELT publishes wrong, and a parse that is wrong the
   same way every time: two workers then agree on the wrong bytes.
 - An object store that does not behave like the test's dict: a PUT that is not all-or-nothing,
-  or a GET that does not see a PUT that just returned. The R2 client does not exist yet.
+  a stale origin GET, or a non-atomic conditional replace. The SDK test uses a signed loopback
+  origin. Hosted R2 acceptance is still open.
 - Concurrency inside one statement. The histories step whole statements, one at a time. Row
   locks and the re-evaluated `where` are covered by a handful of tests with two connections and
   threads, not by a thousand histories.
@@ -275,7 +470,11 @@ never repeats or goes back.
 - Two databases. A promoted standby and a revived old primary are Phase 2's problem, and the
   ledger epoch is its answer.
 - Size. A history has three workers, two streams and three stamps.
-- Whether amd64 and arm64 write the same Parquet bytes (ADR-0010).
+- Whether amd64 and arm64 write the same Parquet bytes (ADR-0010), or the same Arrow bytes:
+  the shards round a sine and a cosine, and a last-bit difference between two machines' maths
+  libraries could move a point by one quantization step and change a shard's key.
+- An object store that loses an object. The publisher asks `exists` and skips what it finds; it
+  never reads an object back to check it.
 
 ## The tests
 
@@ -286,6 +485,8 @@ never repeats or goes back.
 | `tests/pg/test_tier1.py` | Whole walks: no faults, 404, mismatch, a death at each point, a pause past the lease at each point, gap, broken lines, dead |
 | `tests/pg/test_poller.py` | The poller against the database, with GDELT as a dict |
 | `tests/pg/test_histories.py` | The property test, below |
+| `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
+| `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.
 They use the container harness of the SQL tests (`db/tests/pg`), loaded by path.
@@ -308,6 +509,36 @@ every step, and again once a clean worker has finished everything a week later, 
    No key is ever written twice with different bytes.
 
 It also checks that every lease went to the newest row that was ready.
+
+**The publisher's property test** generates 300 histories (`GL_PUBLISH_HISTORIES`). A history
+loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
+the hourly cut, starts publishers, steps their passes, holds a request after the newest-pass check or before SQL commit,
+and kills publishers anywhere, between `now.json` and the commit included. Proper publishers take
+the lock, and a second one must be refused while the first lives. Rogue publishers skip the
+lock, as a bug or a second process with another key would: the pass number has to make them
+harmless. After every step it checks invariant 5 of the design note and what follows from it:
+
+- 5a. `now.json`'s `seq` never goes down.
+- 5b. A published interval stays published, under the `seq` its commit gave it.
+- 5c. A commit succeeds only while its pass is the newest, and a commit that fails changes
+  nothing.
+- 5d. Everything `now.json` reaches is in the store; every object was written after everything
+  it names; every key is the hash of its bytes, and no key is given other bytes.
+- 5e. Every published interval in the window is reachable from `now.json` through two
+  manifests, and nothing that was never loaded is.
+- 5f. Every published interval names a pass that finished.
+
+At the end one clean publisher publishes everything, every loaded interval must be published
+exactly once, and a fresh publisher given the final ledger must write the same pass manifest and
+the same `now.json`, byte for byte: the data plane is a function of the ledger.
+
+Its run that must fail removes `PUBLISH_WHERE` from the commit. Hypothesis finds a violation of
+5c and shrinks it to a history of about ten steps with the same plot each time: an interval is
+loaded and becomes ready; one publisher runs its pass up to its commit (pass 1); another
+publisher, rogue or proper, runs a pass up to its own commit (pass 2) and dies there; the first
+one commits pass 1. With the fence, that commit changes 0 rows. A separate negative control
+uses the same history operations and disables the store comparison. It holds pass 1 after its
+check, finishes pass 2 and then delivers the delayed request. Invariant 5a detects the rewind.
 
 **The run that must fail.** The last test removes the fence line from `COMMIT_WHERE` and runs
 the same histories. They fail on invariant 3, and Hypothesis shrinks the failure to a history
@@ -339,6 +570,12 @@ GL_DATABASE_URL=postgresql://worker@127.0.0.1:5432/globalens GL_STORE_DIR=/somew
 ```bash
 GL_DATABASE_URL=postgresql://worker@127.0.0.1:5432/globalens GL_STORE_DIR=/somewhere/store uv run python apps/worker/tools/frozen_worker.py --seconds 330
 ```
+
+```bash
+GL_DATABASE_URL=postgresql://worker@127.0.0.1:5432/globalens GL_STORE_DIR=/somewhere/store uv run python -m worker publish
+```
+
+A second `publish` beside the first exits at once with status 3.
 
 The last one works like any worker until a file it has downloaded and stored is about to be
 committed as `fetched`. There it stops its own process with SIGSTOP, and a helper wakes it five
