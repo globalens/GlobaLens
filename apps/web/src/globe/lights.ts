@@ -16,6 +16,9 @@ const shader = {
   uniformTypes: { centerAndChord: "vec4<f32>", language: "f32" },
 } as const;
 
+type LensUniforms = { centerAndChord: number[]; language: number };
+type LightProps = { readLens: () => LensUniforms; beforeId: string };
+
 class LensLights extends LayerExtension {
   static override extensionName = "LensLights";
 
@@ -47,10 +50,8 @@ class LensLights extends LayerExtension {
   }
 
   override draw(this: Layer) {
-    const {cap, language} = this.props as unknown as {cap: LensCap; language: number | null};
-    const { center, chordSquared } = cap;
-    const centerAndChord = [...center, chordSquared];
-    this.setShaderModuleProps({lensCap: { centerAndChord, language: language ?? -1 }});
+    const {readLens} = this.props as unknown as LightProps;
+    this.setShaderModuleProps({lensCap: readLens()});
   }
 }
 
@@ -77,6 +78,8 @@ export function createLights(map: LibreMap) {
   const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
   let lookup = new Map<string, CoverageEntry>();
   let indexed: readonly CoverageEntry[] | undefined;
+  let uniforms: LensUniforms = {centerAndChord:[0,0,0,0], language:-1};
+  const readLens = () => uniforms;
   return {
     pick(x: number, y: number, radius: number): StoryPoint | null {
       const hit = overlay.pickObject({x, y, radius});
@@ -84,18 +87,20 @@ export function createLights(map: LibreMap) {
       return entry && hit && hit.index >= 0 && hit.index < entry.ref.rows ? {entry, row:hit.index} : null;
     },
     draw(entries: readonly CoverageEntry[], cap: LensCap, language: number | null) {
-      if (indexed !== entries) {
-        lookup = new Map(entries.map(entry => ["city-" + entry.ref.key, entry]));
-        indexed = entries;
-      }
+      // MapLibre redraws the interleaved layers with its camera. They all see the same
+      // new uniforms without reconstructing and diffing every point layer during a drag.
+      uniforms = {centerAndChord:[...cap.center,cap.chordSquared], language:language ?? -1};
+      if (indexed === entries) { map.triggerRepaint(); return; }
+      lookup = new Map(entries.map(entry => ["city-" + entry.ref.key, entry]));
+      indexed = entries;
       const layers = entries.filter(entry => entry.ref.rows > 0).map(entry => {
         let data = cache.get(entry.data);
         if (!data) {
           data = buffers(entry);
           cache.set(entry.data, data);
         }
-        return new ScatterplotLayer<unknown, {cap: LensCap; language: number | null; beforeId:string}>({
-          id: "city-" + entry.ref.key, data, extensions, cap, language, beforeId:"graticule",
+        return new ScatterplotLayer<unknown, LightProps>({
+          id: "city-" + entry.ref.key, data, extensions, readLens, beforeId:"graticule",
           getRadius: 2, radiusUnits: "pixels", getFillColor: [249, 190, 120, 210],
           pickable: true, billboard: false,
           parameters: {

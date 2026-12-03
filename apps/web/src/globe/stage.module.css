@@ -238,3 +238,20 @@
   .zoom { right: 6px; top: 6px; transform: none; grid-auto-flow: column; }
   .zoom button + button { border-block-start: 0; border-inline-start: 1px solid var(--color-border-subtle); }
 }
+
+.hint {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  border-radius: 5px;
+  padding: 4px 8px;
+  color: var(--color-text-2);
+  background: var(--color-canvas);
+  font: var(--type-ui);
+  text-align: center;
+}
+@media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
+@media (max-height: 640px) { .hint { display: none; } }

@@ -126,13 +126,13 @@ const COAST = { "line-color": COLORS.coast, "line-width": 1 };
 const BORDER = { "line-color": COLORS.border, "line-width": 0.8 };
 const DASHED_BORDER = { ...BORDER, "line-dasharray": [3, 2] };
 
-type Draft = Omit<Layer, "minzoom" | "maxzoom" | "layout" | "metadata"> & {layout?: Record<string, unknown>};
+type Draft = Omit<Layer, "minzoom" | "maxzoom" | "layout" | "metadata"> & {layout?: Record<string, unknown>; minzoom?: number};
 
 function inSet(set: BasemapSet, mode: BasemapMode, drafts: Draft[]): Layer[] {
   const range = layerRange(set, mode);
   return drafts.map((draft) => ({
     ...draft,
-    minzoom: range.minzoom,
+    minzoom: Math.max(draft.minzoom ?? 0, range.minzoom),
     maxzoom: range.maxzoom,
     layout: { ...draft.layout, visibility: range.visible ? "visible" : "none" },
     metadata: { [BASEMAP_SET_KEY]: set },
@@ -148,7 +148,10 @@ function placeLabels(set: BasemapSet): Draft {
   return {
     id: "deep-field/" + (pm ? "pm" : "omt") + "/places", type: "symbol",
     source: set, "source-layer": pm ? "places" : "place",
-    filter: ["all", ["has", "name"], ["==", ["geometry-type"], "Point"]],
+    filter: ["all", ["has", "name"], ["==", ["geometry-type"], "Point"],
+      // Protomaps includes the next zoom's labels for interpolation. Defer shaping and
+      // colliding them until their cartographic zoom (retain country names at world scale).
+      ...(pm ? [["<=", ["coalesce", ["get", "min_zoom"], 0], ["max", 2, ["zoom"]]]] : [])],
     layout: {
       "text-field": ["case", ["==", name, english], name, ["concat", name, "\n", english]],
       "text-font": ["Arial", "Helvetica Neue", "sans-serif"],
@@ -162,7 +165,7 @@ function placeLabels(set: BasemapSet): Draft {
 
 function landscape(set: BasemapSet): Draft {
   const pm = set === "protomaps";
-  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/landcover", type: "fill",
+  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/landcover", type: "fill", minzoom:4,
     source: set, "source-layer": "landcover",
     filter: ["in", ["get", pm ? "kind" : "class"], ["literal", ["forest", "wood", "grass", "park"]]],
     paint: {"fill-color": COLORS.forest, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0, 6, 0.82]}};
@@ -170,7 +173,7 @@ function landscape(set: BasemapSet): Draft {
 
 function roads(set: BasemapSet): Draft {
   const pm = set === "protomaps";
-  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/roads", type: "line",
+  return {id: "deep-field/" + (pm ? "pm" : "omt") + "/roads", type: "line", minzoom:4,
     source: set, "source-layer": pm ? "roads" : "transportation",
     filter: ["in", ["get", pm ? "kind" : "class"],
       ["literal", ["highway", "major_road", "medium_road", "minor_road", "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "street", "service"]]],
@@ -273,7 +276,7 @@ export function openMapTilesLayers(mode: BasemapMode): Layer[] {
     },
     {id: "deep-field/omt/waterway", type: "line", source, "source-layer": "waterway",
       paint: {"line-color": COLORS.river, "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 15, 2.2]}},
-    {id: "deep-field/omt/buildings", type: "fill", source, "source-layer": "building", paint: {"fill-color": COLORS.building}},
+    {id: "deep-field/omt/buildings", type: "fill", minzoom:12, source, "source-layer": "building", paint: {"fill-color": COLORS.building}},
     roads("openmaptiles"),
     {
       // Country borders on land; sea borders are not drawn.

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { nowJson, serveNow, warmPixelsAt } from "./support";
 
@@ -18,21 +19,27 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   const before = await coordinates.innerText();
   await globe.press("ArrowLeft");
   await expect(coordinates).not.toHaveText(before);
+  const longitude = () => Math.abs(Number(new URL(page.url()).searchParams.get("ll")?.split(",")[1]));
+  const smallStep = Math.abs(30 - longitude());
+  expect(smallStep).toBeGreaterThan(0);
+  expect(smallStep).toBeLessThan(5);
+  const after = longitude();
+  await globe.press("Shift+ArrowLeft");
+  await expect.poll(() => Math.abs(after - longitude())).toBeGreaterThan(smallStep * 2);
   await expect(page.getByRole("link", { name: "OpenStreetMap contributors" })).toBeVisible();
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
 });
 
-test("the city fixture draws a visible attention disc at the ring centre", async ({page}, info) => {
+test("the city fixture draws a visible attention disc at the ring centre", async ({page}) => {
   await page.goto("/");
   const map = page.getByRole("region", {name:"Interactive globe"});
   await expect(map).toBeVisible({timeout:15_000});
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toHaveCount(1);
-  const size = page.viewportSize();
-  if (!size) throw new Error("viewport missing");
-  const desktop = info.project.name === "desktop";
-  const x = desktop ? (size.width + 360) / 2 : size.width / 2;
-  const y = desktop ? (size.height + 44) / 2 : (size.height + 48 - 120) / 2;
+  const ring = await page.locator("[data-lens-ring]").boundingBox();
+  if (!ring) throw new Error("the map has no visible Lens ring");
+  const x = ring.x + ring.width/2, y = ring.y + ring.height/2;
   await expect.poll(() => warmPixelsAt(page,x,y), {timeout:8_000}).toBeGreaterThan(2);
+  expect(await warmPixelsAt(page,x+28,y)).toBe(0);
 });
 
 test("the SVG returns if the active map loses its context", async ({ page }) => {
@@ -55,10 +62,10 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   let requests = 0;
   await page.route("https://tiles.openfreemap.org/**", route => { requests++; return route.abort(); });
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/");
+  await page.goto("/?ll=20,30&z=12");
   const map = page.getByRole("region",{name:"Interactive globe"});
-  await expect(map).toBeVisible();
-  for (let i=0; i<34; i++) await map.press("[");
+  await expect(map).toBeVisible({timeout:15_000});
+  for (let i=0; i<7; i++) await map.press("[");
   await expect(page.getByLabel("Lens radius")).toHaveText("≈ 1 km");
   await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
   expect(requests).toBeGreaterThan(0);
@@ -106,10 +113,10 @@ test("one-finger rotation on the phone settles the geographic view and preserves
 });
 
 
-test("a dot previews its own headline, opens its source and can be dismissed with the keyboard", async ({page}) => {
+test("a dot previews its own headline, opens its source and can be dismissed with the keyboard", async ({page}, info) => {
   await page.goto("/?ll=20,30&z=4");
   const globe = page.getByRole("region", {name:"Interactive globe"});
-  await expect(globe).toBeVisible();
+  await expect(globe).toBeVisible({timeout:15_000});
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached();
   const box = await globe.boundingBox();
   if (!box) throw new Error("map canvas has no dimensions");
@@ -119,7 +126,38 @@ test("a dot previews its own headline, opens its source and can be dismissed wit
   await expect(card).toContainText("Synthetic city dispatch");
   await page.mouse.click(x,y);
   await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toHaveAttribute("href", /^https?:/);
+  // A publication can re-wrap an unchanged point shard in a new window. The user’s
+  // pinned story remains open until its identity actually leaves the selected window.
+  const fixture = new URL("./fixtures/lens-feed/", import.meta.url);
+  const original = JSON.parse(readFileSync(new URL("now.json",fixture),"utf8"));
+  const nextManifest = original.manifest.replace(/[a-f0-9]{32}/, "e".repeat(32));
+  const nextPass = {...JSON.parse(readFileSync(new URL(original.manifest,fixture),"utf8")), seq:original.seq + 1};
+  await page.route("**/data/" + nextManifest, route => route.fulfill({json:nextPass}));
+  await page.route("**/data/now.json", route => route.fulfill({json:{...original,seq:nextPass.seq,manifest:nextManifest}}));
+  const refreshed = page.waitForResponse(response => response.url().endsWith(nextManifest));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await refreshed;
+  await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
+  if (info.project.name === "phone") {
+    await page.setViewportSize({width:320, height:640});
+    await page.setViewportSize({width:640, height:320});
+    await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
+  }
   await card.getByRole("button", {name:"Close map headline"}).focus();
   await page.keyboard.press("Enter");
   await expect(card).toHaveCount(0);
+});
+
+
+test("the compact map caps its canvas resolution, keeping the UI at native device density", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "uses the 3x device pixel profile");
+  await page.goto("/?ll=20,30&z=4");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await expect(globe).toBeVisible({timeout:15_000});
+  const dimensions = await globe.evaluate(element => {
+    const canvas = element as HTMLCanvasElement;
+    return {mapDpr:canvas.width / canvas.clientWidth, screenDpr:devicePixelRatio};
+  });
+  expect(dimensions.mapDpr).toBeCloseTo(1.5, 1);
+  expect(dimensions.screenDpr).toBe(3);
 });
