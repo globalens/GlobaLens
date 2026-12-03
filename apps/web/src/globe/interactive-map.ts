@@ -8,7 +8,7 @@ import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels } from "./country-labels";
-import { nearbyCity, type Place } from "./places";
+import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
 import styles from "./stage.module.css";
@@ -50,12 +50,18 @@ setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
+  let openingCenter = center;
+  if (!initial.center) {
+    // Fetch the opening tiles near the same offline anchor used to select a published point.
+    const anchor = zoneAnchor(Intl.DateTimeFormat().resolvedOptions().timeZone, center[0]);
+    openingCenter = [anchor.longitude, anchor.latitude];
+  }
   // Preserve full-resolution text and controls. Only the map’s pixel budget changes on
   // compact screens, where a 3x canvas would shade four times as many pixels as 1.5x.
   const compact = matchMedia("(max-width: 767px)");
   const mapDpr = () => compact.matches ? Math.min(devicePixelRatio, 1.5) : devicePixelRatio;
   const map = new LibreMap({
-    pixelRatio: mapDpr(), container, center: initial.center ?? center, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
+    pixelRatio: mapDpr(), container, center: initial.center ?? openingCenter, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
     dragRotate: false, touchPitch: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
@@ -93,7 +99,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let lastCamera: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
 
-  let openingCenter = center;
   let navigationStarted = !!initial.center;
   let preview: StoryPoint | null = null;
   let pinned = false;
