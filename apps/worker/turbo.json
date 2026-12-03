@@ -1,8 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "extends": [
-    "//"
-  ],
+  "extends": ["//"],
   "tasks": {
     "typecheck": {
       "inputs": [
@@ -17,8 +15,8 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/gdelt/src/**/*.py",
         "$TURBO_ROOT$/packages/glcore/src/**/*.py",
-        "$TURBO_ROOT$/bench/data_plane.py",
-        "$TURBO_ROOT$/deploy/prod.lock"
+        "$TURBO_ROOT$/deploy/prod.lock",
+        "$TURBO_ROOT$/bench/data_plane.py"
       ]
     }
   }

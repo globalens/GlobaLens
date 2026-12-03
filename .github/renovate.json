@@ -80,7 +80,6 @@
       "matchStrings": ["ARG MISE_VERSION=(?<currentValue>v\\S+)"],
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "jdx/mise"
-
     }
   ]
 }

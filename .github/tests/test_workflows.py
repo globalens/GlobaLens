@@ -383,6 +383,26 @@ def test_every_osv_exception_names_one_advisory_with_a_reason_and_an_end_date() 
     assert '--config "${GITHUB_WORKSPACE}/.github/osv-scanner.toml"' in by_name("ci.yml").text
 
 
+def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
+    """Release checks use the same built files and the Chrome installed on the x64 runner."""
+    job = by_name("ci.yml").jobs()["check"]
+    job_steps = steps(job, "check")
+    assert job["runs-on"] == "ubuntu-24.04"
+    runs = [str(step.get("run", "")).strip() for step in job_steps]
+    export = runs.index("mise run web:check")
+    playwright = "mise exec -- pnpm --filter @globalens/web exec playwright test"
+    browser = runs.index(f"{playwright} --workers=1")
+    native = runs.index(f"{playwright} --config playwright.hosting.config.ts")
+    assert export < native < browser
+    for step in (job_steps[export], job_steps[native], job_steps[browser]):
+        assert "if" not in step
+        assert "continue-on-error" not in step
+    assert (
+        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
+        == "chrome"
+    )
+
+
 def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
     required = {
         "deb.debian.org:80",
@@ -402,23 +422,3 @@ def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
     host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
     build = by_name("basemap.yml").jobs()["build"]
     assert host in endpoints(steps(build, "build")[0])
-
-
-def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
-    """Release checks use the same built files and the Chrome installed on the x64 runner."""
-    job = by_name("ci.yml").jobs()["check"]
-    job_steps = steps(job, "check")
-    assert job["runs-on"] == "ubuntu-24.04"
-    runs = [str(step.get("run", "")).strip() for step in job_steps]
-    export = runs.index("mise run web:check")
-    playwright = "mise exec -- pnpm --filter @globalens/web exec playwright test"
-    browser = runs.index(f"{playwright} --workers=1")
-    native = runs.index(f"{playwright} --config playwright.hosting.config.ts")
-    assert export < native < browser
-    for step in (job_steps[export], job_steps[native], job_steps[browser]):
-        assert "if" not in step
-        assert "continue-on-error" not in step
-    assert (
-        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
-        == "chrome"
-    )

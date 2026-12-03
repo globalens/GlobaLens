@@ -21,7 +21,7 @@ The OS and browser versions are noted again with every run, because both update 
 
 ## Reference Android
 
-**Not chosen.** The plan asks for a borrowed or owned mid-range phone, Galaxy A5x class; nothing is bought (§17 question 10). Design note question Q2 is still open. Every decision that depends on a real phone waits for it.
+**Not chosen.** The plan asks for a borrowed or owned mid-range phone, Galaxy A5x class; nothing is bought (§17 question 10). Design note question Q2 is still open. Every decision that depends on a real phone waits for it. Record the model here and its prospective prior in the [phone declaration](../../lab/p1-render/prereg.md#physical-android-declaration-for-the-prospective-run) before capture.
 
 ## Stand-in for the phone
 

@@ -18,11 +18,6 @@ conftest = "0.71.1"
 description = "Install JavaScript and Python dependencies exactly as locked"
 run = ["pnpm install --frozen-lockfile", "uv sync --locked"]
 
-[tasks."bench:data-plane"]
-description = "The data plane's bytes and R2 writes against the P1 budgets: `measure` a folder store, or `replay` a fixture day first. Arguments after --."
-depends = ["install"]
-run = "uv run --no-sync python bench/data_plane.py"
-
 [tasks.check]
 description = "Lint, types and unit tests. The Stop hook and CI run this."
 depends = ["install"]
@@ -107,10 +102,33 @@ description = "GKG parse throughput on one core. Pass real GKG files or folders 
 depends = ["install"]
 run = "uv run --no-sync python bench/parse_bench.py"
 
+[tasks."bench:data-plane"]
+description = "The data plane's bytes and R2 writes against the P1 budgets: `measure` a folder store, or `replay` a fixture day first. Arguments after --."
+depends = ["install"]
+run = "uv run --no-sync python bench/data_plane.py"
+
 [tasks."bench:title-settle"]
 description = "Cold title fetch bytes for two seeded samples on a loopback replay (bench/README.md)."
 depends = ["install"]
 run = "node bench/title-settle.mjs"
+
+[tasks."tofu:validate"]
+description = "fmt -check, init -backend=false and validate for every stack under infra/live. Needs no credentials, but downloads the providers each stack's lock file pins, so it is not part of check."
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+for dir in infra/live/*/; do
+  stack=${dir%/}
+  if ! compgen -G "${stack}/*.tf" > /dev/null; then
+    echo "skip ${stack} (no .tf files yet)"
+    continue
+  fi
+  echo "== ${stack}"
+  tofu -chdir="${stack}" fmt -check -diff
+  tofu -chdir="${stack}" init -input=false -backend=false -lockfile=readonly > /dev/null
+  tofu -chdir="${stack}" validate
+done
+"""
 
 [tasks."tofu:plan"]
 description = "Read-only plan of every stack under infra/live, each checked by infra/policy/check-plan.sh. Never applies. Needs read-only credentials and the escrowed passphrase (infra/live/bootstrap/README.md)."
@@ -140,24 +158,6 @@ for dir in infra/live/*/; do
   tofu -chdir="${stack}" plan -input=false -lock=false -out="${plans}/plan"
   tofu -chdir="${stack}" show -json "${plans}/plan" | sh infra/policy/check-plan.sh "${stack}"
   rm -f "${plans}/plan"
-done
-"""
-
-[tasks."tofu:validate"]
-description = "fmt -check, init -backend=false and validate for every stack under infra/live. Needs no credentials, but downloads the providers each stack's lock file pins, so it is not part of check."
-run = """
-#!/usr/bin/env bash
-set -euo pipefail
-for dir in infra/live/*/; do
-  stack=${dir%/}
-  if ! compgen -G "${stack}/*.tf" > /dev/null; then
-    echo "skip ${stack} (no .tf files yet)"
-    continue
-  fi
-  echo "== ${stack}"
-  tofu -chdir="${stack}" fmt -check -diff
-  tofu -chdir="${stack}" init -input=false -backend=false -lockfile=readonly > /dev/null
-  tofu -chdir="${stack}" validate
 done
 """
 

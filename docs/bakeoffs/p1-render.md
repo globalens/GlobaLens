@@ -1,6 +1,6 @@
 # P1 render bake-off: note (desktop half measured, no decision)
 
-**Status on 19 November 2026: no decision.** The desktop half was measured on 15–17 November, and every desktop criterion is met on the M3 Pro. The phone half has not started: the reference Android is not chosen, and C2 can only be measured on it. The GO decision waits for the phone (prereg §6). Nothing below is a GO or a no-go.
+**Correction, 30 November 2026.** The M3 Pro runs measured on 15–17 November meet C1, C3 and C5. The saved C4 results show zero far-side violations, but two cameras lack the 50 near-disc control picks required by prereg §5.4 in each of the three runs. The ocean camera also had no visible near-arc or near-label control. Desktop C4 remains incomplete. The reference Android is still unnamed. The renderer decision awaits both outstanding measurements.
 
 The pre-registration is `lab/p1-render/prereg.md`; this note reports against it. Every number here comes from a file in `lab/p1-render/results/`, and `node lab/p1-render/tools/summarise.mjs desktop` prints the table again from those files.
 
@@ -16,9 +16,9 @@ M3 Pro, built-in display at 120 Hz, external display disconnected, mains power, 
 |---|---|---|---|---|
 | C1 frame rate | ≥ 50 fps p50 over the 30-s orbit | 5 | 119.0 fps p50 in each run; median of the five 119.0 | Yes |
 | C3 picks | ≥ 990 of 1,000 correct in every run | 3 | 1,000 of 1,000 in each run | Yes |
-| C4 far side, discs | 0 violations | 3 × 24 stops | 0 | Yes |
-| C4 far side, arcs | 0 violations | 3 × 24 stops | 0 | Yes |
-| C4 far side, labels | 0 violations | 3 × 24 stops | 0 | Yes |
+| C4 far side, discs | 0 violations and the near-side controls | 3 × 24 stops | 0 violations; 2 incomplete control sets per run | Incomplete |
+| C4 far side, arcs | 0 violations | 3 × 24 stops | 0 far-side violations; ocean camera had no near arc pixels with hiding off or on | Near control incomplete |
+| C4 far side, labels | 0 violations | 3 × 24 stops | 0 far-side violations; ocean camera had no near label in view | Near control incomplete |
 | C5 labels | 0 failures | 3 × 5 cameras | 0 | Yes |
 
 No gating run was void. The renderer string names the M3 Pro's GPU in every run, no tile and no sample load failed, low-power mode was off, and the sample and pick-list hashes match prereg §4.4.
@@ -46,7 +46,7 @@ Each run made the 1,000 scripted picks across zooms 10 to 12 and 1,000 empty-spa
 
 The three runs gave the same numbers at every stop.
 
-- **Discs.** Every stop had far-side points that would be in view through a transparent globe (1,144 to 166,928 of them). With the horizon test on they drew 0 marker pixels and nothing was picked anywhere in the viewport. Of 1,200 picks per run aimed at where a far-side disc would show, 0 returned one. With the test off the same sets drew 1,272 to 125,599 pixels, so the control shows what a violation looks like. Near-side discs kept all their pixels, and 1,143 of 1,143 near-side picks returned the right disc.
+- **Discs.** Every stop had far-side points that would be in view through a transparent globe (1,144 to 166,928 of them). With the horizon test on they drew 0 marker pixels and nothing was picked anywhere in the viewport. Of 1,200 picks per run aimed at where a far-side disc would show, 0 returned one. With the test off the same sets drew 1,272 to 125,599 pixels, so the control shows what a violation looks like. Near-side discs kept all their pixels, and 1,143 of 1,143 near-side picks returned the right disc. The saved rows for each run contain 43 attempts at the orbit camera centred on −135°, 0°, and zero at zoom 4 over −135°, −50°. At the latter camera the near set drew zero pixels. The harness checked the return rate among attempted probes and its zero-failure counter did not enforce the required 50 attempts per stop.
 - **Arcs.** 50 far-cap arcs per stop drew 0 pixels and were not picked. With the horizon test off they drew 4,433 to 13,739 pixels. Near-side arcs kept all their pixels. **The check covers arcs 2° to 30° long**, which rise at most 0.078 globe radii.
 - **Labels.** 29 to 295 far-side labels per stop drew 0 pixels and none was returned by a query. MapLibre has no switch that shows far-side labels, so the only control is that near-side labels do draw. At one stop of the 24 (zoom 4, centre −135°, −50°) no near-side label was in view, so the control says nothing there.
 
@@ -131,9 +131,9 @@ The prior is prereg §3. C2 and the overall prior for GO (about 50%) are scored 
 |---|---|---|---|
 | C1 | 120 fps p50, the display's limit (97% to meet the threshold) | 119.0 fps p50, at the limit. About 83 frames a second averaged over the lap, which the prior did not foresee | Met |
 | C3 | 995 of 1,000 (75%) | 1,000 of 1,000, three times | Met |
-| C4 discs | 0 violations (93%) | 0 | Met |
-| C4 arcs | 0 in the far-cap check after work, first run expected to fail (80%) | 0. The first build's arcs did not draw at all; the work was culling, not depth testing | Met |
-| C4 labels | 0 violations (96%) | 0 | Met |
+| C4 discs | 0 violations (93%) | 0 far-side violations; near controls incomplete at two cameras | Incomplete |
+| C4 arcs | 0 in the far-cap check after work, first run expected to fail (80%) | 0. The first build's arcs did not draw at all; the work was culling, not depth testing | Far-cap prior met; near control incomplete |
+| C4 labels | 0 violations (96%) | 0 far-side violations | Near control incomplete |
 | C5 | Pass (96%) | Pass, with thin evidence at the close cameras | Met |
 | Sample size | about 182k points a day; two days needed | 111k, 169k and 178k on the three days; three days needed | Missed: the first day was a Saturday |
 | Stand-in | 45 fps p50 | 120.5 fps p50 | Missed by a wide margin: at 100k points the main thread was not the limit, even six times slower |
@@ -142,7 +142,10 @@ The prior is prereg §3. C2 and the overall prior for GO (about 50%) are scored 
 
 ## What is left
 
-1. **The phone half.** It needs a reference Android to be named (design note Q2). A prior for that device goes into prereg §11 before its first run, and `./run.sh phone` prints the steps.
-2. **ADR-0002, the final calibration row, this note's final form and the short post.** All wait for the phone.
-3. **Design note Q3** asks whether tasks 13 and 14 may start once "the M3 Pro passes with Chrome's 6× throttle as well". The pre-registration reads that as ≥ 30 fps p50 at 100k under the stand-in, and the stand-in gave 120.5. The owner approved Q3 on 25 November 2026 (design note §13), so tasks 13 and 14 may start on the desktop result. The GO decision is unchanged: it waits for the phone.
+1. **The phone half.** It needs a reference Android to be named (design note Q2). A prior for that device goes into prereg §11 before its first run, and the [USB capture procedure](../../lab/p1-render/phone.md) records the runs.
+2. **ADR-0002, the final calibration row, this note's final form and the short post.** These require the phone and a complete desktop C4 control result.
+3. **Design note Q3** asks whether tasks 13 and 14 may start once "the M3 Pro passes with Chrome's 6× throttle as well". The pre-registration reads that as ≥ 30 fps p50 at 100k under the stand-in, and the stand-in gave 120.5. The owner approved Q3 on 25 November 2026 (design note §13), so tasks 13 and 14 may start on the desktop result. The renderer decision still requires physical-phone evidence and complete desktop near-side controls.
 4. **Upstream.** The arc culling in deck.gl's globe view may be worth a minimal reproduction. Filing one is a public post, so it waits for the owner's OK.
+
+
+The original receipts remain available for review. A prospective repair could enumerate eligible isolated near-side sample points at each original camera and show how many exist. A separate synthetic near-side control overlay at the same 24 cameras would change the experimental method. It would need owner approval and a preregistered amendment before fresh measurements. Neither proposal supplies the missing historical observations.

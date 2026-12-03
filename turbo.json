@@ -12,6 +12,86 @@
     "lint": {},
     "typecheck": {},
     "test": {},
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "e2e": {
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ]
+    },
+    "//#lint": {
+      "inputs": [
+        ".claude/hooks/**",
+        "metrics/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "packages/ui/scripts/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**"
+      ]
+    },
+    "//#typecheck": {
+      "inputs": [
+        ".claude/hooks/**",
+        "metrics/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "packages/ui/scripts/**",
+        "packages/gdelt/src/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**",
+        "apps/worker/src/**"
+      ]
+    },
+    "//#test": {
+      "inputs": [
+        ".claude/hooks/**",
+        "metrics/**",
+        "README.md",
+        ".claude/settings.json",
+        ".devcontainer/Dockerfile",
+        ".github/**",
+        "db/**",
+        "pnpm-workspace.yaml",
+        "prov/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "docker-bake.hcl",
+        "apps/worker/Dockerfile",
+        "apps/worker/Dockerfile.dockerignore",
+        "apps/worker/entrypoint.sh",
+        "packages/ui/scripts/**",
+        "packages/ui/src/fonts.json",
+        "packages/ui/src/langs.json",
+        "packages/ui/package.json",
+        "packages/gdelt/src/**",
+        "apps/jobs/**",
+        "tests/fixtures/cost/**",
+        "lab/p1-render/tools/**",
+        "lab/p1-render/{run.sh,serve.mjs,build.mjs,prereg.md,picks.json}",
+        "lab/p1-render/src/**",
+        "lab/p1-render/sample/pinned.json",
+        "lab/p1-render/results/*.json",
+        "docs/perf/devices.md",
+        "apps/worker/src/**",
+        "tests/fixtures/stats/**"
+      ],
+      "env": [
+        "GLOBALENS_FIXTURE_WEEK"
+      ]
+    },
     "build": {
       "outputs": [
         "out/**",
@@ -19,74 +99,6 @@
       ],
       "env": [
         "GLOBALENS_BUILD_COMMIT"
-      ]
-    },
-    "dev": {
-      "cache": false,
-      "persistent": true
-    },
-    "e2e": {
-      "dependsOn": [
-        "build"
-      ],
-      "cache": false
-    },
-    "//#lint": {
-      "inputs": [
-        ".claude/hooks/**",
-        ".github/tests/**",
-        "bench/**",
-        "db/**",
-        "packages/ui/scripts/**",
-        "!**/__pycache__/**",
-        "!**/.ruff_cache/**",
-        "deploy/**",
-        "apps/jobs/**"
-      ]
-    },
-    "//#typecheck": {
-      "inputs": [
-        ".claude/hooks/**",
-        ".github/tests/**",
-        "bench/**",
-        "db/**",
-        "packages/ui/scripts/**",
-        "packages/gdelt/src/**",
-        "!**/__pycache__/**",
-        "!**/.ruff_cache/**",
-        "deploy/**",
-        "apps/jobs/**",
-        "apps/worker/src/**"
-      ]
-    },
-    "//#test": {
-      "inputs": [
-        ".claude/hooks/**",
-        ".claude/settings.json",
-        ".devcontainer/Dockerfile",
-        ".github/**",
-        "db/**",
-        "pnpm-workspace.yaml",
-        "prov/**",
-        "packages/ui/scripts/**",
-        "packages/ui/src/fonts.json",
-        "packages/ui/src/langs.json",
-        "packages/ui/package.json",
-        "packages/gdelt/src/**",
-        "!**/__pycache__/**",
-        "!**/.ruff_cache/**",
-        "deploy/**",
-        "apps/jobs/**",
-        "apps/worker/src/**",
-        "docker-bake.hcl",
-        "apps/worker/Dockerfile",
-        "apps/worker/Dockerfile.dockerignore",
-        "apps/worker/entrypoint.sh",
-        "tests/fixtures/cost/**",
-        "tests/fixtures/stats/**"
-      ],
-      "env": [
-        "GLOBALENS_FIXTURE_WEEK"
       ]
     }
   }

@@ -1,0 +1,28 @@
+- measure: Globe SVG paint, p95
+  scope: Cold desktop Chrome, M3 Pro, loopback
+  metric: view_svg_paint_ms
+  receipt: b3dbd8aae69fb84c6a159d10859853ecd749a2ac62624ad5f1267fa10d0fa69b
+- measure: Globe SVG paint, p95
+  scope: Cold phone viewport, 6× CPU throttle on M3 Pro, loopback
+  metric: view_svg_paint_ms
+  receipt: bc690ab35e07bca3c36e33261a18dfeba37dcc99702cd60d81cdfb2baf0f1260
+- measure: First linked headlines inserted, p95
+  scope: Cold desktop Chrome, M3 Pro, loopback
+  metric: view_first_linked_rows_ms
+  receipt: de8ed3c7bcfdc9b33e99d2082282e7be3a79f2a939801e9df77b5ea529a0b24b
+- measure: First linked headlines inserted, p95
+  scope: Cold phone viewport, 6× CPU throttle on M3 Pro, loopback
+  metric: view_first_linked_rows_ms
+  receipt: 553333390490720be443340c017c44128756f576b2bef6dfe60e0cbb824a285b
+- measure: Mobile point window on first load
+  scope: Frozen 14 Nov feed, local object sizes
+  metric: data_plane_cold_start_bytes_mobile
+  receipt: 80c28164e1530ebc5d46bd2dddb0aec8d9d9ef46aa745c8fcdb890a47cbf169c
+- measure: Point updates, p95
+  scope: Frozen 14 Nov feed, local object sizes
+  metric: data_plane_update_bytes_p95
+  receipt: 4bf3da4f63db0ea3a5f6c17490c2a527d773e505910d5821c0bb15433b37074c
+- measure: Mean ingest and publication writes per stamp
+  scope: 20 Nov split-stream capture, hourly compaction excluded
+  metric: r2_writes_per_interval
+  receipt: 71a87a35c8e1891b90d5224e4911b8a6f66482e7e19ef3b9a114e21adc13de11

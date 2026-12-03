@@ -10,8 +10,6 @@ importers:
         specifier: 12.18.0
         version: 12.18.0
 
-  infra: {}
-
 packages:
 
   '@pnpm/exe.android-arm64@12.18.0':
@@ -283,6 +281,8 @@ importers:
       '@globalens/gdelt':
         specifier: workspace:*
         version: link:../../packages/gdelt
+
+  infra: {}
 
   packages/basemap: {}
 

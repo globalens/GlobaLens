@@ -60,3 +60,27 @@ with the research report. `parse_bench.py` measures the real one.
 Each pair starts a new installed Chrome process and an empty profile, navigates once, then returns to the same URL in that profile. The warm navigation retains Chrome’s cache and starts a fresh application document. The local server and operating system can already have fixture data in memory. The workload uses the app’s map, data readers and regional headline list. Chrome blocks external HTTPS and uses its hardware Metal renderer on the reference Mac. It writes timing and body-size aggregates without storing DOM text, source links, trace files or screenshots.
 
 The SVG measurement uses the globe image’s existing Element Timing `renderTime`. The WebGL measurement ends when the app signals that its map can be shown. Linked rows are timed at their first DOM insertion. The keyboard measurement runs from the actual `[` key event to the radius text update. Opening the mobile list and selecting English must also succeed on every visit. Resource Timing counts encoded and decoded body sizes at the first settled list, including the manifest graph and point shards, title reads, vector tiles, fonts and document-initiated scripts. Timing receipts use the nearest-rank p95 and carry the median, maximum, browser version, CPU rate and renderer. The physical Android render decision and hosted network timings require their own runs. [W3C Element Timing](https://w3c.github.io/element-timing/) · [W3C Resource Timing](https://www.w3.org/TR/resource-timing/)
+
+## Phase 1 late-arrival and recovery checks
+
+Set `GLOBALENS_FIXTURE_WEEK` to the existing private GKG week. For a replay that also retains
+the browser inputs, set `GLOBALENS_LATE_EXPORT` to a new private directory outside the checkout.
+The test starts disposable PostgreSQL and a loopback S3 origin. All its HTTP clients use fixture
+credentials. The export contains private source objects and must stay on the local machine.
+
+```sh
+mise exec -- uv run pytest -qs apps/worker/tests/pg/replay_late_writes.py > replay.log
+node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/post-seal" > day.json
+node bench/point-window-replay.mjs "$READER_CHECKOUT" "$GLOBALENS_LATE_EXPORT/outage" > outage.json
+mise exec -- uv run python bench/late_write_receipts.py replay.log "$GLOBALENS_LATE_EXPORT" day.json outage.json
+```
+
+The reader checkout must contain task 13's production point loader, decoder and local server.
+Run `pnpm install --frozen-lockfile` at that checkout's root and
+`npm ci --prefix "$READER_CHECKOUT/lab/p1-render"` for the lab's separate locked esbuild
+dependency. Install the corresponding Chromium build with
+`pnpm --dir "$READER_CHECKOUT/apps/web" exec playwright install chromium`.
+The browser receipt records that checkout’s commit and the digest of its input pointers. For cold headline selection, run its
+`node bench/title-settle.mjs --data` against each scenario's `objects/cdn` directory, with
+`--production`. The mixed-stamp outage report includes all shared PUT attempts separately.
+Per-stamp maxima come from the seven isolated daily peak schedules.
