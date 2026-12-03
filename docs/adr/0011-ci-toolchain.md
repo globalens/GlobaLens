@@ -120,14 +120,16 @@ the test had no answer at all). They are `mise.jdx.dev` (its update check),
 `endevco.github.io`, `api.osv.dev`, `api.npmjs.org` and `npm.jsr.io`, each a read-only public
 service.
 
+The architecture test runners build the pinned PostgreSQL, Python, cloudflared and uv images. The hosted rehearsal observed Docker Hub delivering a layer from its `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com` bucket and GitHub delivering uv through `ghcr.io` and `pkg-containers.githubusercontent.com`. The image-building job also allows `deb.debian.org:80` for the first-boot lab’s stock Debian sources. APT verifies metadata against the image’s archive keyring and checks package hashes. The resulting fixture runs with Docker networking disabled. The allowance is confined to the architecture tests. [GitHub runner communication requirements](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#communication-requirements-for-github-hosted-runners)
+
 **Renovate** (`.github/renovate.json`): every update waits 7 days after its release, the same
 as pnpm's `minimumReleaseAge` (ADR-0001), with explicit rules for npm, PyPI and the SHA-pinned
 actions; an update still in its cooldown gets no branch. Updates arrive on Monday mornings
 (UTC) in groups: the actions, the CI tools, npm minor and patch, PyPI minor and patch, and
 mise, pnpm and Node.js each kept equal across the files that pin them. Majors come one at a
-time. Nothing merges by itself. Custom managers track the pins Renovate cannot find alone: the
-PostgreSQL image in `db/tests/pg/test_0001_ingest.py` (ADR-0007 asked for this), mise in
-`ci.yml` and in the devcontainer, and the zizmor and OSV-Scanner versions. `lab/` is never
+time. Nothing merges by itself. Renovate’s Dockerfile manager tracks the PostgreSQL image in
+`db/Dockerfile`, which the SQL tests build. Custom managers track mise in CI and the
+devcontainer and the zizmor and OSV-Scanner versions. `lab/` is never
 touched: the render spike is pre-registered.
 
 **release-please** (`.github/release-please-config.json`): the whole repository is one

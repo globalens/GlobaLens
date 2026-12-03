@@ -1,0 +1,42 @@
+# The production account hostname resolves only to this server on the benchmark's internal network.
+x-transfer: &transfer
+  CAPACITY_TRANSFER_TLS: "1"
+  AWS_CA_BUNDLE: /ca.pem
+  GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?}
+  GL_R2_SECRETS_DIR: /role-keys
+  GL_STORE_DIR: ""
+  NO_PROXY: ${CAPACITY_R2_HOST:?}
+x-bench: &bench ${CAPACITY_BENCH:?}:/bench:ro
+x-state: &state ${CAPACITY_STATE:?}:/state
+x-input: &input ${CAPACITY_FIXTURES:?}:/fixtures:ro
+x-cert: &cert ${CAPACITY_TRANSFER:?}/tls/cert.pem:/ca.pem:ro
+services:
+  storage:
+    image: ${GL_WORKER_IMAGE:?}
+    entrypoint: [python, /bench/storage_server.py]
+    environment:
+      GL_TEST_REQUIRE_POINTER_CAS: ${GL_TEST_REQUIRE_POINTER_CAS:-0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes: [*bench, *state, "store:/data/store", "${CAPACITY_TRANSFER:?}/tls:/tls:ro"]
+    networks:
+      default:
+        aliases: ["${CAPACITY_R2_HOST:?}"]
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; assert Path('/state/storage-ready').is_file()"]
+      interval: 1s
+      timeout: 5s
+      retries: 15
+  work:
+    environment: *transfer
+    secrets: !override [worker_password]
+    volumes: !override [*bench, *state, *input, *cert, "${CAPACITY_TRANSFER:?}/work:/role-keys:ro"]
+    depends_on:
+      storage: {condition: service_healthy}
+  publish:
+    environment: *transfer
+    secrets: !override [worker_password]
+    volumes: !override [*bench, *state, *input, *cert, "${CAPACITY_TRANSFER:?}/publish:/role-keys:ro"]
+    depends_on:
+      storage: {condition: service_healthy}

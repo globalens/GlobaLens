@@ -13,22 +13,51 @@
     "typecheck": {},
     "test": {},
     "build": {
-      "outputs": ["out/**", "public/globe/**"],
-      "env": ["GLOBALENS_BUILD_COMMIT"]
+      "outputs": [
+        "out/**",
+        "public/globe/**"
+      ],
+      "env": [
+        "GLOBALENS_BUILD_COMMIT"
+      ]
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "e2e": {
-      "dependsOn": ["build"],
+      "dependsOn": [
+        "build"
+      ],
       "cache": false
     },
     "//#lint": {
-      "inputs": [".claude/hooks/**", ".github/tests/**", "bench/**", "db/**", "packages/ui/scripts/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "packages/ui/scripts/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "apps/jobs/**"
+      ]
     },
     "//#typecheck": {
-      "inputs": [".claude/hooks/**", ".github/tests/**", "bench/**", "db/**", "packages/ui/scripts/**", "packages/gdelt/src/**", "!**/__pycache__/**", "!**/.ruff_cache/**"]
+      "inputs": [
+        ".claude/hooks/**",
+        ".github/tests/**",
+        "bench/**",
+        "db/**",
+        "packages/ui/scripts/**",
+        "packages/gdelt/src/**",
+        "!**/__pycache__/**",
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "apps/jobs/**",
+        "apps/worker/src/**"
+      ]
     },
     "//#test": {
       "inputs": [
@@ -45,9 +74,20 @@
         "packages/ui/package.json",
         "packages/gdelt/src/**",
         "!**/__pycache__/**",
-        "!**/.ruff_cache/**"
+        "!**/.ruff_cache/**",
+        "deploy/**",
+        "apps/jobs/**",
+        "apps/worker/src/**",
+        "docker-bake.hcl",
+        "apps/worker/Dockerfile",
+        "apps/worker/Dockerfile.dockerignore",
+        "apps/worker/entrypoint.sh",
+        "tests/fixtures/cost/**",
+        "tests/fixtures/stats/**"
       ],
-      "env": ["GLOBALENS_FIXTURE_WEEK"]
+      "env": [
+        "GLOBALENS_FIXTURE_WEEK"
+      ]
     }
   }
 }

@@ -1,0 +1,209 @@
+# The paid node's stack in Phase 1 (docs/design/p1.md §4): PostgreSQL 18, the migration step,
+# one poller, one tier-1 worker, one publisher, and cloudflared. Their entrypoints guard startup.
+#
+# No port is published. Nothing on the node listens to the outside: the first boot's firewall
+# denies all inbound traffic (deploy/firstboot), and cloudflared has no public hostname until the
+# API arrives in Phase 3. The tunnel's routes live in the edge stack (task 6), not here.
+#
+# Started by the pull deployer (task 16) from a checkout of this repository on the node:
+#
+#   docker compose --env-file /etc/globalens/node.env \
+#     -f deploy/compose/node-paid/compose.yaml up -d
+#
+# Every variable is required and has no default, so nothing runs that the node was not told to
+# run, and the node never builds an image:
+#
+#   GL_POSTGRES_IMAGE, GL_MIGRATE_IMAGE, GL_WORKER_IMAGE, GL_EDGE_IMAGE
+#                   the images by digest, from prod.lock (task 16) or a local build
+#                   (docker-bake.hcl)
+#   GL_NODE         this node's name ("paid"), written by its first boot
+#   GL_SECRETS_DIR  the folder of the node's secret files, written by its first boot
+#                   (docs/secrets.md)
+#   GL_NOW_JSON     where the role guard reads the published now.json: in production the data
+#                   plane's public HTTPS address of cdn/now.json
+#   GL_R2_ACCOUNT_ID  the account containing the three configured data buckets
+#
+# The poller, worker and publisher share the 500 MiB line. The local folder replay in
+# bench/capacity exercised these limits. The frozen-feed R2 replay required usable host
+# swap at this split. memswap_limit is RAM plus swap. See ADR-0025.
+
+name: globalens
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+# What every container of ours has: no capability, no privilege escalation, a read-only root
+# file system with a small /tmp, and rotated logs.
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+x-worker-env: &worker-env
+  GL_NODE: ${GL_NODE:?the node name set during first boot}
+  GL_PROD_LOCK: /etc/globalens/prod.lock
+  GL_NOW_JSON: ${GL_NOW_JSON:?the published pointer checked by the role guard}
+  GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
+  PGPASSWORD_FILE: /run/secrets/worker_password
+
+x-ingest: &ingest
+  <<: *hardened
+  image: ${GL_WORKER_IMAGE:?the worker image, from prod.lock or a local build}
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  environment: *worker-env
+  secrets: [worker_password]
+  volumes:
+    - ../../prod.lock:/etc/globalens/prod.lock:ro
+  stop_grace_period: 30s
+
+services:
+  postgres:
+    <<: *hardened
+    image: ${GL_POSTGRES_IMAGE:?the PostgreSQL image, from prod.lock or a local build}
+    # The image's own postgres user from the start, so its entrypoint never runs as root.
+    user: "999:999"
+    tmpfs:
+      - /tmp:size=16m
+      - /var/run/postgresql:size=1m,mode=1777
+    restart: unless-stopped
+    mem_limit: 1200m
+    # Postgres is the last process the kernel should pick when the node runs out of memory.
+    # Its backends set their own score back to 0 (PG_OOM_ADJUST_*), so the kernel takes a
+    # backend before the postmaster, and the postmaster recovers.
+    oom_score_adj: -500
+    shm_size: 128m
+    environment:
+      POSTGRES_DB: globalens
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PG_OOM_ADJUST_FILE: /proc/self/oom_score_adj
+      PG_OOM_ADJUST_VALUE: "0"
+    secrets: [postgres_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres, -d, globalens]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 1s
+    stop_grace_period: 60s
+
+  migrate:
+    <<: *hardened
+    image: ${GL_MIGRATE_IMAGE:?the migration image, from prod.lock or a local build}
+    restart: "no"
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: globalens
+    secrets: [postgres_password, migrator_password, worker_password, readonly_password]
+
+  poll:
+    <<: *ingest
+    command: [poll]
+    mem_limit: 48m
+    memswap_limit: 96m
+
+  work:
+    <<: *ingest
+    command: [work]
+    mem_limit: 284m
+    memswap_limit: 568m
+    environment:
+      <<: *worker-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
+    secrets:
+      - worker_password
+      - r2_raw_access_key_id
+      - r2_raw_secret_access_key
+      - source: r2_lake_write_access_key_id
+        target: r2_lake_access_key_id
+      - source: r2_lake_write_secret_access_key
+        target: r2_lake_secret_access_key
+
+  publish:
+    <<: *ingest
+    command: [publish]
+    mem_limit: 168m
+    memswap_limit: 336m
+    environment:
+      <<: *worker-env
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
+      GL_HEALTHCHECK_URL_FILE: /run/secrets/healthcheck_url
+    secrets:
+      - healthcheck_url
+      - worker_password
+      - source: r2_lake_read_access_key_id
+        target: r2_lake_access_key_id
+      - source: r2_lake_read_secret_access_key
+        target: r2_lake_secret_access_key
+      - r2_cdn_access_key_id
+      - r2_cdn_secret_access_key
+
+  cloudflared:
+    <<: *hardened
+    image: ${GL_EDGE_IMAGE:?the edge image, from prod.lock or a local build}
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # No `entrypoint:` here: the image's entrypoint is the role guard (apps/worker/Dockerfile),
+    # and the guard reads the lock, now.json and this node's database before cloudflared runs.
+    environment:
+      GL_NODE: ${GL_NODE:?this node's name, which its first boot writes to /etc/globalens/node.env}
+      GL_PROD_LOCK: /etc/globalens/prod.lock
+      GL_NOW_JSON: ${GL_NOW_JSON:?where the published now.json is read (see the top of this file)}
+      GL_DATABASE_URL: postgresql://readonly@postgres:5432/globalens
+      PGPASSWORD_FILE: /run/secrets/readonly_password
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+    secrets: [readonly_password, tunnel_token]
+    volumes:
+      - ../../prod.lock:/etc/globalens/prod.lock:ro
+
+volumes:
+  pgdata: {}
+
+secrets:
+  postgres_password:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/postgres_password
+  migrator_password:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/migrator_password
+  worker_password:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/worker_password
+  readonly_password:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/readonly_password
+  tunnel_token:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/tunnel_token
+  r2_raw_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_raw_access_key_id
+  r2_raw_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_raw_secret_access_key
+  r2_lake_write_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_write_access_key_id
+  r2_lake_write_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_write_secret_access_key
+  r2_lake_read_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_read_access_key_id
+  r2_lake_read_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_lake_read_secret_access_key
+  r2_cdn_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_access_key_id
+  r2_cdn_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_secret_access_key
+  healthcheck_url:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/healthcheck_url

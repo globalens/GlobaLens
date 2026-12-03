@@ -80,15 +80,7 @@
       "matchStrings": ["ARG MISE_VERSION=(?<currentValue>v\\S+)"],
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "jdx/mise"
-    },
-    {
-      "customType": "regex",
-      "description": "The PostgreSQL image of the SQL tests (ADR-0007), pinned by tag and digest in a Python file.",
-      "managerFilePatterns": ["/^db/tests/pg/.+\\.py$/"],
-      "matchStrings": [
-        "\"(?<depName>postgres):(?<currentValue>[^\"@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
-      ],
-      "datasourceTemplate": "docker"
+
     }
   ]
 }

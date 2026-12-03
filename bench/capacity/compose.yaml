@@ -1,0 +1,75 @@
+# Apply only to a fresh local benchmark project alongside node-paid/compose.yaml.
+networks:
+  default:
+    internal: true
+
+x-replay: &replay
+  image: ${GL_WORKER_IMAGE:?}
+  entrypoint: [globalens-entrypoint, python, /bench/replay.py]
+  restart: "no"
+  cgroup_parent: ${CAPACITY_GROUP:?}
+  read_only: true
+  cap_drop: !override [ALL]
+  security_opt: !override [no-new-privileges:true]
+  environment:
+    GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
+    PGPASSWORD_FILE: /run/secrets/worker_password
+  secrets: !override [worker_password]
+  volumes: !override
+    - store:/data/store
+    - ${CAPACITY_BENCH:?}:/bench:ro
+    - ${CAPACITY_STATE:?}:/state
+    - ${CAPACITY_FIXTURES:?}:/fixtures:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  poll:
+    <<: *replay
+    command: [poll]
+    mem_limit: ${CAPACITY_POLL_MIB:?}m
+    memswap_limit: ${CAPACITY_POLL_MEMSWAP:?}m
+  work:
+    <<: *replay
+    command: [work]
+    mem_limit: ${CAPACITY_WORK_MIB:?}m
+    memswap_limit: ${CAPACITY_WORK_MEMSWAP:?}m
+  publish:
+    <<: *replay
+    command: [publish]
+    mem_limit: ${CAPACITY_PUBLISH_MIB:?}m
+    memswap_limit: ${CAPACITY_PUBLISH_MEMSWAP:?}m
+  observer:
+    image: ${GL_WORKER_IMAGE:?}
+    entrypoint: [python, /bench/observe.py]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ${CAPACITY_BENCH:?}:/bench:ro
+      - ${CAPACITY_STATE:?}:/state
+      - type: bind
+        source: ${CAPACITY_CGROUP_PATH:?}
+        target: /measured
+        read_only: true
+        bind:
+          create_host_path: false
+  verify:
+    image: ${GL_WORKER_IMAGE:?}
+    entrypoint: [globalens-entrypoint, python, /bench/verify.py]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
+      PGPASSWORD_FILE: /run/secrets/worker_password
+    secrets: [worker_password]
+    volumes:
+      - store:/data/store:ro
+      - ${CAPACITY_BENCH:?}:/bench:ro
+      - ${CAPACITY_STATE:?}:/state:ro
+
+volumes:
+  store: {}
