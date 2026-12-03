@@ -22,6 +22,7 @@ test("settling shows linked city titles and leaves country titles behind their g
     return route.abort();
   });
   await page.goto("/");
+  await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible({timeout: 15_000});
   const list = page.getByRole("region",{name:"Headlines in the Lens"});
   const title = list.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(title).toHaveCount(1);
@@ -104,9 +105,10 @@ for (const reduced of [false, true]) {
       };
     });
     await page.goto("/");
+    const globe = page.getByRole("region",{name:"Interactive globe"});
+    await expect(globe).toBeVisible({timeout:15_000});
     const original = page.getByRole("link", {name:"Synthetic city dispatch"});
     await expect(original).toHaveCount(1);
-    const globe = page.getByRole("region",{name:"Interactive globe"});
     await globe.focus();
     // The HUD moves every frame. The share URL changes only after the pan settles.
     // Complete each pan until the 3,000 km cap is clear of the fixture at 30° E, 20° N.

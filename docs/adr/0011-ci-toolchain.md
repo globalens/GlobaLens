@@ -46,7 +46,7 @@ There was no bake-off, and no prior was written down before the first run, so no
 
   | Job | What it runs |
   |---|---|
-  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's |
+  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's. Build and verify the static export, run native Cloudflare Static Assets checks, then run the desktop and phone viewport suites against the same files |
   | `test` | `mise run test` on amd64 and arm64: every unit test (the GDELT contract tests among them) and the SQL tests against PostgreSQL 18 in a throwaway container (ADR-0007). The fixture-week check skips: the real week stays on the owner's machine |
   | `zizmor` | Every finding as an annotation; any high finding fails the job |
   | `osv-scanner` | Both lockfiles. A finding fails the job unless `.github/osv-scanner.toml` names it, with a reason and a date after which it fails again |
@@ -213,9 +213,7 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
 - *The review's first real run is unverified.* Its allow-list comes from the action's source,
   not from a run.
 
-**Waiting for task 12** (apps/web and its static export): size-limit, the third-party-script
-check, and the header and script-policy check on the built export. They join `ci.yml` as jobs
-that `ci-ok` needs.
+**Web release checks.** The existing x64 job runs `mise run web:check` on every candidate. The local Cloudflare Static Assets runtime verifies the exported bytes, routing and headers (ADR-0030). Playwright then opens the same export in the runner’s installed Chrome with one worker. This catches changes to headers, scripts, fonts, size budgets, accessibility, globe interaction and the linked headlines before the queue accepts the change. The private fixture week and reference Android measurements run separately. [Ubuntu runner browser inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers) · [Playwright CI guidance](https://playwright.dev/docs/ci#workers)
 
 **Rollback.** Delete a workflow file to remove it; delete `.github/renovate.json` or uninstall
 the app to stop Renovate. Nothing outside `.github/` depends on them, except the root package's

@@ -26,7 +26,8 @@ export interface NowDoc {
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
-function time(value: unknown): number | null {
+/** Validate whole-second UTC timestamps and return milliseconds since the epoch. */
+export function parseUtcTimestamp(value: unknown): number | null {
   if (typeof value !== "string" || !TIME.test(value)) return null;
   const ms = Date.parse(value);
   // Date.parse can roll invalid dates into the next month. Match the publisher's UTC seconds.
@@ -41,7 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function parseNow(value: unknown): NowDoc | null {
   if (!isRecord(value) || value["v"] !== NOW_VERSION) return null;
   const seq = value["seq"];
-  const writtenAt = time(value["written_at"]);
+  const writtenAt = parseUtcTimestamp(value["written_at"]);
   const manifest = value["manifest"];
   const streams = value["streams"];
   if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
@@ -54,8 +55,8 @@ export function parseNow(value: unknown): NowDoc | null {
       continue;
     }
     if (!isRecord(clock)) return null;
-    const stamp = time(clock["stamp"]);
-    const listedAt = time(clock["listed_at"]);
+    const stamp = parseUtcTimestamp(clock["stamp"]);
+    const listedAt = parseUtcTimestamp(clock["listed_at"]);
     if (stamp === null || listedAt === null) return null;
     clocks[name] = { stamp, listedAt };
   }

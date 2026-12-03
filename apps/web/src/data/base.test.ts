@@ -28,6 +28,12 @@ describe("dataPlaneBase: the data plane is chosen from the hostname at run time 
     }
   });
 
+  test("hosted data uses the HTTPS origin on its default port", () => {
+    for (const url of ["http://globalens.example-account.workers.dev/", "https://pr-42-globalens.example-account.workers.dev:8443/"]) {
+      expect(dataPlaneBase(new URL(url), CONFIGURED)).toBeNull();
+    }
+  });
+
   test("a local build reads /data/ on its own origin", () => {
     expect(dataPlaneBase(new URL("http://localhost:4321/?story=x"), CONFIGURED)).toBe("http://localhost:4321/data/");
     expect(dataPlaneBase(new URL("http://127.0.0.1:3000/"), UNSET)).toBe("http://127.0.0.1:3000/data/");

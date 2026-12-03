@@ -89,6 +89,9 @@ jobs:
       - name: Build the static site and check its headers, scripts, fonts and size budgets
         run: mise run web:check
 
+      - name: Verify the same export in the local Cloudflare Static Assets runtime
+        run: mise exec -- pnpm --filter @globalens/web exec playwright test --config playwright.hosting.config.ts
+
       - name: Run the desktop and phone viewport suites against that export
         env:
           GLOBALENS_BROWSER_CHANNEL: chrome
