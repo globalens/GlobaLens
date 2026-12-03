@@ -107,6 +107,10 @@ description = "The data plane's bytes and R2 writes against the P1 budgets: `mea
 depends = ["install"]
 run = "uv run --no-sync python bench/data_plane.py"
 
+[tasks."bench:lens-selection"]
+description = "Browser timing of the typed Lens selection and dedicated worker on a frozen publisher window"
+run = "node bench/lens-selection.mjs"
+
 [tasks."bench:title-settle"]
 description = "Cold title fetch bytes for two seeded samples on a loopback replay (bench/README.md)."
 depends = ["install"]

@@ -173,7 +173,7 @@ test("prefers the newest matching interval when an hourly index points to severa
     urls.push(String(input));
     return new Response(input === base + indexKey ? index : new Uint8Array(data));
   });
-  const query = new LensQuery(base, [hourly], cap, () => vectors, fetcher);
+  const query = new LensQuery(base, [hourly], cap, () => vectors.subarray(0, 6), fetcher);
   await query.next(new AbortController().signal);
   expect(urls).toEqual([base + indexKey, base + newerKey, base + olderKey]);
 });
