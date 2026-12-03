@@ -19,6 +19,10 @@ describe("the closed-window operations report", () => {
     expect(
       percent(report.streams.english.grid_30m, report.streams.english.expected),
     ).toBe("33.3%");
+    expect(percent(665, 672)).toBe("98.958%");
+    expect(percent(598, 604)).toBe("99.007%");
+    expect(percent(593, 599)).toBe("98.998%");
+    expect(percent(99, 100)).toBe("99%");
     expect(percent(0, 4)).toBe("0%");
     expect(percent(0, 0)).toBeNull();
     expect(report.streams.translated.observed_p50_s).toBeNull();

@@ -118,6 +118,14 @@ const percentage = new Intl.NumberFormat("en", {
   style: "percent",
   maximumFractionDigits: 1,
 });
+const nearTarget = new Intl.NumberFormat("en", {
+  style: "percent",
+  maximumFractionDigits: 3,
+});
 export function percent(n: number, expected: number) {
-  return expected === 0 ? null : percentage.format(n / expected);
+  if (expected === 0) return null;
+  const ratio = n / expected;
+  // A one-decimal display can put a missed seven-day target exactly on 99%.
+  const format = Math.round(ratio * 1_000) === 990 ? nearTarget : percentage;
+  return format.format(ratio);
 }

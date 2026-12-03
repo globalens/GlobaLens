@@ -13,7 +13,7 @@ export const statsCopy = {
   thirty: "Published within 30 minutes",
   day: "Published within 24 hours",
   gridNote:
-    "Deadlines run from each scheduled GDELT interval. Expected counts include missing intervals and exclude documented gaps. The end of the reporting window is exclusive.",
+    "This ledger report (v1) excludes recorded gaps from both percentages. Other missing intervals count as misses. Deadlines run from the scheduled stamp. The window ends just before the displayed end time.",
   noExpected: "No expected intervals",
   noLag: "No sample",
   lag: "Observed publication lag",
@@ -21,7 +21,7 @@ export const statsCopy = {
   median: "Median",
   p95: "95th percentile",
   lagNote:
-    "Time from local discovery of a GDELT file to publication on GlobaLens.",
+    "Time from local discovery of a GDELT file to its recorded publication in the ledger.",
   publisher: "Publisher activity",
   passes: "Completed passes",
   measured: "Passes with measurements",
