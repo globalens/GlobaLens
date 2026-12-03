@@ -2,7 +2,7 @@
 // guessed from the time-zone offset, painted before React loads.
 import { expect, test } from "@playwright/test";
 
-import { serveNow, nowJson, withoutWebGL2 } from "./support";
+import { visibleMap, serveNow, nowJson, withoutWebGL2 } from "./support";
 
 for (const [zone, file, lon] of [
   ["Europe/Kyiv", "e030.svg", "30"],
@@ -59,23 +59,18 @@ test("the SVG globe paints in under a second on a throttled phone-like connectio
   expect(painted).toBeLessThan(1000);
 });
 
-test("the globe is centred in the area the panel or drawer leaves", async ({ page }, info) => {
+test("the globe is centred in the area the panel or drawer leaves", async ({ page }) => {
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   const box = await page.locator("#gl-first-paint").boundingBox();
   if (!box) throw new Error("the globe image has no box");
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  if (info.project.name === "desktop") {
-    // Frame 1: top bar 44 px, panel 360 px; ring 160 px at 3,000 km gives a 353 px radius.
-    expect(centre.x).toBeCloseTo(360 + (1440 - 360) / 2, 0);
-    expect(centre.y).toBeCloseTo(44 + (900 - 44) / 2, 0);
-    expect(box.width).toBeCloseTo(2.16 * 352.68, 0);
-  } else {
-    // Frame 3, detent 1: top bar 48 px, drawer 120 px; ring 104 px gives a 229 px radius.
-    expect(centre.x).toBeCloseTo(195, 0);
-    expect(centre.y).toBeCloseTo(48 + (844 - 48 - 120) / 2, 0);
-    expect(box.width).toBeCloseTo(2.16 * 229.24, 0);
-  }
+  const visible = await visibleMap(page);
+  expect(Math.abs(centre.x - visible.x)).toBeLessThan(1);
+  expect(Math.abs(centre.y - visible.y)).toBeLessThan(1);
+  // Include the SVG atmosphere so the initial whole planet fits above the newspaper.
+  expect(box.height).toBeLessThanOrEqual(visible.height);
+  expect(box.width).toBeLessThanOrEqual(visible.width);
 });
 
 // The hook task 13 crossfades into: when its first WebGL frame is drawn it calls setWebGL("ready"),

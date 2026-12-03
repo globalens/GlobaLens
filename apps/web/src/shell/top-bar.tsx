@@ -55,7 +55,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   const copy = strings.controls;
   const oldEdition = clock.latest !== null && nowMs - clock.latest >= 86_400_000;
   const dateLabel = oldEdition && clock.latest !== null
-    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(clock.latest)
+    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(clock.latest)
     : null;
   const warning = warnings[0];
   let notice: string | undefined;

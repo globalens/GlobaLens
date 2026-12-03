@@ -4,9 +4,9 @@
  */
 .app {
   --gl-inset-top: var(--layout-top-bar);
-  --gl-inset-left: var(--layout-panel);
-  --gl-inset-bottom: 0px;
-  --gl-ring: 160px;
+  --gl-inset-left: 0px;
+  --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
+  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .197), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
   --gl-crossfade: 400ms;
 
@@ -16,9 +16,8 @@
 
 @media (max-width: 767px) {
   .app {
-    --gl-inset-left: 0px;
-    --gl-inset-bottom: 120px;
-    --gl-ring: 104px;
+    --gl-inset-bottom: round(nearest, 31dvh, 2px);
+    --gl-ring: min(19vw, 15dvh, 104px);
   }
 
   .app[data-detent="half"] {
@@ -156,7 +155,7 @@
   pointer-events: auto;
 }
 .legend summary {
-  min-height: 32px;
+  min-height: 38px;
   align-content: center;
   cursor: pointer;
   font: var(--type-micro);
@@ -172,7 +171,7 @@
 
 @media (max-width: 1100px) {
   .mapControls {
-    inset-block-start: 48px; /* The language controls sit over the map at these widths. */
+    inset-block-start: 8px;
     grid-template-areas: "key coords" "credits credits";
     grid-template-columns: minmax(0, 1fr) max-content;
   }

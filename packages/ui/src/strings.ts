@@ -76,6 +76,8 @@ export const strings = {
   panel: {
     label: "In the Lens",
     eyebrow: "In the Lens",
+    radius: "Within about {radius} km",
+    local: "Nearby news",
     expand: "Show more of the list",
     more: "Show more ↑",
     less: "Show less ↓",

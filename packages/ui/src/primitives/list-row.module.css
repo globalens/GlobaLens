@@ -128,51 +128,22 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .source dt { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-2); }
 .source dd { margin: 0; }
 
-@media (max-width: 767px) {
-  [data-detent="peek"] .row { padding-block: 6px; }
-  [data-detent="peek"] .title {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  /* Ellipsis clips the normal out-of-box hit area. Expand the link itself
-     into the row padding, keeping the original line and metadata in place. */
-  [data-detent="peek"] a.title {
-    --hit-pad: max(0px, (var(--layout-target-min) - 1lh) / 2);
-    padding-block: var(--hit-pad);
-    margin-block: calc(-1 * var(--hit-pad));
-  }
-  [data-detent="peek"] .copies { margin-block-start: 4px; }
-}
-@media (max-width: 767px) {
-  [data-detent="peek"] .row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 8px;
-    align-items: center;
-  }
-  [data-detent="peek"] .title { grid-column: 1 / -1; }
-  [data-detent="peek"] .meta,
-  [data-detent="peek"] .copies { margin: 0; }
-  [data-detent="peek"] .meta bdi:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-
-@media (max-width: 767px) {
-  [data-detent="half"] .meta,
-  [data-detent="full"] .meta { flex-wrap: wrap; }
-  [data-detent="half"] .meta bdi,
-  [data-detent="full"] .meta bdi { min-width: 0; overflow-wrap: anywhere; }
-}
-
 @media (min-width: 768px) {
   .row { padding: 14px 22px; }
   .title { font-size: 17px; line-height: 1.42; }
-  .row:first-child .title { font-size: 23px; line-height: 1.28; }
+  .row:first-child .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
 }
 .meta { gap: 4px 8px; flex-wrap: wrap; font: var(--type-caption); letter-spacing: normal; }
 .meta bdi { min-width: 0; overflow-wrap: anywhere; }
 .lang { border: 0; padding: 0; font: var(--type-micro); }
 .lang::after { content: "·"; margin-inline-start: 6px; }
 @media (max-width: 767px) {
-  [data-detent="peek"] .meta { flex-wrap: nowrap; }
+  .row { padding: 10px 14px; }
+  .row:first-child .title { font-size: 18px; line-height: 1.33; }
 }
+
+/* The system family supplies each locale's Han glyphs without a CJK font download. */
+.title:lang(ja) { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; }
+.title:lang(ko) { font-family: AppleMyungjo, Batang, "Noto Serif CJK KR", serif; }
+.title:lang(zh) { font-family: "Songti SC", SimSun, "Noto Serif CJK SC", serif; }
+.title:lang(zh-Hant), .title:lang(zh-TW), .title:lang(zh-HK) { font-family: "Songti TC", PMingLiU, "Noto Serif CJK TC", serif; }

@@ -65,7 +65,7 @@ for (const scenario of cases) {
       await expect(page.getByText("Couldn’t update coverage. Showing the previous window.")).toBeAttached();
     }
     const drawer = page.getByRole("complementary", {name: "In the Lens"});
-    expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBe(120);
+    expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
     // Locator.tap scrolls its target into view. Check the visible text and the 32px
     // pointer target first, then use screen coordinates as a reader would.
     const target = await original.evaluate(el => {

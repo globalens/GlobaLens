@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { warmPixelsAt, withoutWebGL2 } from "./support";
+import { visibleMap, warmPixelsAt, withoutWebGL2 } from "./support";
 
-test("number keys filter city lights and area headlines without rereading the point shard", async ({page}, info) => {
+test("number keys filter city lights and area headlines without rereading the point shard", async ({page}) => {
   await page.clock.setFixedTime(new Date("2026-11-30T00:09:00Z"));
   const pointReads: string[] = [];
   const titleReads: string[] = [];
@@ -21,11 +21,7 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect(details).not.toHaveAttribute("open", "");
   const reads = pointReads.length, titles = titleReads.length;
   expect(reads).toBeGreaterThan(0);
-  const size = page.viewportSize();
-  if (!size) throw new Error("missing viewport");
-  const mobile = info.project.name === "phone";
-  const x = mobile ? size.width/2 : (size.width+360)/2;
-  const y = mobile ? (size.height+48-120)/2 : (size.height+44)/2;
+  const {x, y} = await visibleMap(page);
   const hasLight = async () => (await warmPixelsAt(page,x,y)) > 2;
   await expect.poll(hasLight).toBe(true);
   await page.keyboard.press("2");

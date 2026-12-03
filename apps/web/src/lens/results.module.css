@@ -8,3 +8,12 @@
 .group > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-top: 1px solid var(--color-divider); color: var(--color-text-2); background: var(--color-surface-2); font: var(--type-micro); text-align: start; cursor: pointer; }
 .group > button span:last-child { margin-inline-start: auto; }
 .group > button:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: -2px; }
+/* Source and tab order follow the newspaper from left to right, then down. */
+@media (min-width: 768px) {
+  .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rows > li { border-block-start: 0; border-block-end: 1px solid var(--color-divider); border-inline-end: 1px solid var(--color-divider); }
+}
+@media (min-width: 1200px) {
+  .rows { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .rows > li:first-child { grid-row: span 2; }
+}
