@@ -58,3 +58,7 @@ __pycache__
 
 # Render spike (lab/p1-render/prereg.md §4.3): the sample and its raw GDELT files are rebuilt, never committed
 lab/p1-render/data/
+
+# Local data plane (P1 task 18): packages/basemap/build/build.sh writes the basemap files here,
+# laid out like the cdn bucket, with a download cache and the build's reports. Never committed.
+.data/
