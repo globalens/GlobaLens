@@ -154,7 +154,6 @@ export function Shell({ children }: { children?: ReactNode }) {
           cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
         {children}
       </Panel>
-      {!reading && <Attribution />}
     </>
   );
 }

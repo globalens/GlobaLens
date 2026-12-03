@@ -5,6 +5,7 @@ import { strings } from "@globalens/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
+import { Attribution } from "../shell/attribution";
 import type { mountMap } from "./interactive-map";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
@@ -92,16 +93,19 @@ export function GlobeStage() {
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
           <small>{strings.globe.auto}</small>
         </div>}
-        {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
-          {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
-        </div>}
-        <details ref={legend} className={styles.legend} hidden={webgl !== "ready"}>
-          <summary>{strings.globe.key}</summary>
-          <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
-          <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
-          <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
-            {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
-        </details>
+        <div className={styles.mapControls}>
+          {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
+            {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
+          </div>}
+          <details ref={legend} className={styles.legend} hidden={webgl !== "ready"}>
+            <summary>{strings.globe.key}</summary>
+            <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
+            <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
+            <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
+              {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
+          </details>
+          {!reading && <Attribution />}
+        </div>
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
         {webgl === "ready" && mapMode === "own-only" && <p className={styles.notice}>{strings.globe.coarse}</p>}
       </div>

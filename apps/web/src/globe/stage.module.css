@@ -60,7 +60,7 @@
   visibility: hidden;
 }
 
-.stage[inert] .legend { display: none; }
+.stage[inert] .mapControls { display: none; }
 
 .stage .webgl {
   transform: translate(calc(var(--gl-inset-left) / 2), calc((var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));
@@ -100,7 +100,6 @@
 }
 .app[data-webgl="ready"] .ring { visibility: visible; }
 .hud, .coords, .notice {
-  position: absolute;
   border-radius: 4px;
   padding: 3px 7px;
   background: var(--color-canvas);
@@ -108,9 +107,16 @@
   font: var(--type-data);
   font-variant-numeric: tabular-nums;
 }
-.hud { top: calc(50% + .71 * var(--gl-ring)); left: calc(50% + .71 * var(--gl-ring)); color: var(--color-lens-300); }
+.hud, .notice { position: absolute; }
+.hud {
+  /* Keep the radius near the ring while leaving room for the map footer on short views. */
+  top: clamp(0px, calc(50% + .71 * var(--gl-ring)), calc(100% - 104px));
+  left: min(calc(50% + .71 * var(--gl-ring)), calc(100% - 136px));
+  right: 8px;
+  width: fit-content;
+  color: var(--color-lens-300);
+}
 .hud small { color: var(--color-text-3); text-transform: uppercase; margin-left: 6px; }
-.coords { left: 8px; bottom: 26px; }
 .notice { left: 8px; top: 4px; }
 
 
@@ -123,12 +129,23 @@
   mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 5px));
 }
 
-.legend {
+.mapControls {
   position: absolute;
-  inset-inline-start: 16px;
-  inset-block-end: 14px;
-  width: max-content;
-  max-width: calc(100% - 32px);
+  inset: 8px 16px 14px;
+  display: grid;
+  grid-template-areas: "key coords" "key credits";
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.coords { grid-area: coords; justify-self: end; }
+.legend {
+  grid-area: key;
+  justify-self: start;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  overflow: auto;
   z-index: 1;
   border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
@@ -152,10 +169,17 @@
 .disc { border-radius: 100%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); transform: scale(.58); }
 .wash { border-radius: 30%; background: var(--color-att-1); }
 .noPoint { border-bottom: 1px dashed var(--color-text-3); transform: translateY(-4px); }
-.coords { inset-inline-start: auto; inset-inline-end: 16px; inset-block-end: 42px; }
+
+@media (max-width: 1100px) {
+  .mapControls {
+    inset-block-start: 48px; /* The language controls sit over the map at these widths. */
+    grid-template-areas: "key coords" "credits credits";
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+}
 
 @media (max-width: 767px) {
-  .legend { inset-inline-start: 8px; inset-block-end: 31px; padding-inline: 8px; }
-  .coords { inset-inline-end: 8px; inset-block-end: 34px; }
+  .mapControls { inset-inline: 8px; inset-block-end: 8px; }
+  .legend { padding-inline: 8px; }
   .notice { font-size: 11px; }
 }
