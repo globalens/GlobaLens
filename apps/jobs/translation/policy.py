@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from urllib.parse import quote, urlsplit
 
 from .gloss import OutletPolicy, allowed
 from .input import Title
+
+log = logging.getLogger(__name__)
 
 _RESERVATION = re.compile(
     r"\bai-input\s*=\s*no\b|\btdm[-_ ]?(?:rep|reservation)\b|^\s*(?:license|rsl)\s*:"
@@ -86,11 +89,21 @@ class Policies:
         self.today = today
         self.outlets: dict[str, OutletPolicy] = {}
         self.rules: dict[str, list[Rule]] = {}
-        for host, record in json.loads(source.read_text()).items():
-            if type(record["reserved"]) is not bool:
-                raise ValueError("reserved must be a boolean")
-            text = _snapshot(source.parent, record["robots"], record["sha256"])
-            headers = _snapshot(source.parent, record["headers"], record["headers_sha256"])
+        try:
+            records = json.loads(source.read_text()).items()
+        except (OSError, ValueError, AttributeError) as error:
+            log.warning("Withholding translations: policy document %s", type(error).__name__)
+            return
+        for host, record in records:
+            try:
+                if type(record["reserved"]) is not bool:
+                    raise ValueError("reserved must be a boolean")
+                checked_on = date.fromisoformat(record["checked_on"])
+                text = _snapshot(source.parent, record["robots"], record["sha256"])
+                headers = _snapshot(source.parent, record["headers"], record["headers_sha256"])
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                log.warning("Withholding translations for a publisher: %s", type(error).__name__)
+                continue
             if not re.search(r"^\s*user-agent\s*:", text, re.I | re.M):
                 continue
             status = re.findall(r"^HTTP/\S+\s+(\d{3})\b", headers, flags=re.I | re.M)
@@ -98,7 +111,7 @@ class Policies:
                 continue
             self.rules[host] = _rules(text)
             reserved = record["reserved"] or bool(_RESERVATION.search(text + "\n" + headers))
-            self.outlets[host] = OutletPolicy(reserved, date.fromisoformat(record["checked_on"]))
+            self.outlets[host] = OutletPolicy(reserved, checked_on)
 
     def permits(self, title: Title) -> bool:
         return allowed(title.host, self.outlets, self.today) and _permits_url(

@@ -53,3 +53,14 @@ The ordinary guarded `python -m worker publish` process can read this file throu
 ## Human review
 
 Generate a private offline worksheet with `python -m apps.jobs.translation.review --drafts "$PRIVATE/es.jsonl" --out "$PRIVATE/review.html"`. It samples each language by a deterministic digest of the input without filtering by output quality. Open the file locally, enter individual judgments and export them before closing. The JSON export contains hashes and decisions only. Publication still checks the exact current output, its surface validation and the publisher policy.
+
+## Repeating local preparation
+
+An existing local job runner can use one invocation per new loaded cut. Give it the complete set of immutable facts files to cover, the desired models, the current reviewed policies, the review decisions and a private state directory. The catalogue is written to `$PRIVATE/state/catalogue.json`.
+
+```sh
+python -m apps.jobs.translation --interval "$FACTS_FILE" --policies "$PRIVATE/policies.json" prepare \
+  --models "$PRIVATE/models" --languages es fr --state "$PRIVATE/state" --review "$PRIVATE/review.json"
+```
+
+The job serializes concurrent runs for one state directory. It keeps only eligible original/output pairs for the selected cut and current model revisions. Unchanged titles reuse stored work. Revoking an outlet or removing a review updates the catalogue before any new model inference begins. A retry can reuse the retained drafts. Missing or unreadable policy documents withhold all translations. A corrupt or missing individual publisher snapshot withholds that publisher. The command also accepts the current `--source` replay. It installs no timer.

@@ -52,8 +52,16 @@ _LOOP = re.compile(r"\b(\w+(?:\s+\w+){0,2})\b(?:\s+\1\b){3,}", re.I)
 _NUMBER = re.compile(r"\d+")
 
 
+def _numbers(text: str) -> list[str]:
+    # A script change may replace Bengali or Arabic-Indic digits with Western digits.
+    return sorted(
+        "".join(str(unicodedata.decimal(c)) for c in match) for match in _NUMBER.findall(text)
+    )
+
+
 def valid_output(title: str, candidate: str) -> bool:
     """A conservative surface filter. Semantic adequacy is evaluated separately."""
+    source_width = sum(2 if unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in title)
     if (
         not candidate
         or len(candidate) > MAX_CHARS
@@ -61,11 +69,11 @@ def valid_output(title: str, candidate: str) -> bool:
         or title.casefold() == candidate.casefold()
         or _UNSAFE.search(candidate)
         or _LOOP.search(candidate)
-        or len(candidate) > max(40, len(title) * 4)
+        or len(candidate) > max(40, source_width * 4)
     ):
         return False
     # Changing an identifier or a quantity is a frequent misleading headline error.
-    if sorted(_NUMBER.findall(candidate)) != sorted(_NUMBER.findall(title)):
+    if _numbers(candidate) != _numbers(title):
         return False
     letters = [c for c in candidate if c.isalpha()]
     return bool(

@@ -58,3 +58,12 @@ def test_a_changed_model_input_or_output_requires_new_review():
         changed: list[str] = list(args)
         changed[index] += "!"
         assert review_key(*changed) != key
+
+
+def test_output_length_uses_source_writing_system_and_preserves_unicode_digits():
+    assert valid_output("বইমেলায় ২৩টি বই", "There are 23 books at the book fair")
+    assert not valid_output("বইমেলায় ২৩টি বই", "There are 32 books at the book fair")
+    assert valid_output("图书馆将延长开放时间", "The public library will extend its opening hours")
+    assert not valid_output(
+        "图书馆将延长开放时间", "The public library will extend its opening hours " * 5
+    )
