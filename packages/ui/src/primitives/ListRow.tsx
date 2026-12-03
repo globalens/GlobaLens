@@ -1,5 +1,6 @@
 import { directionOf } from "../lang";
 import { copiesLabel, strings } from "../strings";
+import { readerStrings } from "../reader-strings";
 import { Time } from "./Time";
 import styles from "./list-row.module.css";
 
@@ -20,6 +21,13 @@ export interface ListRowProps {
   at: number;
   now: number;
   timeZone?: string | undefined;
+  lead?: boolean;
+  selected?: boolean;
+  mapLabel?: string | undefined;
+  languages?: readonly string[] | undefined;
+  gloss?: {text:string; rough:boolean} | undefined;
+  onHighlight?: ((active:boolean) => void) | undefined;
+  onMap?: (() => void) | undefined;
   onCopiesOpen?: (() => void) | undefined;
   copies?: { copies: number; outlets: number; byOutlet?: readonly OutletCopies[] | undefined } | undefined;
 }
@@ -34,13 +42,18 @@ function httpUrl(href: string): string | null {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, mapLabel, languages, gloss, onHighlight, onMap }: ListRowProps) {
   const dir = directionOf(lang);
   const link = httpUrl(href);
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
   return (
-    <li className={styles.row}>
+    <li className={styles.row} data-map-selected={selected || undefined}
+      onPointerEnter={event => {if (event.pointerType === "mouse") onHighlight?.(true);}}
+      onPointerLeave={() => onHighlight?.(false)}
+      onFocus={() => onHighlight?.(true)}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlight?.(false); }}>
+      {lead && <span className={styles.lead}>{readerStrings.lead}</span>}
       {link ? (
         <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
           {original}
@@ -50,6 +63,8 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           {original}
         </span>
       )}
+      {gloss && <p className={styles.gloss} lang="en" dir="ltr">{gloss.text}
+        <small>{gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       <div className={styles.meta}>
         <span className={styles.lang}>{lang}</span>
         <bdi>{outlet}</bdi>
@@ -69,6 +84,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           <summary className={styles.copies}><span>{label}</span></summary>
           <div className={styles.breakdown}>
             <div>{strings.headlines.loadedCopies}</div>
+            {languages && languages.length > 1 && <p>{languages.length} {readerStrings.inLanguages} · <bdi>{languages.join(", ")}</bdi></p>}
             <dl>
               {copies.byOutlet.map(source => (
                 <div key={source.outlet} className={styles.source}>
@@ -82,6 +98,9 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           </div>
         </details>
       ) : <span className={styles.copies}>{label}</span>)}
+      {onMap && <button className={styles.locate} type="button" onClick={onMap}>
+        <span aria-hidden="true">◎ </span>{mapLabel ?? readerStrings.onMap}
+      </button>}
     </li>
   );
 }

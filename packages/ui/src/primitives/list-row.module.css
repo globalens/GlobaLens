@@ -163,3 +163,10 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
   [data-detent="half"] .meta bdi,
   [data-detent="full"] .meta bdi { min-width: 0; overflow-wrap: anywhere; }
 }
+
+.lead {display:block; font:var(--type-caption); letter-spacing:.06em; margin-block-end:5px;}
+.gloss {color:inherit; font:var(--type-body); line-height:1.4; margin:5px 0;}
+.gloss small {display:block; font-size:.76em; opacity:.85;}
+.locate {align-self:flex-start; justify-self:start; background:transparent; color:inherit; cursor:pointer;
+  border:0; padding:4px 0; font:var(--type-caption); text-align:start; text-decoration:underline; text-underline-offset:3px;}
+.row[data-map-selected] {box-shadow:inset 3px 0 currentColor;}

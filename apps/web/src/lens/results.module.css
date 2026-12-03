@@ -8,3 +8,5 @@
 .group > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-top: 1px solid var(--color-divider); color: var(--color-text-2); background: var(--color-surface-2); font: var(--type-micro); text-align: start; cursor: pointer; }
 .group > button span:last-child { margin-inline-start: auto; }
 .group > button:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: -2px; }
+
+.topic {font:inherit;background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:4px 8px;cursor:pointer;}

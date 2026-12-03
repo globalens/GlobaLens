@@ -3,6 +3,7 @@ import type { OutletCopies } from "@globalens/ui";
 
 export interface RankedTitle extends CityTitle {
   proximity: number;
+  distanceKm?: number;
   copies: number;
   outlets: number;
   languages: readonly number[];
@@ -11,6 +12,7 @@ export interface RankedTitle extends CityTitle {
 
 interface Group {
   representative: CityTitle;
+  distanceKm: number | undefined;
   proximity: number;
   count: number;
   languages: Set<number>;
@@ -58,7 +60,7 @@ export class StoryGroups {
 
   get size() { return this.#groups.size; }
 
-  add(row: CityTitle, proximity = 0) {
+  add(row: CityTitle, proximity = 0, distanceKm?: number) {
     const id = row.iv + "/" + row.key;
     if (this.#identities.has(id)) return;
     this.#identities.add(id);
@@ -86,7 +88,7 @@ export class StoryGroups {
         }
       }
       if (!group) {
-        group = {representative:row, proximity, count:0, outlets:new Map(), languages:new Set(), words, anchors};
+        group = {representative:row, proximity, distanceKm, count:0, outlets:new Map(), languages:new Set(), words, anchors};
         this.#groups.add(group);
         if (words.length >= 7) {
           for (const anchor of anchors) {
@@ -106,6 +108,7 @@ export class StoryGroups {
     if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {
       group.representative = row;
       group.proximity = proximity;
+      group.distanceKm = distanceKm;
     }
     const outlet = row.outlet.trim();
     const previous = group.outlets.get(outlet);
@@ -116,8 +119,8 @@ export class StoryGroups {
   }
 
   ranked(): RankedTitle[] {
-    return [...this.#groups].map(({representative, proximity, count, languages, outlets}) => ({
-      ...representative, proximity, copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
+    return [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
+      ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
         b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))}),

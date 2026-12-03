@@ -16,7 +16,7 @@ export interface TitleEntry {
   data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell" | "lang">; areas?: DecodedPointShard["areas"] };
   titles: WindowTitles;
 }
-type Selection = { kind: "city"; hits: Map<string, number>; cells: readonly number[] } | { kind: "area"; area: AreaCode };
+type Selection = { kind: "city"; hits: Map<string, number>; vectors:Float32Array; cap:LensCap; cells: readonly number[] } | { kind: "area"; area: AreaCode };
 interface Group { locator: WindowTitles; selection: Selection; refs?: Ref[] }
 export interface LensPage { rows: RankedTitle[]; more: boolean }
 
@@ -88,7 +88,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       for (let i = 0; i < key.length; i++) {
         if ((language === null || lang[i] === language) && containsRow(cap, vectors, i)) {
           const proximity = containsRow(local, vectors, i) ? 0 : containsRow(nearby, vectors, i) ? 1 : 2;
-          hits.set(`${iv[i]}/${key[i]}`, proximity);
+          hits.set(`${iv[i]}/${key[i]}`, i);
           const cellId = cell[i] as number;
           proximityByCell.set(cellId, Math.min(proximity, proximityByCell.get(cellId) ?? 2));
           const interval = iv[i] as number;
@@ -99,7 +99,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       if (hits.size) {
         // Hour compaction combines four intervals. Producer rows within an hour arrive oldest first.
         const cells = [...latestByCell].sort((a, b) => (proximityByCell.get(a[0]) ?? 2) - (proximityByCell.get(b[0]) ?? 2) || b[1] - a[1] || a[0] - b[0]).map(([id]) => id);
-        this.#groups.push({ locator: entry.titles, selection: { kind: "city", hits, cells } });
+        this.#groups.push({ locator: entry.titles, selection: { kind: "city", hits, cells, vectors, cap } });
       }
     }
   }
@@ -113,13 +113,23 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     return reader;
   }
 
-  #add(rows: CityTitle[], hits?: ReadonlyMap<string,number>): void {
+  #add(rows: CityTitle[], selection?: Extract<Selection,{kind:"city"}>): void {
     for (const row of rows) {
       if (this.#language !== null && row.lang !== this.#language) continue;
-      if (!this.#match(row.title)) continue;
-      const proximity = hits?.get(`${row.iv}/${row.key}`);
-      if (hits && proximity === undefined) continue;
-      this.#hits.add(row, proximity);
+      if (!this.#match(row.title, row.gloss?.text)) continue;
+      if (!selection) {this.#hits.add(row); continue;}
+      const hit = selection.hits.get(`${row.iv}/${row.key}`);
+      if (hit === undefined) continue;
+      const {vectors, cap} = selection;
+      const i = 3 * hit;
+      const dx = (vectors[i] as number) - cap.center[0];
+      const dy = (vectors[i+1] as number) - cap.center[1];
+      const dz = (vectors[i+2] as number) - cap.center[2];
+      const chordSquared = dx*dx + dy*dy + dz*dz;
+      const distance = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(chordSquared) / 2));
+      const proximity = distance <= 75 && chordSquared <= cap.chordSquared / 9 ? 0 :
+        distance <= 450 && chordSquared <= cap.chordSquared / 2 ? 1 : 2;
+      this.#hits.add(row, proximity, Math.round(distance));
     }
   }
 
@@ -186,7 +196,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
             row.kind === selection.area.kind && row.code === selection.area.code
           ));
         } else {
-          this.#add(decodeCityTitles(bytes, ref.rows), selection.hits);
+          this.#add(decodeCityTitles(bytes, ref.rows), selection);
         }
         this.#cache?.remember(kind, ref, bytes);
         group.refs.splice(i, 1);

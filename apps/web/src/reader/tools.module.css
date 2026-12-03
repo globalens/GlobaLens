@@ -1,0 +1,30 @@
+.tools { display:flex; align-items:center; gap:clamp(2px,1vw,12px); }
+.tools > button { background:none; color:inherit; border:0; border-radius:3px; padding:6px; font:inherit; cursor:pointer; }
+.tools > button:hover { text-decoration:underline; text-underline-offset:4px; }
+.dialog { box-sizing:border-box; color-scheme:dark; width:min(390px,calc(100vw - 24px)); max-height:85dvh;
+  overflow:auto; border:1px solid var(--color-border-control); border-radius:8px; padding:20px;
+  color:var(--color-text-1); background:var(--color-surface-1); font:var(--type-body); box-shadow:0 20px 80px #0008; }
+.dialog::backdrop { background:#030509a3; }
+.dialog header, .timeHead, .timeActions {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;}
+.dialog h2 {margin:0; font:var(--type-headline); }
+.dialog h3 {font:var(--type-caption); color:var(--color-text-2); margin:16px 0 4px;}
+.dialog header {margin-bottom:14px;}
+.dialog button,.dialog select {font:inherit; color:inherit; background:var(--color-surface-2);
+  border:1px solid var(--color-border-control); padding:6px 9px; border-radius:4px; min-height:36px; cursor:pointer;}
+.dialog button:hover {border-color:var(--color-lens-500);}
+.dialog button:disabled {opacity:.45;cursor:default;}
+.dialog header button {font-size:20px;line-height:1; min-width:36px;}
+.dialog p {color:var(--color-text-2);}
+.search {font:inherit;width:100%;padding:10px 12px;color:inherit;border:1px solid var(--color-border-control); background:var(--color-canvas);border-radius:3px;}
+.dialog input[readonly] {margin-bottom:12px;}
+.dialog [role=status] {margin-inline-start:8px;}
+.dialog .places {list-style:none;margin:0;padding:0;}
+.places li + li {border-block-start:1px solid var(--color-border-subtle);}
+.places button {width:100%;border:0;background:none;display:flex; align-items:center; justify-content:space-between;text-align:start;}
+.places button:hover {background:var(--color-surface-2);}
+.findTopic {max-width:100%;overflow-wrap:anywhere; text-align:start;}
+.timeline input[type=range] {width:100%;accent-color:var(--color-lens-500); margin:12px 0;min-height:24px;}
+@media (max-width:480px) { .tools {gap:0;} .tools > button {font-size:12px;min-height:36px;} }
+
+.dialog[data-tool=timeline] { position:fixed; inset-block-start:calc(var(--gl-inset-top, 48px) + 6px); inset-inline:0;
+  inset-block-end:auto; margin:0 auto; z-index:14; }

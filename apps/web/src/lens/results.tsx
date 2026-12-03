@@ -1,9 +1,11 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { langByIndex, ListRow, strings } from "@globalens/ui";
+import { langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { selectTopic, useTopic } from "../reader/use-topic";
+import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
 import { TitleCache } from "./title-cache";
@@ -42,6 +44,8 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, onCopiesOpen}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
+  const {highlightStory,pickedStory,showStoryOnMap,webgl,setDetent,reading} = useGlobeStage();
+  const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
@@ -89,7 +93,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -99,17 +103,24 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       abort.abort();
       active.current = null;
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic]);
 
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
-          {display.map(row => (
+          {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={langByIndex(row.lang)?.tag ?? "und"} at={row.t * 60_000} now={clock}
-              onCopiesOpen={onCopiesOpen}
+              lead={!area && index === 0} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
+              gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
+              onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
+              mapLabel={row.distanceKm === undefined ? undefined : readerStrings.onMap + " · " + row.distanceKm.toLocaleString() + " km"}
+              onMap={area || webgl !== "ready" ? undefined : () => {
+                if (reading) setDetent("half");
+                showStoryOnMap(row);
+              }} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
         </ul>
@@ -125,7 +136,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       )}
       {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
       {!moving && status === "ready" && page && !page.rows.length && (
-        <p role="status">{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
+        <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
@@ -139,13 +150,17 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 }
 
 export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
+  const topic = useTopic();
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
     <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
-      <ResultsPage key={view.language ?? "all"} {...view} cache={cache} />
+      {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
+        {readerStrings.topic} · <bdi>{topic}</bdi> ×
+      </button>}
+      <ResultsPage key={String(view.language) + "/" + topic} {...view} cache={cache} />
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
