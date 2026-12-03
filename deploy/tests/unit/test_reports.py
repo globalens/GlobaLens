@@ -244,3 +244,48 @@ def test_auth_error_is_distinct_from_missing_and_each_role_has_only_its_own_secr
         assert "/var/run/docker.sock" not in str(service)
         assert service["environment"]["GL_PROD_LOCK"] == "/etc/globalens/deploy/prod.lock"
         assert "../..:/etc/globalens/deploy:ro" in service["volumes"]
+
+
+def test_stats_delivery_reads_old_reports_and_preserves_full_grid_counts() -> None:
+    body = json.loads((ROOT / "tests/fixtures/stats/operations.json").read_text())
+    for stream in body["streams"].values():
+        stream.pop("ledger_30m", None)
+    old = delivery.Candidate(SOURCE, NOW, body)
+    client = Origin()
+    delivery.deliver(
+        "stats", delivery.Candidate.parse("stats", json.loads(old.envelope())), client, allow
+    )
+
+    new_body = json.loads(encoded(body))
+    new_body["generated_at"] = "2026-11-29T00:00:00Z"
+    # One on-time English publication overlaps a known gap excluded by the older metric.
+    new_body["streams"]["english"]["ledger_30m"] = 2
+    new_body["streams"]["translated"]["ledger_30m"] = 0
+    queued = delivery.Candidate(NEXT, NOW + timedelta(days=1), new_body)
+    upgraded = delivery.Candidate.parse("stats", json.loads(queued.envelope()))
+    delivery.deliver("stats", upgraded, client, allow)
+    delivery.deliver("stats", upgraded, client, allow)
+    assert client.puts == 2 and json.loads(client.objects["stats.json"]["Body"]) == new_body
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"english": {"ledger_30m": 1}},
+        {"english": {"ledger_30m": 3}, "translated": {"ledger_30m": 0}},
+        {"english": {"ledger_30m": -1}, "translated": {"ledger_30m": 0}},
+        {"english": {"ledger_30m": True}, "translated": {"ledger_30m": 0}},
+        {"english": {"ledger_30m": 1, "extra": "private"}, "translated": {"ledger_30m": 0}},
+    ],
+)
+def test_stats_delivery_rejects_inconsistent_full_grid_counts(
+    changes: dict[str, dict[str, Any]],
+) -> None:
+    body = json.loads((ROOT / "tests/fixtures/stats/operations.json").read_text())
+    for name, stream in body["streams"].items():
+        stream.pop("ledger_30m", None)
+        stream.update(changes.get(name, {}))
+    with pytest.raises(ValueError):
+        delivery.Candidate.parse(
+            "stats", json.loads(delivery.Candidate(SOURCE, NOW, body).envelope())
+        )

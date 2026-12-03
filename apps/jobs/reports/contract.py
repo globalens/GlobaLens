@@ -76,26 +76,31 @@ def validate_stats(raw: object, generated: datetime) -> dict[str, Any]:
     ):
         raise ValueError("invalid reporting window")
     slots = int((end - start).total_seconds()) // 900
-    for stream in record(obj["streams"], ["english", "translated"]).values():
-        fields = record(
-            stream,
-            [
-                "expected",
-                "known_gaps",
-                "published",
-                "grid_30m",
-                "complete_24h",
-                "observed_lag_n",
-                "observed_p50_s",
-                "observed_p95_s",
-            ],
-        )
+    streams = record(obj["streams"], ["english", "translated"])
+    keys = [
+        "expected",
+        "known_gaps",
+        "published",
+        "grid_30m",
+        "complete_24h",
+        "observed_lag_n",
+        "observed_p50_s",
+        "observed_p95_s",
+    ]
+    # Both streams must use the same shape, including when a new sender reads an old object.
+    full_grid = isinstance(streams["english"], dict) and "ledger_30m" in streams["english"]
+    if full_grid:
+        keys.append("ledger_30m")
+    for stream in streams.values():
+        fields = record(stream, keys)
         n, observed = count(fields["published"]), count(fields["observed_lag_n"])
         if count(fields["expected"]) + count(fields["known_gaps"]) != slots or not (
             count(fields["grid_30m"]) <= count(fields["complete_24h"]) <= n <= fields["expected"]
             and observed <= n
         ):
             raise ValueError("inconsistent slot counts")
+        if full_grid and count(fields["ledger_30m"]) > fields["grid_30m"] + fields["known_gaps"]:
+            raise ValueError("inconsistent full-grid count")
         p50, p95 = fields["observed_p50_s"], fields["observed_p95_s"]
         if (
             observed
