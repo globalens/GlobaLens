@@ -1,0 +1,47 @@
+# Local HTTPS upstreams, public pointer and ping endpoint. No published ports or external route.
+networks:
+  default:
+    internal: true
+
+x-test-trust: &test-trust
+  SSL_CERT_FILE: /fixture-cert.pem
+  AWS_CA_BUNDLE: /fixture-cert.pem
+  NO_PROXY: "*"
+
+x-ca: &ca
+  - ${GL_TEST_FIXTURE:?}/cert.pem:/fixture-cert.pem:ro
+
+services:
+  fixture:
+    image: ${GL_WORKER_IMAGE:?}
+    entrypoint: [python, /fixture.py]
+    environment:
+      GL_TEST_REQUIRE_POINTER_CAS: ${GL_TEST_REQUIRE_POINTER_CAS:-0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 443
+    volumes:
+      - ${GL_TEST_FIXTURE:?}:/fixture:ro
+      - ../../tests/docker/node_fixture.py:/fixture.py:ro
+      - ../../../bench/capacity/s3_conditions.py:/bench/capacity/s3_conditions.py:ro
+      - ../../tests/docker/report_fixture.py:/deploy/tests/docker/report_fixture.py:ro
+      - ../../../packages/gdelt/tests/golden:/golden:ro
+    networks:
+      default:
+        aliases: [public.test, data.gdeltproject.org, api.cloudflare.com, 00000000000000000000000000000000.r2.cloudflarestorage.com]
+  poll:
+    environment: *test-trust
+    volumes: *ca
+  work:
+    environment: *test-trust
+    volumes: *ca
+  publish:
+    environment: *test-trust
+    volumes: *ca
+  cloudflared:
+    environment: *test-trust
+    volumes: *ca
+    command: [cloudflared, --version]
+    restart: "no"

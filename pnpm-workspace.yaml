@@ -1,7 +1,9 @@
 # Workspace members. Only the 3.0 folders: the v1 folders and lab/ are never part of the workspace.
+# infra/ is a member only so that Turborepo runs its checks (docs/adr/0013-opentofu-tooling.md).
 packages:
   - "apps/*"
   - "packages/*"
+  - "infra"
 
 # Supply-chain cooldown: a version must have been public for 7 days before pnpm will resolve it
 # (docs/adr/0001-monorepo-and-toolchain.md). Value in minutes.
@@ -10,5 +12,13 @@ minimumReleaseAge: 10080
 # 2026-12-06 03:57:01 UTC; remove this exact exception after that time.
 minimumReleaseAgeExclude: ["cross-spawn@7.1.2"]
 
+# GHSA-37g9-w4hg-h9qr. Remove when Wrangler uses Miniflare with a patched ws pin.
+overrides:
+  "miniflare@5.20261119.0-beta>ws": "8.23.0"
+
 # Fail the install when the running Node does not satisfy package.json "engines".
 engineStrict: true
+
+allowBuilds:
+  esbuild: false
+  workerd: false

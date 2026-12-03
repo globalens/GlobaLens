@@ -11,7 +11,7 @@
 #   ./run.sh projtile     the projectTile() smoke test (§5.6)
 #   ./run.sh preview      one full pass of every check, in any machine state; never a gating run
 #   ./run.sh rehearsal    one short run of each kind, in any machine state; never a gating run
-#   ./run.sh phone        how to run the phone half
+#   ./run.sh phone        check the complete physical phone suite (see phone.md for capture)
 #
 # The desktop suite is the gating one. It refuses to start unless the machine is in the state the
 # pre-registration fixes (§5.2, §5.7): external display disconnected, mains power, low-power mode off.
@@ -26,7 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PORT="${SPIKE_PORT:-5173}"
 BASE="http://127.0.0.1:${PORT}"
-STATE="$(mktemp -t p1-render-host-state).json"
+STATE="$(mktemp "${TMPDIR:-/tmp}/p1-render-host-state.XXXXXXXX")"
 NODE="node --experimental-websocket"
 SERVER_PID=""
 
@@ -162,17 +162,8 @@ case "${1:-}" in
     open_page rehearsal 1 "mode=projtile&n=300000&${DESK}" --timeout 600 "${GATING[@]}"
     ;;
   phone)
-    cat <<EOF
-The phone half (C2, and C3–C5 on the phone), once a reference Android is named in docs/perf/devices.md:
-  1. Enable USB debugging on the phone, connect it, and run:   adb reverse tcp:${PORT} tcp:${PORT}
-  2. On this machine:                                          node serve.mjs --port ${PORT}
-  3. In Chrome on the phone, in portrait, open each URL and wait for the JSON to appear:
-       ${BASE}/?mode=orbit&n=100000&label=phone-c2&run=1        (five times, 60 s apart; run=1..5)
-       ${BASE}/?mode=farside&n=100000&label=phone-c4&run=1      (three times)
-       ${BASE}/?mode=labels&n=100000&label=phone-c5&run=1       (three times)
-       ${BASE}/?mode=picks&n=100000&label=phone-c3&run=1        (three times)
-  Note the phone's state by hand with each run (§5.7): battery level and temperature, battery saver off.
-EOF
+    shift
+    node tools/phone.mjs "$@"
     ;;
   *)
     sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'

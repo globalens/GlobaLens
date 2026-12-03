@@ -1,0 +1,4 @@
+{
+  "production": { "site": "reader.fixture.workers.dev", "dataPlane": "https://cdn.example.test/" },
+  "preview": { "siteSuffix": "-reader.fixture.workers.dev", "dataPlane": "https://cdn.example.test/preview/" }
+}

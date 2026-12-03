@@ -65,6 +65,13 @@ def database(server: Any) -> Database:
 
 
 @pytest.fixture(scope="session")
+def unmigrated(server: Any) -> Database:
+    """A database prepared with db/roles.sql and never migrated: there is no ledger in it."""
+    created = _harness.new_database(server)
+    return Database(port=server.port, name=created.name)
+
+
+@pytest.fixture(scope="session")
 def admin(database: Database) -> Iterator[Connection]:
     """The superuser's connection. The ledger's code never uses it."""
     with psycopg.connect(
@@ -98,7 +105,7 @@ def conn(connect: Callable[[], Connection]) -> Connection:
 @pytest.fixture(autouse=True)
 def empty_ledger(admin: Connection) -> None:
     """Every test starts with no interval. The seeded gaps of June 2025 stay."""
-    admin.execute("truncate ingest.interval")
+    admin.execute("truncate ingest.interval, ingest.publish_pass")
     admin.execute("delete from ingest.known_gap where first_stamp >= timestamptz '2026-01-01'")
 
 

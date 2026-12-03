@@ -113,20 +113,14 @@ def test_the_preregistered_spike_is_never_updated() -> None:
     assert "lab/**" in strings(config()["ignorePaths"])
 
 
-def test_the_sql_tests_postgres_pin_is_tracked() -> None:
-    path = "db/tests/pg/test_0001_ingest.py"
-    text = (ROOT / path).read_text(encoding="utf-8")
-    pinned = re.search(r'"postgres:(?P<tag>[^"@]+)@(?P<digest>sha256:[0-9a-f]{64})"', text)
-    assert pinned is not None
-    found = matches(path)
-    assert found == [
-        {
-            "depName": "postgres",
-            "currentValue": pinned["tag"],
-            "currentDigest": pinned["digest"],
-            "datasource": "docker",
-        }
-    ]
+def test_the_sql_tests_use_the_docker_managed_postgres_pin() -> None:
+    # Renovate's built-in Dockerfile manager owns the pin now that the tests build this image.
+    dockerfile = (ROOT / "db/Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^FROM postgres:[^@ ]+@sha256:[a-f0-9]{64} AS server$", dockerfile, re.M)
+    sql_test = (ROOT / "db/tests/pg/test_0001_ingest.py").read_text(encoding="utf-8")
+    assert 'DB_DIR / "Dockerfile"' in sql_test
+    assert "@sha256:" not in sql_test
+    assert "dockerfile" in strings(config().get("enabledManagers", ["dockerfile"]))
 
 
 def test_mise_is_tracked_in_ci_and_in_the_devcontainer() -> None:

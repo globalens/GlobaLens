@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/.next/**", "**/out/**", "**/coverage/**", "**/.turbo/**"] },
+  { ignores: ["**/dist/**", "**/.next/**", "apps/web/.wrangler/**", "**/out/**", "**/coverage/**", "**/.turbo/**", "apps/web/public/globe/worker-*.js"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {

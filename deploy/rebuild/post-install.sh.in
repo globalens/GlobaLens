@@ -1,0 +1,34 @@
+#!/bin/bash
+set +vx
+set -euo pipefail
+umask 077
+root=/opt/globalens-firstboot
+release=@RELEASE@
+install -d -m 0700 "$root"
+stage=$(mktemp -d "$root/.stage.XXXXXXXX")
+bootstrap=$(mktemp -d /run/globalens-firstboot.XXXXXXXX)
+trap 'rm -f -- "$stage/firstboot.py" "$stage/firewall.nft" "$bootstrap/token"; rmdir -- "$bootstrap"; if [[ -d "$stage" ]]; then rmdir -- "$stage"; fi' EXIT
+
+base64 -d <<'SOURCE' | gzip -d > "$stage/firstboot.py"
+@PROGRAM@
+SOURCE
+base64 -d <<'SOURCE' | gzip -d > "$stage/firewall.nft"
+@FIREWALL@
+SOURCE
+base64 -d <<'INPUT' > "$bootstrap/token"
+@TOKEN@
+INPUT
+validate_sources() {
+    (cd "$1" && sha256sum --check --status <<'DIGESTS'
+@PROGRAM_SHA@  firstboot.py
+@FIREWALL_SHA@  firewall.nft
+DIGESTS
+    )
+}
+validate_sources "$stage"
+printf '%s  %s\n' '@TOKEN_SHA@' "$bootstrap/token" | sha256sum --check --status
+if [[ ! -e "$root/$release" ]]; then
+    mv -T -- "$stage" "$root/$release"
+fi
+validate_sources "$root/$release"
+/usr/bin/python3 -I "$root/$release/firstboot.py" run --node paid --token-file "$bootstrap/token"

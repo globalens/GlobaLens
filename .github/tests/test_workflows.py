@@ -27,7 +27,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
-EXPECTED_WORKFLOWS = {"ci.yml", "claude-review.yml", "codeql.yml", "release-please.yml"}
+EXPECTED_WORKFLOWS = {
+    "basemap.yml",
+    "ci.yml",
+    "claude-review.yml",
+    "codeql.yml",
+    "release-please.yml",
+}
 
 # GitHub's permission scopes for GITHUB_TOKEN, and the only write access any job may hold.
 SCOPES = {
@@ -377,9 +383,42 @@ def test_every_osv_exception_names_one_advisory_with_a_reason_and_an_end_date() 
     assert '--config "${GITHUB_WORKSPACE}/.github/osv-scanner.toml"' in by_name("ci.yml").text
 
 
-def test_postgres_image_blob_host_is_limited_to_the_architecture_tests() -> None:
-    host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
-    jobs = by_name("ci.yml").jobs()
-    assert {name for name, job in jobs.items() if host in endpoints(steps(job, name)[0])} == {
-        "test"
+def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
+    """Release checks use the same built files and the Chrome installed on the x64 runner."""
+    job = by_name("ci.yml").jobs()["check"]
+    job_steps = steps(job, "check")
+    assert job["runs-on"] == "ubuntu-24.04"
+    runs = [str(step.get("run", "")).strip() for step in job_steps]
+    export = runs.index("mise run web:check")
+    playwright = "mise exec -- pnpm --filter @globalens/web exec playwright test"
+    browser = runs.index(f"{playwright} --workers=1")
+    native = runs.index(f"{playwright} --config playwright.hosting.config.ts")
+    assert export < native < browser
+    for step in (job_steps[export], job_steps[native], job_steps[browser]):
+        assert "if" not in step
+        assert "continue-on-error" not in step
+    assert (
+        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
+        == "chrome"
+    )
+
+
+def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
+    required = {
+        "deb.debian.org:80",
+        "ghcr.io:443",
+        "pkg-containers.githubusercontent.com:443",
+        "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
     }
+    for name, job in by_name("ci.yml").jobs().items():
+        allowed = set(endpoints(steps(job, name)[0]))
+        if name == "test":
+            assert required <= allowed
+        else:
+            assert required.isdisjoint(allowed)
+
+
+def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
+    host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
+    build = by_name("basemap.yml").jobs()["build"]
+    assert host in endpoints(steps(build, "build")[0])

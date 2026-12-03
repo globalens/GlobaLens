@@ -1,0 +1,131 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+
+const pointer = JSON.parse(readFileSync(new URL("./fixtures/lens-feed/now.json", import.meta.url), "utf8"));
+const current = "2026-11-30T03:00:00Z";
+const englishLate = "2026-11-30T00:00:00Z";
+const translatedLate = "2026-11-30T00:15:00Z";
+const stamp = (value: string) => ({stamp: value, listed_at: value});
+
+const cases = [
+  {name: "fresh", english: current, translated: current, label: null},
+  {name: "English stale", english: englishLate, translated: current, label: "English feed delayed"},
+  {name: "translated stale", english: current, translated: translatedLate, label: "Translated feed delayed"},
+  {name: "both stale", english: englishLate, translated: translatedLate, label: "Both feeds delayed"},
+  {name: "publisher paused", english: englishLate, translated: translatedLate, label: "Updates paused"},
+  {name: "refresh failed with cached rows", english: current, translated: current, label: "Update failed"},
+  {name: "coverage refresh failed with cached rows", english: current, translated: current, label: "Coverage update failed"},
+] as const;
+
+for (const scenario of cases) {
+  test(`the phone peek keeps its first original tappable when ${scenario.name}`, async ({page, context, isMobile}) => {
+    test.skip(!isMobile, "the peek is a phone detent");
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await page.clock.setFixedTime(new Date("2026-11-30T03:03:00Z"));
+    let fail = false;
+    const doc = {...pointer, written_at: scenario.name === "publisher paused" ? translatedLate : current,
+      streams: {english: stamp(scenario.english), translated: stamp(scenario.translated)}};
+    let next = false, shardFailure = false;
+    let manifestKey: string, shardKey: string;
+    if (scenario.name === "coverage refresh failed with cached rows") {
+      const fixtures = new URL("./fixtures/lens-feed/", import.meta.url);
+      const goldens = new URL("../../../packages/lens/tests/fixtures/", import.meta.url);
+      const bytes = readFileSync(new URL("empty.arrow", goldens));
+      const ref = JSON.parse(readFileSync(new URL("point-shards.json", goldens), "utf8")).empty.ref;
+      const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex").slice(0, 32);
+      shardKey = `live/dt=2026-11-30/shards/${digest(bytes)}.arrow`;
+      const manifest = JSON.parse(readFileSync(new URL(pointer.manifest, fixtures), "utf8"));
+      manifest.open.push({points: {...ref, key: shardKey}, stamp: translatedLate,
+        streams: ["translated"], titles: {cells: {}, country: null}});
+      const body = JSON.stringify({...manifest, seq: 2, written_at: current});
+      manifestKey = `live/dt=2026-11-30/manifest/${digest(body)}.json`;
+      await page.route("**/data/" + manifestKey, route => route.fulfill({body, contentType: "application/json"}));
+      await page.route("**/data/" + shardKey, route => shardFailure ? route.fulfill({status: 503})
+        : route.fulfill({body: bytes, contentType: "application/octet-stream"}));
+    }
+    await page.route("**/data/now.json", route => fail ? route.fulfill({status: 503})
+      : route.fulfill({json: next ? {...doc, seq: 2, manifest: manifestKey} : doc}));
+    await page.goto("/?ll=20,30&z=2");
+    const original = page.getByRole("link", {name: "Synthetic city dispatch"});
+    await expect(original).toBeAttached();
+    if (scenario.name === "refresh failed with cached rows") {
+      fail = true;
+      const response = page.waitForResponse(res => res.url().endsWith("/data/now.json") && res.status() === 503);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await response;
+      await expect(page.locator("header details > summary")).toContainText("Cached");
+    }
+    if (scenario.name === "coverage refresh failed with cached rows") {
+      next = true;
+      shardFailure = true;
+      const response = page.waitForResponse(res => res.url().endsWith(shardKey) && res.status() === 503);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await response;
+      await expect(page.getByText("Couldn’t update coverage. Showing the previous window.")).toBeAttached();
+    }
+    const drawer = page.getByRole("complementary", {name: "In the Lens"});
+    expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBe(120);
+    // Locator.tap scrolls its target into view. Check the visible text and the 32px
+    // pointer target first, then use screen coordinates as a reader would.
+    const target = await original.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect(), x = text.left + text.width / 2, y = text.top + text.height / 2;
+      let hitHeight = 0, widest = 0;
+      for (let pixel = Math.floor(y) - 25; pixel <= Math.ceil(y) + 25; pixel++) {
+        hitHeight = el.contains(document.elementFromPoint(x, pixel)) ? hitHeight + 1 : 0;
+        widest = Math.max(widest, hitHeight);
+      }
+      return {x, y, visible: text.top >= 0 && text.bottom <= innerHeight && el.contains(document.elementFromPoint(x, y)),
+        hitHeight: widest};
+    });
+    expect(target.visible).toBe(true);
+    expect(target.hitHeight).toBeGreaterThanOrEqual(32);
+    if (scenario.label) {
+      const clock = page.locator("header details");
+      await expect(clock.locator("summary")).toHaveAccessibleName(new RegExp(scenario.label));
+      await expect(page.getByRole("status").filter({hasText: scenario.label})).toHaveCount(1);
+      await clock.locator("summary").tap();
+      if (scenario.name.includes("stale")) {
+        if (scenario.english !== current) await expect(clock.getByText(/English articles since 00:00 UTC/)).toBeVisible();
+        if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 00:15 UTC/)).toBeVisible();
+      } else if (scenario.name === "publisher paused") {
+        await expect(clock.getByText(/live updates paused/i)).toBeVisible();
+      } else {
+        fail = false;
+        shardFailure = false;
+        const retry = scenario.name.startsWith("coverage") ? "Retry coverage" : "Retry";
+        await clock.getByRole("button", {name: retry, exact: true}).tap();
+        await expect(clock.locator("summary")).not.toContainText(scenario.label);
+        await expect(clock.locator("summary")).toBeFocused();
+      }
+      if (scenario.name === "both stale") {
+        await clock.locator("summary").focus();
+        await page.keyboard.press("Tab");
+        await expect(clock.getByRole("region")).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(clock.locator("summary")).toBeFocused();
+        await expect(clock).not.toHaveAttribute("open");
+      } else {
+        await clock.locator("summary").tap();
+      }
+    }
+    let opened = false;
+    await context.route("https://*.example/example/*", route => {opened = true; return route.abort();});
+    await page.touchscreen.tap(target.x, target.y);
+    await expect.poll(() => opened).toBe(true);
+    await expect(page.locator("[data-detent=peek]")).toBeVisible();
+    if (scenario.name === "publisher paused") {
+      const copies = drawer.locator("summary").filter({hasText: "+1 copy"});
+      const point = await copies.evaluate(el => {
+        const rect = el.getBoundingClientRect(), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return {x, y, owns: el.contains(document.elementFromPoint(x, y))};
+      });
+      expect(point.owns).toBe(true);
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(page.locator("[data-detent=half]")).toBeVisible();
+      await expect(drawer.getByRole("term")).toHaveCount(2);
+    }
+  });
+}

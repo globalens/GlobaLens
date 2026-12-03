@@ -5,6 +5,7 @@ import { VERSION as DECK_VERSION, LayerExtension } from '@deck.gl/core';
 import { ArcLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { tableFromIPC } from '@uwdata/flechette';
+import { phoneObservation } from '../tools/phone-receipt.mjs';
 
 export { ArcLayer, ScatterplotLayer };
 export const SEED = 20261114;
@@ -31,6 +32,7 @@ export const P = {
   run: params.get('run') || '',
   label: params.get('label') || '',
   standin: params.get('standin') === '1',
+  ...(params.has('phoneCapture') && {phoneCapture: params.get('phoneCapture')}),
   post: params.get('post') !== '0'
 };
 
@@ -64,9 +66,16 @@ export function angleBetween(lon1, lat1, lon2, lat2) {
 // ---------- sample ----------
 
 export async function loadSample() {
-  const res = await fetch('/data/sample-300k.arrow');
-  if (!res.ok) throw new Error(`sample: HTTP ${res.status}`);
-  const buf = await res.arrayBuffer();
+  let buf;
+  try {
+    const res = await fetch('/data/sample-300k.arrow');
+    if (!res.ok) throw new Error(`sample: HTTP ${res.status}`);
+    buf = await res.arrayBuffer();
+  } catch (cause) {
+    const error = new Error('Sample could not be read', {cause});
+    error.name = 'SampleReadError';
+    throw error;
+  }
   const digest = await crypto.subtle.digest('SHA-256', buf);
   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const t0 = performance.now();
@@ -273,7 +282,7 @@ export function snapshot(map, name) {
   c.width = Math.round(src.width * scale); c.height = Math.round(src.height * scale);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   return new Promise((resolve) => c.toBlob(async (blob) => {
-    try { await fetch(`/shot?name=${encodeURIComponent(name)}`, { method: 'POST', body: blob }); } catch { /* the note does without it */ }
+    try { await fetch(`/shot?name=${encodeURIComponent(P.phoneCapture ? name + '-' + P.phoneCapture : name)}`, { method: 'POST', body: blob }); } catch { /* the note does without it */ }
     resolve(true);
   }, 'image/jpeg', 0.8));
 }
@@ -365,7 +374,7 @@ export async function pageState(map, sample, extra = {}) {
   const size = containerSize();
   return {
     pageCommit: __PAGE_COMMIT__,
-    url: location.href,
+    ...(!P.phoneCapture && { url: location.href }),
     dateUtc: new Date().toISOString(),
     versions: { maplibre: maplibreVersion(), deck: DECK_VERSION, flechette: '2.8.0' },
     userAgent: navigator.userAgent,
@@ -401,6 +410,10 @@ export function voidWatch() {
 }
 
 export async function report(name, result) {
+  if (P.phoneCapture) {
+    if (!result.state) result.pageCommit = __PAGE_COMMIT__;
+    result = phoneObservation(result);
+  }
   const el = document.getElementById('result');
   el.textContent = JSON.stringify(result, null, 1);
   el.style.display = 'block';
@@ -410,7 +423,17 @@ export async function report(name, result) {
   try {
     const res = await fetch(`/result?name=${encodeURIComponent(name)}`, { method: 'POST', body: JSON.stringify(result) });
     window.__spikePosted = res.ok;
+    if (P.phoneCapture) {
+      if (!res.ok) throw new Error('collector rejected capture');
+      const saved = await res.json();
+      el.textContent = 'Saved on the host: ' + saved.file + '\n' + el.textContent;
+      document.title = 'saved: ' + saved.file;
+    }
   } catch (e) {
     window.__spikePosted = false;
+    if (P.phoneCapture) {
+      document.title = 'Capture was not saved';
+      el.textContent = 'Capture was not saved. Check the host collector.\n' + el.textContent;
+    }
   }
 }

@@ -46,7 +46,7 @@ There was no bake-off, and no prior was written down before the first run, so no
 
   | Job | What it runs |
   |---|---|
-  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's |
+  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's. Build the web export, enforce the headers, script and size budgets, and run the desktop and phone viewport suites against those same files |
   | `test` | `mise run test` on amd64 and arm64: every unit test (the GDELT contract tests among them) and the SQL tests against PostgreSQL 18 in a throwaway container (ADR-0007). The fixture-week check skips: the real week stays on the owner's machine |
   | `zizmor` | Every finding as an annotation; any high finding fails the job |
   | `osv-scanner` | Both lockfiles. A finding fails the job unless `.github/osv-scanner.toml` names it, with a reason and a date after which it fails again |
@@ -125,9 +125,9 @@ as pnpm's `minimumReleaseAge` (ADR-0001), with explicit rules for npm, PyPI and 
 actions; an update still in its cooldown gets no branch. Updates arrive on Monday mornings
 (UTC) in groups: the actions, the CI tools, npm minor and patch, PyPI minor and patch, and
 mise, pnpm and Node.js each kept equal across the files that pin them. Majors come one at a
-time. Nothing merges by itself. Custom managers track the pins Renovate cannot find alone: the
-PostgreSQL image in `db/tests/pg/test_0001_ingest.py` (ADR-0007 asked for this), mise in
-`ci.yml` and in the devcontainer, and the zizmor and OSV-Scanner versions. `lab/` is never
+time. Each update needs review. Renovate’s Dockerfile manager tracks the PostgreSQL image in
+`db/Dockerfile`, which the SQL tests build. Custom managers track mise in CI and the
+devcontainer and the zizmor and OSV-Scanner versions. `lab/` is never
 touched: the render spike is pre-registered.
 
 **release-please** (`.github/release-please-config.json`): the whole repository is one
@@ -200,10 +200,8 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
   workflows from events made with a workflow's own token), so `ci-ok` never reports on it. At
   the phase's close, close and reopen the release pull request: a person's event starts the
   workflows. A GitHub App token would remove the step; it is not worth an app before P1 closes.
-- *PyPI updates and `exclude-newer`.* uv refuses anything newer than the fixed date in
-  `pyproject.toml`, and Renovate does not move it, so a PyPI update newer than that date fails
-  its lockfile update until the date is moved in the same pull request. Follow-up: a rolling
-  `exclude-newer = "7 days"` (uv 0.13 accepts it), which would match Renovate's cooldown.
+- *PyPI updates.* uv’s rolling seven-day release cutoff matches Renovate’s cooldown when
+  resolving a new lockfile (ADR-0001).
 - *Image updates from registries with no release dates* (GHCR, used by the devcontainer's
   Docker-in-Docker feature) wait forever under Renovate's default, which requires a date. They
   show on the Dependency Dashboard, where they can be started by hand.
@@ -213,9 +211,9 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
 - *The review's first real run is unverified.* Its allow-list comes from the action's source,
   not from a run.
 
-**Waiting for task 12** (apps/web and its static export): size-limit, the third-party-script
-check, and the header and script-policy check on the built export. They join `ci.yml` as jobs
-that `ci-ok` needs.
+The architecture test runners build the pinned PostgreSQL, Python, cloudflared and uv images. The hosted rehearsal observed Docker Hub delivering a layer from its `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com` bucket and GitHub delivering uv through `ghcr.io` and `pkg-containers.githubusercontent.com`. The image-building job also allows `deb.debian.org:80` for the first-boot lab’s stock Debian sources. APT verifies metadata against the image’s archive keyring and checks package hashes. The resulting fixture runs with Docker networking disabled. The allowance is confined to the architecture tests. [GitHub runner communication requirements](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#communication-requirements-for-github-hosted-runners)
+
+**Web release checks.** The existing x64 job runs `mise run web:check` on every candidate. Playwright then opens the same export in the runner’s installed Chrome with one worker. This catches changes to headers, scripts, fonts, size budgets, accessibility, globe interaction and the linked headlines before the queue accepts the change. The private fixture week and reference Android measurements run separately. [Ubuntu runner browser inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers) · [Playwright CI guidance](https://playwright.dev/docs/ci#workers)
 
 **Rollback.** Delete a workflow file to remove it; delete `.github/renovate.json` or uninstall
 the app to stop Renovate. Nothing outside `.github/` depends on them, except the root package's

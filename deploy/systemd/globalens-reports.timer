@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule the paid primary's daily public reports
+
+[Timer]
+OnCalendar=*-*-* 01:10:00 UTC
+Persistent=true
+Unit=globalens-reports.service
+
+[Install]
+WantedBy=timers.target

@@ -1,9 +1,11 @@
 """0001_ingest.sql against a clean PostgreSQL 18.
 
-One throwaway container per test run (the image is pinned by digest below). Each database in it
-is prepared the way production is: `db/roles.sql` as the cluster's superuser, then dbmate as the
-role `migrator`, which is not a superuser. Queries run through `psql` inside the container, so
-the only things this needs on the machine are Docker and the dbmate that mise pins.
+One throwaway container per test run, from the node's own PostgreSQL image: `db/Dockerfile`'s
+`server` target, built at the start of the run (its base is pinned by digest there). Each
+database in it is prepared the way production is: `db/roles.sql` as the cluster's superuser,
+then dbmate as the role `migrator`, which is not a superuser. Queries run through `psql` inside
+the container, so the only things this needs on the machine are Docker and the dbmate that mise
+pins.
 
 These tests need Docker, so they are not part of `mise run check`. They run under
 `mise run test` and `mise run test:db`. With Docker down they fail; they never skip.
@@ -19,7 +21,8 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -30,13 +33,11 @@ ROOT = Path(__file__).resolve().parents[3]
 ROLES_SQL = ROOT / "db" / "roles.sql"
 SEEDGEN = ROOT / "db" / "seedgen.py"
 
-# PostgreSQL 18.6 on Debian trixie: the multi-platform index (linux/amd64 and linux/arm64), so
-# the same pin serves both node architectures and CI. Why this one: docs/adr/0007.
-# GL_TEST_PG_IMAGE points the same tests at another image, such as the one task 7 builds.
-PG_IMAGE = os.environ.get(
-    "GL_TEST_PG_IMAGE",
-    "postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
-)
+# The tests run on the image the nodes run, so PostgreSQL is pinned in one place: db/Dockerfile
+# (docs/adr/0013-node-images.md, which replaces the test-only pin of docs/adr/0007).
+# GL_TEST_PG_IMAGE points the same tests at another image instead, and then nothing is built.
+DB_DIR = ROOT / "db"
+TEST_IMAGE = "globalens-postgres:sqltest"
 
 STATES = ["listed", "fetched", "verified", "loaded", "published", "gap", "dead"]
 STREAMS = ["english", "translated"]
@@ -112,13 +113,15 @@ class Database:
         assert f"ERROR:  {sqlstate}:" in result.stderr, result.stderr
         return result.stderr
 
-    def dbmate(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def dbmate(
+        self, *args: str, migrations: Path = ROOT / "db/migrations"
+    ) -> subprocess.CompletedProcess[str]:
         """Run dbmate from the repository root as `migrator`, with a clean environment."""
         dbmate = shutil.which("dbmate")
         assert dbmate, "dbmate is not on PATH. Run these tests with `mise run test:db`."
         url = f"postgres://migrator@127.0.0.1:{self.server.port}/{self.name}?sslmode=disable"
         return subprocess.run(
-            [dbmate, "--url", url, "--migrations-dir", "db/migrations", "--no-dump-schema", *args],
+            [dbmate, "--url", url, "--migrations-dir", str(migrations), "--no-dump-schema", *args],
             cwd=ROOT,
             env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")},
             capture_output=True,
@@ -132,8 +135,9 @@ class Database:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.fixture(scope="session")
-def server() -> Iterator[Server]:
+@contextmanager
+def disposable_server(*server_args: str) -> Generator[Server]:
+    """Run a private PG18 server, optionally with test-specific postmaster settings."""
     if run(["docker", "info"], timeout=30).returncode != 0:
         pytest.fail(
             "Docker is not running, and the SQL tests need it (start it with `open -ga Docker`).",
@@ -145,7 +149,7 @@ def server() -> Iterator[Server]:
     # Trust authentication: no password exists anywhere, the port is bound to this machine
     # only, and the container lives for one test run.
     command += ["--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--publish", "127.0.0.1::5432"]
-    started = run([*command, PG_IMAGE], timeout=600)
+    started = run([*command, pg_image(), *server_args], timeout=600)
     assert started.returncode == 0, started.stderr
     try:
         wait_until_ready(container)
@@ -155,6 +159,23 @@ def server() -> Iterator[Server]:
         yield Server(container=container, port=port)
     finally:
         run(["docker", "rm", "--force", "--volumes", container])
+
+
+@pytest.fixture(scope="session")
+def server() -> Iterator[Server]:
+    with disposable_server() as postgres:
+        yield postgres
+
+
+def pg_image() -> str:
+    """The image to test: GL_TEST_PG_IMAGE if it is set, else the server image built now."""
+    named = os.environ.get("GL_TEST_PG_IMAGE")
+    if named:
+        return named
+    command = ["docker", "build", "--quiet", "--target", "server", "--tag", TEST_IMAGE]
+    built = run([*command, "--file", str(DB_DIR / "Dockerfile"), str(DB_DIR)], timeout=600)
+    assert built.returncode == 0, built.stderr
+    return TEST_IMAGE
 
 
 def wait_until_ready(container: str, seconds: int = 90) -> None:
@@ -209,17 +230,112 @@ def test_the_server_is_postgresql_18(db: Database) -> None:
     assert 180000 <= version < 190000
 
 
-def test_up_applies_0001_and_dbmate_records_it(db: Database) -> None:
-    assert db.column("select version from public.schema_migrations") == ["0001"]
+def test_up_records_each_migration(db: Database) -> None:
+    assert db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
     status = db.dbmate("status")
     assert status.returncode == 0, status.stderr
     assert "[X] 0001_ingest.sql" in status.stdout
+    assert "[X] 0002_provenance_review.sql" in status.stdout
     assert "Pending: 0" in status.stdout
 
 
 def test_up_again_changes_nothing(db: Database) -> None:
     db.up()
-    assert db.column("select version from public.schema_migrations") == ["0001"]
+    assert db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
+
+
+@pytest.mark.parametrize("preview", [False, True], ids=["main", "basemap-preview"])
+def test_forward_review_upgrades_existing_databases(
+    empty_db: Database, db: Database, tmp_path: Path, preview: bool
+) -> None:
+    name = "0001_ingest.sql"
+    old = (ROOT / "db/migrations" / name).read_text(encoding="utf-8")
+    if preview:
+        assert old.count("date '2026-10-28'") == 4
+        old = old.replace("date '2026-10-28'", "date '2026-11-30'")
+    (tmp_path / name).write_text(old, encoding="utf-8")
+    applied = empty_db.dbmate("up", migrations=tmp_path)
+    assert applied.returncode == 0, applied.stderr
+    select = "select * from prov.source order by source_id"
+    before = empty_db.query(select, role="readonly")
+    assert len(before) == 4
+    assert {r["verified_on"] for r in before} == {"2026-11-30" if preview else "2026-10-28"}
+
+    empty_db.execute(
+        "insert into prov.source values"
+        " ('extra', 'synthetic', false, false, false, 'test credit', date '2026-11-30')",
+        role="migrator",
+    )
+    extra = empty_db.query("select * from prov.source where source_id = 'extra'")
+    for _ in range(2):
+        empty_db.up()
+        assert empty_db.query(select) == sorted(
+            db.query(select) + extra, key=lambda r: r["source_id"]
+        )
+
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    assert empty_db.query("select * from prov.source where source_id = 'extra'") == extra
+    canonical = [dict(r, verified_on="2026-10-28") for r in before]
+    assert empty_db.query(select) == sorted(canonical + extra, key=lambda r: r["source_id"])
+    empty_db.up()
+    assert empty_db.query(select) == sorted(db.query(select) + extra, key=lambda r: r["source_id"])
+
+
+def test_review_preserves_later_dates_and_different_licence_terms(empty_db: Database) -> None:
+    empty_db.up()
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    empty_db.execute(
+        "update prov.source set licence = 'changed' where source_id = 'natural-earth';"
+        "update prov.source set verified_on = date '2026-12-01' where source_id = 'openfreemap';",
+        role="migrator",
+    )
+    query = (
+        "select source_id, licence, verified_on from prov.source "
+        "where source_id in ('natural-earth','openfreemap') order by source_id"
+    )
+    before = empty_db.query(query)
+    empty_db.up()
+    assert empty_db.query(query) == before
+    down = empty_db.dbmate("down")
+    assert down.returncode == 0, down.stderr
+    assert empty_db.query(query) == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "licence = 'independent licence'",
+        "redistribute_ok = false",
+        "share_alike = true",
+        "nc = true",
+        "attribution_text = 'independent attribution'",
+    ],
+)
+def test_independent_review_on_same_date_survives_up_down_up(
+    empty_db: Database, change: str
+) -> None:
+    empty_db.up()
+    assert empty_db.dbmate("down").returncode == 0
+    empty_db.execute(
+        f"update prov.source set {change}, verified_on = date '2026-11-30' "
+        "where source_id = 'natural-earth'",
+        role="migrator",
+    )
+    query = "select * from prov.source where source_id = 'natural-earth'"
+    independent = empty_db.query(query)
+    assert len(independent) == 1
+    for direction in ("up", "down", "up"):
+        result = empty_db.dbmate(direction)
+        assert result.returncode == 0, result.stderr
+        assert empty_db.query(query) == independent
 
 
 def test_everything_belongs_to_migrator_and_no_role_is_a_superuser(db: Database) -> None:
@@ -273,6 +389,8 @@ def test_roles_sql_refuses_the_maintenance_database(server: Server) -> None:
 def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str, Any]) -> None:
     empty_db.up()
 
+    undo_review = empty_db.dbmate("down")
+    assert undo_review.returncode == 0, undo_review.stderr
     down = empty_db.dbmate("down")
     assert down.returncode == 0, down.stdout + down.stderr
     assert empty_db.column("select version from public.schema_migrations") == []
@@ -292,7 +410,10 @@ def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str,
     assert len(roles) == 3
 
     empty_db.up()
-    assert empty_db.column("select version from public.schema_migrations") == ["0001"]
+    assert empty_db.column("select version from public.schema_migrations order by version") == [
+        "0001",
+        "0002",
+    ]
     gaps = empty_db.column("select count(*) from ingest.known_gap")
     sources = empty_db.column("select count(*) from prov.source")
     assert gaps == [len(expected_seed["ingest.known_gap"])]
