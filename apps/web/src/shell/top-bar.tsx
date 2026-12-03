@@ -1,4 +1,4 @@
-import { Badge, Chip, dataAgeLabel, LANGS, strings } from "@globalens/ui";
+import { Badge, dataAgeLabel, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
@@ -27,20 +27,14 @@ export function LanguageControls() {
     return () => window.removeEventListener("keydown", key);
   }, [selectLanguage]);
   const copy = strings.controls;
-  const name = language === null ? null : LANGS[language]?.tag;
   return (
-    <div className={styles.languages} role="group" aria-label={copy.languages}
-      onFocus={event => event.target.scrollIntoView({block: "nearest", inline: "nearest"})}>
-      <Chip keyHint="0" pressed={language === null} onPress={() => selectLanguage(null)}>{copy.all}</Chip>
-      {options.map(({tag,index}, i) => <Chip key={tag} keyHint={String(i+1)}
-        onPress={() => selectLanguage(index)} pressed={index === language}>
-        <abbr title={LANGS[index]?.endonym}>{tag.toUpperCase()}</abbr>
-      </Chip>)}
-      <select aria-label={copy.more} value={name && !options.some(option => option.index === language) ? name : ""} onChange={event => selectLanguage(languageIndex(event.currentTarget.value))}>
-        <option value="" disabled>{copy.more}</option>
-        {LANGS.filter(lang => !options.some(option => option.tag === lang.tag)).map(lang => <option key={lang.tag} value={lang.tag} lang={lang.tag} dir={lang.dir}>{lang.endonym}</option>)}
+    <label className={styles.languages}>
+      <span className="visually-hidden">{copy.languages}</span>
+      <select value={language === null ? "" : LANGS[language]?.tag ?? ""} onChange={event => selectLanguage(languageIndex(event.currentTarget.value))}>
+        <option value="">{copy.allLanguages}</option>
+        {LANGS.map(lang => <option key={lang.tag} value={lang.tag} lang={lang.tag} dir={lang.dir}>{lang.endonym}</option>)}
       </select>
-    </div>
+    </label>
   );
 }
 
@@ -59,6 +53,10 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   }
   const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
+  const oldEdition = clock.latest !== null && nowMs - clock.latest >= 86_400_000;
+  const dateLabel = oldEdition && clock.latest !== null
+    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(clock.latest)
+    : null;
   const warning = warnings[0];
   let notice: string | undefined;
   if (warning?.kind === "paused") notice = copy.updatesPaused;
@@ -72,7 +70,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
     <header ref={ref} className={styles.topBar}>
       <Link href="/" className={styles.brand} aria-label={strings.brand.home}>
         <span className={styles.brandMark} aria-hidden="true" />
-        {strings.brand.name}
+        <span>{strings.brand.name}</span>
       </Link>
       {children}
       <span className="visually-hidden" role="status">{noticeText}</span>
@@ -85,8 +83,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
         <summary ref={summary} id="data-clock-summary">
         <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
-          <span>{cached && `${copy.cached} · `}{clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes)}</span>
-          <span className={styles.lag}>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</span>
+          <span>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}
@@ -96,6 +93,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
           </time></p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} />}
           {coverageFailed && <CoverageWarning cached announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
+          <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>
           <p>{copy.clockHelp}</p>
         </div>
       </details>

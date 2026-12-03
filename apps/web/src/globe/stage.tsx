@@ -25,10 +25,6 @@ export function GlobeStage() {
     }
     return count;
   }, [windowData, language]);
-  const legend = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (legend.current) legend.current.open = matchMedia("(min-width: 768px)").matches;
-  }, []);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
     if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
@@ -97,7 +93,7 @@ export function GlobeStage() {
           {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
             {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
           </div>}
-          <details ref={legend} className={styles.legend} hidden={webgl !== "ready"}>
+          <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
