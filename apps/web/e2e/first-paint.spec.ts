@@ -106,12 +106,15 @@ for (const size of [{width:844,height:390},{width:640,height:320}]) {
       })).toBe(true);
     }
     const globe = await page.locator("#gl-first-paint").boundingBox();
+    const canvas = await page.getByRole("region",{name:"Interactive globe"}).boundingBox();
     const reader = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
     const masthead = await page.locator("header").first().boundingBox();
-    if (!globe || !reader || !masthead) throw new Error("missing landscape layout");
+    if (!globe || !canvas || !reader || !masthead) throw new Error("missing landscape layout");
     expect(globe.y).toBeGreaterThanOrEqual(masthead.y+masthead.height-1);
     expect(globe.y+globe.height).toBeLessThanOrEqual(size.height+1);
     expect(globe.x+globe.width).toBeLessThanOrEqual(reader.x+1);
+    expect(canvas.y).toBeCloseTo(masthead.y+masthead.height,0);
+    expect(canvas.x+canvas.width).toBeCloseTo(reader.x,0);
   });
 }
 
@@ -121,6 +124,7 @@ test("opening the newspaper halfway keeps the radius clear of the phone zoom con
   const radius = page.getByLabel("Lens radius", {exact:true});
   await expect(radius).toBeVisible();
   await page.getByRole("button",{name:"Show more of the list"}).click();
+  await expect(radius).toContainText(/3,?000 km/);
   const zoom = await page.getByRole("button",{name:"Zoom out"}).boundingBox();
   const badge = await radius.locator("..").boundingBox();
   if (!zoom || !badge) throw new Error("Missing zoom control or radius");

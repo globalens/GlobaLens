@@ -5,6 +5,7 @@
 .app {
   --gl-inset-top: var(--layout-top-bar);
   --gl-inset-left: 0px;
+  --gl-inset-right: 0px;
   --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
   --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
@@ -61,12 +62,18 @@
 .stage[inert] .mapControls { display: none; }
 
 .stage .webgl {
-  transform: translate(calc(var(--gl-inset-left) / 2), calc((var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));
   position: absolute;
-  inset: 0;
+  inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--gl-crossfade) var(--ease-out);
+}
+
+/* Even under the full newspaper, area lookup needs the tiles beneath the entire ring. */
+.stage[inert] .webgl {
+  --gl-overhang: max(0px, calc(var(--gl-ring) - (100% - var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));
+  top: calc(var(--gl-inset-top) - var(--gl-overhang));
+  bottom: calc(var(--gl-inset-bottom) - var(--gl-overhang));
 }
 
 /* WebGL drew its first frame: crossfade to it. Lost context: back to the SVG globe. */
@@ -81,7 +88,7 @@
 
 .viewport {
   position: absolute;
-  inset: var(--gl-inset-top) 0 var(--gl-inset-bottom) var(--gl-inset-left);
+  inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   pointer-events: none;
   overflow: hidden;
 }
@@ -269,12 +276,11 @@
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
   .app,.app[data-detent] {
     --gl-landscape-sheet:clamp(240px,40vw,420px);
+    --gl-inset-right:var(--gl-landscape-sheet);
     --gl-inset-bottom:0px;
-    --gl-ring:min(calc((100dvh - var(--gl-inset-top)) * .20),calc((100vw - var(--gl-landscape-sheet)) * .195));
+    --gl-ring:min(calc((100dvh - var(--gl-inset-top)) * .20),calc((100vw - var(--gl-inset-right)) * .195));
   }
-  .viewport {right:var(--gl-landscape-sheet);}
-  .svg {left:calc((100% - var(--gl-landscape-sheet)) / 2 - var(--gl-radius) * 1.08);}
-  .stage .webgl {transform:translate(calc(var(--gl-landscape-sheet) / -2),calc(var(--gl-inset-top) / 2));}
+  .svg {left:calc((100% - var(--gl-inset-right)) / 2 - var(--gl-radius) * 1.08);}
   .zoom {top:8px;right:8px;transform:none;grid-auto-flow:column;}
   .zoom button + button {border-block-start:0;border-inline-start:1px solid var(--color-border-subtle);}
   .mapControls {inset:6px 6px 6px;grid-template-areas:"key coords" "credits credits";grid-template-columns:minmax(0,1fr) max-content;}

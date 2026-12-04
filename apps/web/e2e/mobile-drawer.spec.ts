@@ -43,6 +43,10 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect.poll(() => reachable(collapse)).toBe(true);
     await expect(map).toBeHidden();
     await expect(key).toBeHidden();
+    await expect.poll(() => page.locator("canvas.maplibregl-canvas").evaluate(canvas => {
+      const ring = document.querySelector("[data-lens-ring]");
+      return ring !== null && canvas.clientHeight + 1 >= ring.getBoundingClientRect().height;
+    })).toBe(true);
     await page.locator("canvas[tabindex]").evaluate(el => el.focus());
     await expect(collapse).toBeFocused();
     await expect(page.getByRole("combobox", { name: "Source language" })).toHaveCount(1);

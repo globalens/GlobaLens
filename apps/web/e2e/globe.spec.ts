@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { nowJson, serveNow, warmPixelsAt } from "./support";
+import { nowJson, serveNow, visibleMap, warmPixelsAt } from "./support";
 
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -155,10 +155,14 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
   await page.goto("/?ll=20,30&z=4");
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await expect(globe).toBeVisible({timeout:15_000});
+  const area = await visibleMap(page);
   const dimensions = await globe.evaluate(element => {
     const canvas = element as HTMLCanvasElement;
-    return {mapDpr:canvas.width / canvas.clientWidth, screenDpr:devicePixelRatio};
+    return {width:canvas.clientWidth, height:canvas.clientHeight, pixels:canvas.height, mapDpr:canvas.width / canvas.clientWidth, screenDpr:devicePixelRatio};
   });
+  expect(dimensions.width).toBeCloseTo(area.width, 0);
+  expect(dimensions.height).toBeCloseTo(area.height, 0);
+  expect(dimensions.pixels / dimensions.height).toBeCloseTo(1.5, 1);
   expect(dimensions.mapDpr).toBeCloseTo(1.5, 1);
   expect(dimensions.screenDpr).toBe(3);
 });

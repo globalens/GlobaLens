@@ -62,7 +62,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   const mapDpr = () => compact.matches ? Math.min(devicePixelRatio, 1.5) : devicePixelRatio;
   const map = new LibreMap({
     pixelRatio: mapDpr(), container, center: initial.center ?? openingCenter, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
-    dragRotate: false, touchPitch: false, attributionControl: false, canvasContextAttributes: { antialias: true },
+    dragRotate: false, touchPitch: false, trackResize: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
       sky: {
@@ -74,8 +74,20 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     } as StyleSpecification,
     locale: { "Map.Title": strings.globe.interactive, "Map.Description": strings.globe.instructions },
   });
-  const updateDpr = () => map.setPixelRatio(mapDpr());
-  compact.addEventListener("change", updateDpr);
+  const stage = container.parentElement;
+  const halfFovTangent = Math.tan(map.getVerticalFieldOfView() * Math.PI / 360);
+  function resizeMap() {
+    const fullHeight = stage?.clientHeight ?? 0;
+    const visibleHeight = container.clientHeight;
+    if (fullHeight === 0 || visibleHeight === 0) return;
+    const pixelRatio = mapDpr();
+    if (map.getPixelRatio() === pixelRatio) map.resize();
+    else map.setPixelRatio(pixelRatio);
+    // Keep the original focal length in CSS pixels after clipping the canvas.
+    // MapLibre computes it as height / (2 * tan(vertical field of view / 2)).
+    map.setVerticalFieldOfView(Math.atan(halfFovTangent * visibleHeight / fullHeight) * 360 / Math.PI);
+  }
+  resizeMap();
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.getCanvas().setAttribute("aria-label", strings.globe.interactive);
@@ -178,11 +190,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   }
 
   function ringPixels() {
-    const box = container.getBoundingClientRect();
-    const rim = ring.getBoundingClientRect();
-    const cx = rim.left + rim.width / 2 - box.left;
-    const cy = rim.top + rim.height / 2 - box.top;
-    return {cx, cy, radius: rim.width / 2};
+    // The ring and map share a center. MapLibre rounds the canvas size to whole CSS pixels.
+    return {cx: container.clientWidth / 2, cy: container.clientHeight / 2, radius: ring.getBoundingClientRect().width / 2};
   }
 
   function sample(): CameraSample {
@@ -260,8 +269,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     // When the newspaper changes height, preserve a whole-planet view inside its new aperture.
     const wholePlanet = lastCamera && lastCamera.radiusKm >= MAX_APERTURE_KM - 1;
     adjusting = true;
-    map.resize();
-    if (wholePlanet && viewport.clientHeight > 0) fitAperture(MAX_APERTURE_KM);
+    resizeMap();
+    if (wholePlanet && container.clientHeight > 0) fitAperture(MAX_APERTURE_KM);
     adjusting = false;
     settle();
   }
@@ -272,7 +281,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     adjusting = true;
     moved = false;
     map.stop();
-    map.resize();
+    resizeMap();
     map.jumpTo({center: saved.center ?? openingCenter, zoom: saved.zoom ?? 2});
     if (saved.zoom === null) fitAperture(MAX_APERTURE_KM);
     adjusting = false;
@@ -287,6 +296,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   window.addEventListener("popstate", restoreHistory);
   const resize = new ResizeObserver(align);
   resize.observe(viewport);
+  if (stage) resize.observe(stage);
+  compact.addEventListener("change", align);
   map.once("style.load", () => {
     // Match the quiet 15-degree graticule in the approved first paint.
     const lines: number[][][] = [];
@@ -424,7 +435,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     }
   }, destroy() {
     resize.disconnect();
-    compact.removeEventListener("change", updateDpr);
+    compact.removeEventListener("change", align);
     window.removeEventListener("popstate", restoreHistory);
     window.clearTimeout(hoverTimer);
     marker?.remove();
