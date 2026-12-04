@@ -30,6 +30,46 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
 });
 
+test("the desktop wheel scrolls the paper over space and zooms over the globe", async ({page}, info) => {
+  test.skip(info.project.name !== "desktop", "ordinary wheel input uses the desktop layout");
+  await page.setViewportSize({width:800, height:620});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
+  await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
+  await page.goto("/?ll=20,30");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await expect(globe).toBeVisible({timeout:15_000});
+  const paper = page.getByRole("complementary", {name:"In the Lens"});
+  await expect(paper.locator("li > a")).toHaveCount(6);
+  expect(await paper.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const scroll = () => paper.evaluate(el => el.scrollTop);
+  const view = () => new URL(page.url()).searchParams.get("z");
+  const initialZoom = view();
+  const ring = await page.locator("[data-lens-ring]").boundingBox();
+  if (!ring) throw new Error("The Lens ring is not visible");
+  const midY = ring.y + ring.height / 2;
+
+  await page.mouse.move(80, midY);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(scroll).toBeGreaterThan(0);
+  expect(view()).toBe(initialZoom);
+
+  await page.mouse.move(80, midY);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -135);
+  await page.keyboard.up("Control");
+  await expect.poll(view).not.toBe(initialZoom);
+  const pinchZoom = view();
+
+  await page.mouse.move(ring.x + ring.width / 2, midY);
+  await page.mouse.wheel(0, -135);
+  await expect.poll(view).not.toBe(pinchZoom);
+  const wheelZoom = view();
+  await globe.press("[");
+  await expect.poll(view).not.toBe(wheelZoom);
+});
+
 test("the city fixture draws a visible attention disc at the ring centre", async ({page}) => {
   await page.goto("/");
   const map = page.getByRole("region", {name:"Interactive globe"});

@@ -359,6 +359,22 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   map.on("moveend", settle);
   map.on("webglcontextlost", () => onReady(false));
+  map.on("wheel", event => {
+    const {ctrlKey, deltaMode, deltaY, clientX, clientY} = event.originalEvent;
+    if (compact.matches || ctrlKey || deltaY === 0) return;
+    const {left, top} = map.getCanvas().getBoundingClientRect();
+    const point: [number, number] = [clientX - left, clientY - top];
+    // MapLibre unprojects empty space to the nearest horizon point. Reproject it to
+    // distinguish the canvas around the globe without relying on its internal camera.
+    const surface = map.project(map.unproject(point));
+    if (Math.hypot(surface.x - point[0], surface.y - point[1]) <= 1) return;
+    event.preventDefault();
+    const paper = document.getElementById("reader-headlines");
+    if (!paper) return;
+    const pixelsPerUnit = deltaMode === WheelEvent.DOM_DELTA_PAGE ? paper.clientHeight :
+      deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(paper).lineHeight) || 16 : 1;
+    paper.scrollBy({top:deltaY * pixelsPerUnit, behavior:"instant"});
+  });
   map.on("mousemove", event => {
     if (pinned || map.isMoving()) return;
     window.clearTimeout(hoverTimer);
