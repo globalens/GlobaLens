@@ -24,6 +24,8 @@ export function localityMatcher(city: string, country: string): (text: string) =
   const end = "(?!" + word + "|[-‐‑])";
   const location = new RegExp(boundary + "(?:in|near|across|outside|around|à|en|em|в|у)\\s+" + name + end, "iu");
   const civic = new RegExp(boundary + name + "\\s+(?:city\\s+)?(?:council|mayor|municipality|city hall)" + end, "iu");
+  // An explicit municipal decision at the start avoids matching a bank or club named for its city.
+  const decision = new RegExp("^" + name + "\\s+(?:(?:has|just|has just)\\s+)?(?:approved|adopted|enacted|voted)"+end, "iu");
   const event = new RegExp(boundary + "(?:at|during)\\s+" + name + "\\s+(?:[\\p{L}]+\\s+){0,2}(?:festival|fair|exhibition)" + end, "iu");
   const dateline = new RegExp("^" + name + "\\s*[:：]", "iu");
   // The Japanese place separator and geographic particles also work without spaces.
@@ -36,7 +38,7 @@ export function localityMatcher(city: string, country: string): (text: string) =
     const located = location.exec(headline);
     // A following capitalized name may be an organization, e.g. “in Tokyo Electric”.
     return (!!located && !/^\s+\p{Lu}/u.test(headline.slice(located.index + located[0].length))) ||
-      civic.test(headline) || event.test(headline) || dateline.test(headline) || !!japanese?.test(headline);
+      civic.test(headline) || decision.test(headline) || event.test(headline) || dateline.test(headline) || !!japanese?.test(headline);
   };
 }
 

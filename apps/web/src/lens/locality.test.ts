@@ -23,6 +23,14 @@ test("requires geographic context for a complete city name or a verified local s
   expect(london("Late closing | In London today")).toBe(false);
 });
 
+test("recognizes municipal decisions when the city itself is the subject", () => {
+  const match = localityMatcher("San Francisco", "United States of America");
+  expect(match("San Francisco just approved a new bus route")).toBe(true);
+  expect(match("San Francisco has adopted an accessibility ordinance")).toBe(true);
+  expect(match("San Francisco 49ers approve new coaching contract")).toBe(false);
+  expect(match("Bank of San Francisco just approved a loan")).toBe(false);
+});
+
 test("does not apply aliases to a namesake in a different country", () => {
   expect(localityMatcher("London", "Canada")("Trains resume à Londres")).toBe(false);
   expect(localityMatcher("Mexico City", "Mexico")("Transporte en CDMX")).toBe(true);

@@ -13,7 +13,7 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
   await expect(headline).toBeVisible();
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible();
   await expect(plate.getByText("Fixture region, Fixture country")).toBeVisible();
-  await expect(plate.getByRole("button", {name: "Show on map · <1 km"}).first()).toContainText("Map · <1 km");
+  await expect(plate.getByRole("button", {name: "Show on map · <1 km"}).first()).toContainText("Map mention · <1 km");
   for (const [tag, dir] of [["ar","rtl"],["he","rtl"],["hi","ltr"],["ja","ltr"],["th","ltr"],["en","ltr"]] as const) {
     await expect(plate.locator(`li a[lang="${tag}"]`)).toHaveAttribute("dir", dir);
   }
