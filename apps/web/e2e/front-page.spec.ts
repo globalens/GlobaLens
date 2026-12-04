@@ -13,11 +13,14 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
   await expect(headline).toBeVisible();
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible();
   await expect(plate.getByText("Fixture region, Fixture country")).toBeVisible();
+  await expect(plate.getByRole("button", {name: "Show on map · <1 km"}).first()).toContainText("Map · <1 km");
   for (const [tag, dir] of [["ar","rtl"],["he","rtl"],["hi","ltr"],["ja","ltr"],["th","ltr"],["en","ltr"]] as const) {
     await expect(plate.locator(`li a[lang="${tag}"]`)).toHaveAttribute("dir", dir);
   }
   await page.evaluate(() => document.fonts.ready);
-  await expect(plate).toHaveScreenshot("synthetic-reader-" + info.project.name + ".png", {
+  // Linux renders native fonts and controls differently from macOS.
+  const platformSuffix = process.platform === "linux" ? "-linux" : "";
+  await expect(plate).toHaveScreenshot(`synthetic-reader-${info.project.name}${platformSuffix}.png`, {
     scale: "css", animations: "disabled", threshold: 0.22, maxDiffPixelRatio: 0.013,
   });
   if (info.project.name === "phone") {
@@ -26,7 +29,7 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
     await more.press("Space");
     await expect(plate.getByRole("button", {name: "Show less of the list"})).toBeFocused();
     await plate.getByRole("combobox").focus();
-    await expect(plate).toHaveScreenshot("synthetic-reader-expanded.png", {scale:"css", animations:"disabled", threshold:0.22, maxDiffPixelRatio:0.013});
+    await expect(plate).toHaveScreenshot(`synthetic-reader-expanded${platformSuffix}.png`, {scale:"css", animations:"disabled", threshold:0.22, maxDiffPixelRatio:0.013});
   }
   const filter = plate.getByRole("combobox", {name: "Source language"});
   await filter.focus();
