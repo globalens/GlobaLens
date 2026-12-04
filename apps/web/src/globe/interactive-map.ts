@@ -232,6 +232,15 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (radiusKm < MIN_APERTURE_KM - 0.02) fitAperture(MIN_APERTURE_KM);
     adjusting = false;
     const camera = sample();
+    // A layout change solves for the previous geographic radius on the resized canvas.
+    // Retain the intended aperture when the projection reaches its five-metre tolerance.
+    if (sharedRadiusKm !== null && Math.abs(camera.radiusKm - sharedRadiusKm) <= 0.005) camera.radiusKm = sharedRadiusKm;
+    const sameCenter = lastSettled && Math.abs(lastSettled.longitude-camera.longitude) < 1e-8 &&
+      Math.abs(lastSettled.latitude-camera.latitude) < 1e-8;
+    if (sameCenter && lastSettled) {
+      camera.longitude = lastSettled.longitude;
+      camera.latitude = lastSettled.latitude;
+    }
     lastMovingSample = -Infinity;
     drawLights(camera);
     // Tile completion can settle the same view repeatedly. Still refresh geographic
@@ -248,11 +257,11 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (washes) {
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
-      onAreas(view.codes);
+      if (view.place !== null || !sameCenter) onAreas(view.codes);
       if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
         lastCity = {longitude:camera.longitude, latitude:camera.latitude, place:nearbyCity(camera.longitude, camera.latitude)};
       }
-      onPlace(lastCity.place?.name ?? view.place);
+      if (lastCity.place || view.place !== null || !sameCenter) onPlace(lastCity.place?.name ?? view.place);
       // At planetary scales, the nearest city's tile label is usually absent. Point
       // the reader at its actual coordinates, even in a dense cluster of stories.
       const place = camera.zoom < 3.5 ? lastCity.place : null;
@@ -270,7 +279,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     const target = sharedRadiusKm ?? lastSettled?.radiusKm;
     adjusting = true;
     resizeMap();
-    if (container.clientHeight > 0 && target !== undefined) fitAperture(target, 0.005);
+    if (container.clientHeight > 0 && target !== undefined) {
+      sharedRadiusKm = target;
+      fitAperture(target, 0.005);
+    }
     adjusting = false;
     settle();
     if (lastSettled && readView(new URL(location.href)).center) {
@@ -424,12 +436,13 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
         settle();
       }
     },
-    goToPlace(longitude: number, latitude: number) {
+    goToPlace() {
       navigationStarted = true;
       onExplore();
       inspect(null, false);
-      map.jumpTo({center:[longitude, latitude], zoom:5});
-      if (!loaded) replaceView(url => withCamera(url, {longitude,latitude,zoom:5}));
+      restore();
+      const camera = lastSettled;
+      if (loaded && camera) replaceView(url => withCamera(url, camera));
     },
     showStory(id: StoryId, keepCamera = false) {
       const point = findPoint(id);

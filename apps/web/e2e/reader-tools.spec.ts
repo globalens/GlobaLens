@@ -296,7 +296,7 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
   const radius = page.getByLabel("Lens radius");
   const original = await radius.innerText();
   const recorded = Number(new URL(page.url()).searchParams.get("r"));
-  expect(recorded).toBeGreaterThan(1);
+  expect(recorded).toBe(150);
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await expect(page.getByRole("slider")).toBeVisible();
   await expect(radius).toHaveText(original);

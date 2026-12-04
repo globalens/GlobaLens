@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { SEARCH_RADIUS_KM } from "./geometry";
 import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
 import type { CameraSample } from "./interactive-map";
@@ -181,8 +182,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     const next = new URL(location.href);
     const saved = readView(next);
     if (saved.center?.[0] !== Number(longitude.toFixed(5)) ||
-        saved.center[1] !== Number(latitude.toFixed(5)) || saved.zoom !== 5) {
-      withCamera(next, {longitude, latitude, zoom:5});
+        saved.center[1] !== Number(latitude.toFixed(5)) || saved.radiusKm !== SEARCH_RADIUS_KM) {
+      withCamera(next, {longitude, latitude, zoom:5, radiusKm:SEARCH_RADIUS_KM});
     }
     if (next.searchParams.has("q")) next.searchParams.delete("q");
     withReaderState(next, detent, story ?? null);
@@ -198,8 +199,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     requestStory(story ? {id:story, keepCamera:false} : null);
     setNavigationRevision(revision => revision + 1);
     setShared([longitude, latitude]);
-    setSharedRadiusKm(null);
-    map.current?.goToPlace(longitude, latitude);
+    setSharedRadiusKm(SEARCH_RADIUS_KM);
+    map.current?.goToPlace();
   }, [detent, pickedStory, requestedStory, selectEdition]);
   const highlightStory = useCallback((id: StoryId | null) => map.current?.highlightStory(id), []);
   useEffect(() => {

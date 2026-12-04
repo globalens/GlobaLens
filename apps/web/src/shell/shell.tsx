@@ -116,7 +116,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek || (!!windowData?.entries.length && displayed && now - displayed.writtenAt > 86_400_000)
+  const clockBlocks = populatedPeek || (displayed && now - displayed.writtenAt > 86_400_000)
     ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
     : [];
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));

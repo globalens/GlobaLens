@@ -1,4 +1,4 @@
-import {readerStrings as copy} from "@globalens/ui";
+import {readerStrings as copy, strings} from "@globalens/ui";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
@@ -9,7 +9,7 @@ import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
 
 export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn | null}) {
-  const {goToPlace,setDetent,peeking,coverage} = useGlobeStage();
+  const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {if (!resume) field.current?.focus();}, [resume]);
   const [position,setPosition] = useState(resume);
@@ -42,7 +42,7 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
         <li key={place.name + place.longitude}><button type="button" onClick={() => choosePlace(place)}><bdi>{place.name}</bdi><span aria-hidden="true">↗</span></button></li>)}</ul></>}
       <h3>{copy.topic}</h3>
       <button type="submit" className={styles.findTopic}>{copy.topicHere} · <bdi>{text}</bdi></button>
-      {searchRoot && <><button type="button" onClick={() => setWorld(text)}>{copy.searchWorld}</button>
+      {searchRoot && <><button type="button" onClick={() => setWorld(text)}>{copy.searchWorld}{language !== null && <> · {strings.controls.allLanguages}</>}</button>
         {world && <section aria-label={copy.worldwide}><h3>{copy.worldwide}</h3>
           <WorldResults key={searchRoot + world} root={searchRoot} query={world} input={query} position={position} done={done}/></section>}</>}
     </>}
