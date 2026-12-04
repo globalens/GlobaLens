@@ -3,12 +3,15 @@
 // The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
-const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({default: LensResults<CoverageEntry>})));
+import type { LensResultsProps } from "../lens/results";
+const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
+  default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
+})));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
@@ -19,6 +22,13 @@ import { LanguageControls, TopBar } from "./top-bar";
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
 const NEXT_DETENT: Record<Detent, Detent> = { peek: "half", half: "full", full: "peek" };
+const wideQuery = "(min-width: 768px)";
+const isWide = () => window.matchMedia(wideQuery).matches;
+function subscribeWide(notify: () => void) {
+  const media = window.matchMedia(wideQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
 
 function useClock(data: { phase: string }): number {
   const [now, setNow] = useState(() => Date.now());
@@ -35,8 +45,11 @@ function useClock(data: { phase: string }): number {
   return now;
 }
 
-export function Shell({ children }: { children?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
+export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const drawerHandle = useRef<HTMLButtonElement>(null);
+  const gripStart = useRef<{x:number; y:number} | null>(null);
+  const wasSwipe = useRef(false);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Browser text scaling can grow the two clocks, place name, and credits independently.
@@ -82,12 +95,41 @@ export function Shell({ children }: { children?: ReactNode }) {
   }, [reading]);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
-  const cap = useMemo(() => {
-    if (staticLens) return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+  const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;
+  const latitude = shared?.[1] ?? view.lat, longitude = shared?.[0] ?? view.lon;
+  const [staticPlace, setStaticPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  useEffect(() => {
+    if (!staticLens) return;
+    let active = true;
+    void import("../globe/places").then(({nearbyCity}) => {
+      const city = nearbyCity(longitude, latitude);
+      if (active) setStaticPlace(city ? {latitude, longitude, name:city.name} : null);
+    });
+    return () => { active = false; };
+  }, [staticLens, latitude, longitude]);
+  const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
+    ? staticPlace.name : webgl === "ready" ? place : null;
+  const projectedCap = useMemo(() => {
+    if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
     return settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
-  }, [staticLens, settled, view.lat, view.lon, shared]);
+  }, [staticLens, settled, latitude, longitude, staticRadiusKm]);
+  // Depend on the exact values consumed by Lens membership, not sub-float32 camera noise.
+  const [capX, capY, capZ] = projectedCap?.center ?? [];
+  const chordSquared = projectedCap?.chordSquared;
+  const cap = useMemo(() => capX === undefined || capY === undefined || capZ === undefined || chordSquared === undefined
+    ? null : {center:[capX, capY, capZ] as const, chordSquared}, [capX, capY, capZ, chordSquared]);
   const windowData = coverage.windowData;
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => false);
+  const earlyHeadlines = wide && data.phase === "ready";
+  const headlineView = windowData && cap ? {
+    base: windowData.base, entries: windowData.entries, sharedEntryCount: windowData.sharedEntryCount,
+    onCopiesOpen: () => {
+      if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
+    },
+    cap, language, vectorsFor, moving: webgl === "ready" && moving, limited: windowData.limited,
+    areaCodes: webgl === "ready" ? areaCodes : [],
+  } : null;
   const now = useClock(data);
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
@@ -98,60 +140,90 @@ export function Shell({ children }: { children?: ReactNode }) {
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
   });
 
-  // A populated phone peek reserves its 120 px for the place and first original.
+  // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek
+  const clockBlocks = populatedPeek || (displayed && now - displayed.writtenAt > 86_400_000)
     ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
     : [];
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
+  const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
 
   return (
     <>
       <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
-        {!reading && <LanguageControls />}
+        {tools}
       </TopBar>
       <Panel
         ref={panelRef}
+        id="reader-headlines"
         label={strings.panel.label}
         className={styles.panel}
         header={
           <>
             <div className={styles.panelHeading}>
+              {peeking && <button type="button" className={styles.readHeadlines}
+                onClick={() => {setDetent("full"); drawerHandle.current?.focus({preventScroll:true});}}>{strings.panel.read}</button>}
               <button
                 type="button"
                 className={styles.grab}
+                ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
-                aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
-                onClick={() => setDetent(NEXT_DETENT[detent])}
+                aria-label={detent === "full" ? strings.panel.collapse : `${drawerDestination} · ${strings.panel.expand}`}
+                onPointerDown={event => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  wasSwipe.current = false;
+                  gripStart.current = {x:event.clientX, y:event.clientY};
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerCancel={() => {gripStart.current = null;}}
+                onPointerUp={event => {
+                  const start = gripStart.current;
+                  if (!event.isPrimary || !start) return;
+                  gripStart.current = null;
+                  const dy = event.clientY - start.y, dx = event.clientX - start.x;
+                  wasSwipe.current = Math.max(Math.abs(dx), Math.abs(dy)) >= 24;
+                  if (wasSwipe.current && Math.abs(dy) > Math.abs(dx)) {
+                    setDetent(dy < 0 ? (detent === "peek" ? "half" : "full") : (detent === "full" ? "half" : "peek"));
+                  }
+                }}
+                onClick={event => {
+                  if (!event.detail || !wasSwipe.current) setDetent(NEXT_DETENT[detent]);
+                }}
               >
                 <span className={styles.grabBar} aria-hidden="true" />
                 <span className={styles.detentAction} aria-hidden="true">
-                  {detent === "full" ? strings.panel.less : strings.panel.more}
+                  {detent === "full" ? strings.panel.less : `${drawerDestination} ↑`}
                 </span>
               </button>
-              <h2 className={styles.eyebrow}>{strings.panel.eyebrow}
+              {detent === "half" && <button type="button" className={styles.backToMap} aria-label={strings.panel.expandMap}
+                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap}</button>}
+              <p className={styles.eyebrow}>{strings.panel.eyebrow}
                 {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              </p>
+              <h2 className={styles.place}>
+                {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
-              {webgl === "ready" && place !== null && <p className={styles.place}>
-                {place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.globe.openWater}
+              {(settled || staticLens) && <p className={styles.radius}>
+                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
               </p>}
             </div>
-            {reading && <LanguageControls />}
+            <LanguageControls />
           </>
         }
         footer={reading ? <Attribution /> : undefined}
       >
         <StateBlocks blocks={panelStatus} onRetry={retry} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens}</p>}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
         {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
-        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
-          onCopiesOpen={() => {
-            if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
-          }}
-          cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
+        {windowData && !windowData.entries.length && !cap &&
+          <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
+        {/* On desktop, initialize the reader while the point window is arriving. */}
+        {(earlyHeadlines || headlineView) && <div className={moving ? styles.frozen : undefined} hidden={!headlineView}>
+          <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>
+        </div>}
         {children}
       </Panel>
     </>

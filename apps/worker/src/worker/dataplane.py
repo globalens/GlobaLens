@@ -45,6 +45,7 @@ from worker.manifest import (
     title_index_bytes,
 )
 from worker.store import POINTER_KEY
+from worker.translation import Catalogue
 
 __all__ = [
     "CUT_AFTER",
@@ -254,6 +255,16 @@ class DataPlane:
         self._last_cut: datetime | None = None
         self._legacy: _LegacySnapshot | None = None
 
+        self._translations = Catalogue()
+        self._translations_changed = False
+
+    def set_translations(self, catalogue: Catalogue) -> None:
+        """A pass sees one immutable review snapshot. Retry it until its pointer commits."""
+        if self._translations.version != catalogue.version:
+            self._translations = catalogue
+            self._translations_changed = True
+            self._built.clear()
+
     def use_legacy(
         self, record: tuple[int, str] | None, get: Callable[[str], bytes | None], since: datetime
     ) -> None:
@@ -269,12 +280,15 @@ class DataPlane:
         if ready:
             return True
         start = window_start(now)
-        return cut_of(now) != self._last_cut and any(i.stamp >= start for i in published)
+        return (self._translations_changed or cut_of(now) != self._last_cut) and any(
+            i.stamp >= start for i in published
+        )
 
     def committed(self, plan: Plan) -> None:
         """The pass that wrote `plan` has committed: everything it names exists."""
         self._written = plan.named
         self._last_cut = plan.cut
+        self._translations_changed = False
         for built in self._built.values():
             if built.keys <= plan.named:
                 built.puts = []
@@ -414,7 +428,9 @@ class DataPlane:
         points_key = object_key("hour", day, point.data, "arrow")
         puts = [Put(points_key, point.data, prefix + "points")]
         cells: dict[int, Ref] = {}
-        title_cells, country = shards.title_shards(articles, limit=limit)
+        title_cells, country = shards.title_shards(
+            articles, limit=limit, catalogue=self._translations
+        )
         for shard in title_cells:
             key = object_key("hour", day, shard.data, "arrow")
             puts.append(Put(key, shard.data, prefix + "titles"))

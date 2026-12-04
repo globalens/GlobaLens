@@ -76,6 +76,7 @@ from gdelt import BLOCKLISTED_CENTROIDS, LANG_TABLE_VERSION, LANGS, Stream
 from worker import lake
 from worker.cells import base_cell
 from worker.stamps import format_stamp, on_grid
+from worker.translation import Catalogue, Gloss, gloss_columns
 
 __all__ = [
     "LANG_TABLE_VERSION",
@@ -465,8 +466,27 @@ def _title_columns(articles: list[Article], *, country: bool) -> dict[str, list[
     return columns
 
 
+def _titles_stream(group: list[Article], country: bool, catalogue: Catalogue | None) -> bytes:
+    columns = _title_columns(group, country=country)
+    schema = _COUNTRY_TITLES if country else _TITLES
+    if catalogue and catalogue.rows:
+        glosses = [
+            catalogue.get(article.lang, article.title, article.url, article.outlet)
+            for article in group
+        ]
+        if any(glosses):
+            extra = gloss_columns(glosses)
+            columns.update(extra)
+            for name in extra:
+                schema = schema.append(pa.field(name, pa.string()))
+    return _stream(columns, schema)
+
+
 def title_shards(
-    articles: Iterable[Article], *, limit: int = MAX_TITLE_SHARDS
+    articles: Iterable[Article],
+    *,
+    limit: int = MAX_TITLE_SHARDS,
+    catalogue: Catalogue | None = None,
 ) -> tuple[list[TitleShard], TitleShard | None]:
     """The cell title shards of these articles, in cell order, and the country-level one. At
     most `limit` cell shards: past it, the quietest cells share the last one."""
@@ -491,11 +511,11 @@ def title_shards(
     cells: list[TitleShard] = []
     for group in sorted(tuple(sorted(g)) for g in groups):
         rows = _ordered(a for cell in group for a in by_cell[cell])
-        data = _stream(_title_columns(rows, country=False), _TITLES)
+        data = _titles_stream(rows, False, catalogue)
         cells.append(TitleShard(data=data, rows=len(rows), cells=group))
     country_shard = None
     if country:
-        data = _stream(_title_columns(country, country=True), _COUNTRY_TITLES)
+        data = _titles_stream(country, True, catalogue)
         country_shard = TitleShard(data=data, rows=len(country), cells=())
     return cells, country_shard
 
@@ -547,6 +567,7 @@ class TitleRow(NamedTuple):
     title_hash: bytes
     kind: int | None  # the country-level shard only
     code: str | None
+    gloss: Gloss | None = None
 
 
 def _rows(table: Any, names: list[str]) -> list[list[Any]]:
@@ -569,7 +590,23 @@ def read_areas(data: bytes, segment: tuple[int, int]) -> list[AreaRow]:
 def read_titles(data: bytes) -> list[TitleRow]:
     """A title shard, row by row. `kind` and `code` are None in a cell shard."""
     table = _read(data)
-    names = list(TitleRow._fields)
+    names = list(TitleRow._fields[:-1])
     country = "kind" in table.schema.names
     rows = _rows(table, names if country else names[:-2])
-    return [TitleRow._make(row if country else [*row, None, None]) for row in rows]
+    marks = ["gloss", "gloss_model", "gloss_mark"]
+    translated = _rows(table, marks) if all(name in table.schema.names for name in marks) else []
+    result: list[TitleRow] = []
+    for i, row in enumerate(rows):
+        gloss = None
+        if translated:
+            text, model, mark = translated[i]
+            if (
+                isinstance(text, str)
+                and 0 < len(text) <= 600
+                and isinstance(model, str)
+                and 0 < len(model) <= 180
+                and mark in ("mt", "mt-rough")
+            ):
+                gloss = Gloss(text, model, mark == "mt-rough")
+        result.append(TitleRow._make([*row, *([] if country else [None, None]), gloss]))
+    return result

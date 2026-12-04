@@ -4,10 +4,13 @@
  */
 .app {
   --gl-inset-top: var(--layout-top-bar);
-  --gl-inset-left: var(--layout-panel);
-  --gl-inset-bottom: 0px;
-  --gl-ring: 160px;
+  --gl-inset-left: 0px;
+  --gl-inset-right: 0px;
+  --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
+  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
+  --gl-paper-height: var(--gl-inset-bottom);
+  --gl-timeline-height: clamp(202px, 26dvh, 223px);
   --gl-crossfade: 400ms;
 
   position: fixed;
@@ -16,17 +19,24 @@
 
 @media (max-width: 767px) {
   .app {
-    --gl-inset-left: 0px;
-    --gl-inset-bottom: 120px;
-    --gl-ring: 104px;
+    --gl-inset-bottom: round(nearest, 31dvh, 2px);
+    --gl-ring: min(20vw, 15dvh, 104px);
   }
 
   .app[data-detent="half"] {
     --gl-inset-bottom: 50%;
+    --gl-ring: min(20vw, calc((50dvh - var(--gl-inset-top)) * .207), 104px);
   }
 
   .app[data-detent="full"] {
-    --gl-inset-bottom: min(92%, calc(100% - var(--gl-inset-top)));
+    --gl-inset-bottom: calc(100% - var(--gl-inset-top));
+  }
+}
+
+/* Leave room for a wrapped place and coverage label above the first headline. */
+@media (max-width: 359px) and (orientation: portrait) {
+  .app[data-detent="peek"] {
+    --gl-inset-bottom: round(nearest, max(31dvh, 12rem), 2px);
   }
 }
 
@@ -51,9 +61,7 @@
   top: calc(var(--gl-inset-top) + (100% - var(--gl-inset-top) - var(--gl-inset-bottom)) / 2 - var(--gl-radius) * 1.08);
   max-width: none;
   user-select: none;
-  transition:
-    opacity var(--gl-crossfade) var(--ease-out),
-    top var(--motion-sheet) var(--ease-out);
+  transition: opacity var(--gl-crossfade) var(--ease-out);
 }
 
 .svg:not([src]) {
@@ -63,12 +71,18 @@
 .stage[inert] .mapControls { display: none; }
 
 .stage .webgl {
-  transform: translate(calc(var(--gl-inset-left) / 2), calc((var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));
   position: absolute;
-  inset: 0;
+  inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--gl-crossfade) var(--ease-out);
+}
+
+/* Even under the full newspaper, area lookup needs the tiles beneath the entire ring. */
+.stage[inert] .webgl {
+  --gl-overhang: max(0px, calc(var(--gl-ring) - (100% - var(--gl-inset-top) - var(--gl-inset-bottom)) / 2));
+  top: calc(var(--gl-inset-top) - var(--gl-overhang));
+  bottom: calc(var(--gl-inset-bottom) - var(--gl-overhang));
 }
 
 /* WebGL drew its first frame: crossfade to it. Lost context: back to the SVG globe. */
@@ -83,7 +97,7 @@
 
 .viewport {
   position: absolute;
-  inset: var(--gl-inset-top) 0 var(--gl-inset-bottom) var(--gl-inset-left);
+  inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   pointer-events: none;
   overflow: hidden;
 }
@@ -156,7 +170,7 @@
   pointer-events: auto;
 }
 .legend summary {
-  min-height: 32px;
+  min-height: 38px;
   align-content: center;
   cursor: pointer;
   font: var(--type-micro);
@@ -172,7 +186,7 @@
 
 @media (max-width: 1100px) {
   .mapControls {
-    inset-block-start: 48px; /* The language controls sit over the map at these widths. */
+    inset-block-start: 8px;
     grid-template-areas: "key coords" "credits credits";
     grid-template-columns: minmax(0, 1fr) max-content;
   }
@@ -181,5 +195,175 @@
 @media (max-width: 767px) {
   .mapControls { inset-inline: 8px; inset-block-end: 8px; }
   .legend { padding-inline: 8px; }
+  .hud { left: 50%; right: auto; translate: -50% 0; white-space: nowrap; }
   .notice { font-size: 11px; }
+}
+
+.marker {
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--color-lens-500);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--color-canvas);
+  pointer-events: none;
+}
+.story {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-end: 14px;
+  width: min(19rem, calc(100% - 28px));
+  max-height: 50%;
+  overflow: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--color-surface-1);
+  color: var(--color-text-1);
+  box-shadow: 0 8px 24px #0006;
+}
+.story[data-pinned="true"] { pointer-events: auto; }
+.storyLabel { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-2); font: var(--type-ui); }
+.storyLabel > bdi { overflow-wrap: anywhere; }
+.storyLabel button { flex: none; min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
+.story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
+.storyContent > bdi { color: var(--color-text-2); font: var(--type-ui); }
+.storyNotice, .storyCue { display: none; }
+
+.zoom {
+  pointer-events: auto;
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--color-border-control);
+  border-radius: 8px;
+  background: var(--color-surface-1);
+}
+.zoom button {
+  width: 38px; height: 38px;
+  border: 0; background: transparent; color: var(--color-text-1);
+  font: 500 20px/1 var(--font-ui); cursor: pointer;
+}
+.zoom button + button { border-block-start: 1px solid var(--color-border-subtle); }
+.zoom button:disabled { color: var(--color-text-3); cursor: default; }
+.zoom button:not(:disabled):hover { background: var(--color-surface-2); }
+.zoom button:focus-visible { outline-offset: -3px; }
+@media (pointer: coarse) { .zoom button { width: 44px; height: 44px; } }
+@media (max-height: 640px) and (max-width: 767px) {
+  .zoom { right: 6px; top: 6px; transform: none; grid-auto-flow: column; }
+  .zoom button + button { border-block-start: 0; border-inline-start: 1px solid var(--color-border-subtle); }
+}
+.stage:has(.webgl canvas:focus-visible) .viewport::after {
+  content:""; position:absolute; inset:3px; pointer-events:none;
+  border:2px solid var(--color-lens-500); border-radius:5px;
+}
+
+.hint {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  border-radius: 5px;
+  padding: 4px 8px;
+  color: var(--color-text-2);
+  background: var(--color-canvas);
+  font: var(--type-ui);
+  text-align: center;
+}
+@media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
+@media (max-height: 640px) { .hint { display: none; } }
+/* A short landscape phone has room beside the globe for the newspaper. */
+@media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
+  .app,.app[data-detent] {
+    --gl-landscape-sheet:clamp(240px,40vw,420px);
+    --gl-inset-right:var(--gl-landscape-sheet);
+    --gl-inset-bottom:0px;
+    --gl-ring:min(calc((100dvh - var(--gl-inset-top)) * .20),calc((100vw - var(--gl-inset-right)) * .195));
+  }
+  .svg {left:calc((100% - var(--gl-inset-right)) / 2 - var(--gl-radius) * 1.08);}
+  .zoom {top:8px;right:8px;transform:none;grid-auto-flow:column;}
+  .zoom button + button {border-block-start:0;border-inline-start:1px solid var(--color-border-subtle);}
+  .mapControls {inset:6px 6px 6px;grid-template-areas:"key coords" "credits credits";grid-template-columns:minmax(0,1fr) max-content;}
+}
+
+@media (max-width:767px), (max-height:500px) and (orientation:landscape) {
+  .viewport:has(.story) .zoom {top:8px;right:8px;transform:none;grid-auto-flow:row;}
+  .viewport:has(.story) .zoom button + button {border-block-start:1px solid var(--color-border-subtle);border-inline-start:0;}
+  .story {inset-inline:8px 64px;inset-block-start:8px;width:auto;max-width:19rem;}
+  .story[data-pinned="true"] {
+    display: flex;
+    flex-direction: column;
+    max-height: max(0px, calc(var(--gl-pin-y) - 28px));
+    overflow: hidden;
+  }
+  .viewport[data-pin-card="below"] .story[data-pinned="true"] {
+    inset-block-start: calc(var(--gl-pin-y) + 20px);
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 84px));
+  }
+  .viewport[data-pin-card="below"]:has(.story[data-pinned="true"]) .legend:not([open]) { align-self: start; }
+  /* A compact pinned card already occupies the floating notice's corner. */
+  .viewport:has(.story[data-pinned="true"]) .lowDetailNotice { display: none; }
+  .storyNotice { display: block; margin-block-start: 6px; color: var(--color-text-2); font: var(--type-caption); }
+  .story[data-pinned="true"] .storyLabel { flex: none; }
+  .storyCue[data-scroll="more"], .storyCue[data-scroll="end"] {
+    display: block;
+    flex: none;
+    border-block-start: 1px solid var(--color-border-subtle);
+    color: var(--color-text-2);
+    font: var(--type-caption);
+    text-align: end;
+  }
+  .storyCue[data-scroll="end"] { visibility: hidden; }
+  .storyContent { display: flow-root; }
+  .story[data-pinned="true"] .storyBody {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
+
+/* Dock portrait replay between the map and the newspaper. Keep the ring inside the
+   remaining map and leave the first article visible throughout manual scrubbing. */
+@media (max-width:767px) and (orientation:portrait) {
+  .app:has(dialog[open][data-tool="timeline"]) .stage {
+    --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
+    --gl-ring: min(20vw, max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)), 104px);
+    --gl-radius: calc(var(--gl-ring) / 0.45367);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
+}
+
+@media (max-width:359px) and (orientation:portrait) {
+  .app:has(dialog[open][data-tool="timeline"]) .stage { --gl-ring: min(20vw, max(42px, (100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)); }
+  .app:has(dialog[open][data-tool="timeline"]) .coords { visibility:hidden; }
+}
+
+@media (max-width:359px) and (max-height:640px) and (orientation:portrait) {
+  /* Keep the masthead beneath Timeline and leave room to read the pinned story. */
+  .app[data-detent="peek"]:has(dialog[open][data-tool="timeline"]):has(.story[data-pinned="true"]) {
+    --gl-inset-bottom: min(31dvh, 6rem);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .viewport .story[data-pinned="true"] {
+    padding-block: 4px;
+    max-height: max(0px, calc(var(--gl-pin-y) - 19px));
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {
+    max-inline-size: calc(100% - 126px);
+    font: var(--type-caption);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .storyCue {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline-end: 47px;
+    border: 0;
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .viewport[data-pin-card="below"] .story[data-pinned="true"] {
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
+  }
 }

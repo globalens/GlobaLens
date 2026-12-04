@@ -10,6 +10,7 @@ export interface CityTitle {
   url: string | null;
   outlet: string;
   hash: string;
+  gloss?: { text: string; source: "mt"; model: string; rough: boolean };
 }
 
 function column(table: Table, name: string): unknown[] {
@@ -28,13 +29,27 @@ function titles(table: Table, rows: number): CityTitle[] {
   const urls = column(table, "url");
   const outlets = column(table, "outlet");
   const hashes = column(table, "title_hash");
+  // Old shards omit all three columns. An incomplete or malformed enrichment must
+  // never prevent the reader from showing an otherwise valid original headline.
+  const texts = table.getChild("gloss");
+  const models = table.getChild("gloss_model");
+  const marks = table.getChild("gloss_mark");
   return titles.map((title, i) => {
     const url = urls[i], outlet = outlets[i], hash = hashes[i];
     if (typeof title !== "string" || (url !== null && typeof url !== "string") ||
         typeof outlet !== "string" || !(hash instanceof Uint8Array) || hash.length !== 8) {
       throw new Error("Invalid display fields in title shard");
     }
+    const text: unknown = texts?.at(i);
+    const model: unknown = models?.at(i);
+    const mark: unknown = marks?.at(i);
+    const gloss = typeof text === "string" && text.length > 0 && text.length <= 600 &&
+      typeof model === "string" && model.length > 0 && model.length <= 180 &&
+      (mark === "mt" || mark === "mt-rough")
+      ? { text, source: "mt" as const, model, rough: mark === "mt-rough" }
+      : undefined;
     return {
+      ...(gloss ? { gloss } : {}),
       iv: iv[i] as number, key: key[i] as number, lang: lang[i] as number, t: time[i] as number,
       title, url, outlet, hash: Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join(""),
     };

@@ -7,13 +7,15 @@
 // (CI may install Playwright's own Chromium and set it to "chromium").
 import { defineConfig } from "@playwright/test";
 
-const PORT = 4321;
+const PORT = Number(process.env["GLOBALENS_E2E_PORT"] ?? 4321);
 const channel = process.env["GLOBALENS_BROWSER_CHANNEL"] ?? "chrome";
 
 export default defineConfig({
   testDir: "e2e",
   outputDir: "test-results",
   reporter: [["list"]],
+  // Compatibility checks include software WebGL initialization on hosted runners.
+  expect: {timeout:15_000, toHaveScreenshot: {pathTemplate: "{testDir}/screenshots/{arg}{ext}"}},
   forbidOnly: true,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,

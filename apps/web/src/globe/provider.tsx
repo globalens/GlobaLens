@@ -1,26 +1,81 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { SEARCH_RADIUS_KM } from "./geometry";
 import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
 import type { CameraSample } from "./interactive-map";
 import type { BasemapMode } from "@globalens/basemap";
+import type { LensCap } from "@globalens/lens/cap";
 
 import { useNowFeed } from "../data/use-now";
 import { readView, replaceView, withCamera, withLanguage } from "./view-state";
-import { useCoverage } from "./coverage";
+import { nearestNewsPoint } from "./news-point";
+import type { StoryId } from "./story-point";
+import {pushPlace, type WorldSearchReturn} from "../reader/world-history";
+import {storyCollectionHour, writeEdition} from "../reader/edition";
+import {selectTopic} from "../reader/use-topic";
+import {storyId as sharedStory, withReaderState} from "../reader/share";
+import type { mountMap } from "./interactive-map";
+import { useCoverage, vectorsFor } from "./coverage";
+import type { TitleEntry } from "../lens/query";
 import type { AreaCode } from "../lens/areas";
 
 export type WebGLStatus = "pending" | "ready" | "lost" | "unavailable";
 export type Detent = "peek" | "half" | "full";
+type StoryRequest = {id: StoryId; keepCamera: boolean};
+type NewspaperPosition = {detent: Detent; restorePosition: () => void};
+type NewspaperPin = NewspaperPosition & {id: StoryId};
+
+function restoreNewspaperScroll(panel: HTMLElement, list: HTMLElement) {
+  // On short screens with large text the entire panel scrolls. Otherwise only its body does.
+  const panelTop = panel.scrollTop, listTop = list.scrollTop;
+  return () => {
+    panel.scrollTop = panelTop;
+    list.scrollTop = listTop;
+  };
+}
+
+function newspaperPin(id: StoryId, detent: Detent, button: HTMLButtonElement): NewspaperPin | null {
+  const panel = button.closest<HTMLElement>("#reader-headlines");
+  const list = button.closest<HTMLElement>('[role="group"]');
+  if (!panel || !list) return null;
+  const restoreScroll = restoreNewspaperScroll(panel, list);
+  return {id, detent, restorePosition() {
+    restoreScroll();
+    if (button.isConnected) button.focus({preventScroll:true});
+    else panel.querySelector<HTMLElement>(isPhone() ? "header button" : "header select")?.focus({preventScroll:true});
+  }};
+}
+
+export interface TopicPage {
+  topic: string;
+  entries: readonly TitleEntry[];
+  language: number | null;
+  cap: LensCap;
+  rows: readonly StoryId[];
+}
 
 export interface GlobeStageApi {
-  /** The longitude and latitude the first paint faces; the WebGL camera starts here. */
+  topicPage: TopicPage | null;
+  setTopicPage(page: TopicPage | null): void;
+  /** Centre for the static Lens until a shared or published location is available. */
   view: { lon: number; lat: number };
+  opening: {longitude: number; latitude: number} | null;
+  attachMap(map: ReturnType<typeof mountMap> | null): void;
+  goToPlace(longitude: number, latitude: number, story?: StoryId, source?:WorldSearchReturn): void;
+  requestedStory: StoryRequest | null;
+  clearStoryRequest(): void;
+  highlightStory(story: StoryId | null): void;
+  showStoryOnMap(story: StoryId, button: HTMLButtonElement): void;
+  newspaperPinOpen: boolean;
+  returnToNewspaper(): boolean;
+  navigationRevision: number;
+  pickedStory: StoryId | null;
+  setPickedStory(story: StoryId | null): void;
   webgl: WebGLStatus;
   setWebGL(status: WebGLStatus): void;
-  camera: CameraSample | null;
   settled: CameraSample | null;
   moving: boolean;
   onCamera(sample: CameraSample, moving: boolean): void;
@@ -31,6 +86,7 @@ export interface GlobeStageApi {
   language: number | null;
   selectLanguage(language: number | null): void;
   shared: [number, number] | null;
+  sharedRadiusKm: number | null;
   place: string | null;
   setPlace(name: string | null): void;
   areaCodes: readonly AreaCode[];
@@ -42,6 +98,7 @@ export interface GlobeStageApi {
   reading: boolean;
   peeking: boolean;
   setDetent(detent: Detent): void;
+  suspendNewspaper(): (() => Detent | undefined) | undefined;
 }
 
 const GlobeContext = createContext<GlobeStageApi | null>(null);
@@ -59,7 +116,7 @@ function firstPaintLongitude(): number {
     : pickGlobe(new Date().getTimezoneOffset()).lon;
 }
 
-const phoneQuery = "(max-width: 767px)";
+const phoneQuery = "(max-width:559px), (max-width:767px) and (min-height:501px), (max-width:767px) and (orientation:portrait)";
 const isPhone = () => window.matchMedia(phoneQuery).matches;
 const serverPhone = () => false;
 function subscribePhone(notify: () => void) {
@@ -69,8 +126,19 @@ function subscribePhone(notify: () => void) {
 }
 
 export function GlobeProvider({ children }: { children: ReactNode }) {
+  const map = useRef<ReturnType<typeof mountMap> | null>(null);
   const lastSettled = useRef<CameraSample | null>(null);
+  const [detent, setDrawer] = useState<Detent>("peek");
+  const drawerRevision = useRef(0);
+  const setDetent = useCallback((next: Detent) => {
+    drawerRevision.current++;
+    setDrawer(next);
+  }, []);
+  const [navigationRevision, setNavigationRevision] = useState(0);
   const [shared, setShared] = useState<[number, number] | null>(null);
+  const [sharedRadiusKm, setSharedRadiusKm] = useState<number | null>(null);
+  const [requestedStory, requestStory] = useState<StoryRequest | null>(null);
+  const clearStoryRequest = useCallback(() => requestStory(null), []);
   const [language, setLanguage] = useState<number | null>(null);
   const selectLanguage = useCallback((next: number | null) => {
     setLanguage(next);
@@ -81,14 +149,26 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const restore = () => {
-      const view = readView(new URL(location.href));
+      const url = new URL(location.href);
+      const view = readView(url);
+      const story = sharedStory(url);
       setLanguage(view.language);
+      requestStory(story ? {id:story, keepCamera:view.radiusKm !== null} : null);
       setShared(view.center);
+      setSharedRadiusKm(view.radiusKm);
+      const drawer = url.searchParams.get("drawer");
+      setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
     };
     restore();
-    window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
-  }, []);
+    const navigate = () => {
+      // Clear the outgoing pin and apply the camera before requesting the destination story.
+      map.current?.restoreHistory();
+      setNavigationRevision(revision => revision + 1);
+      restore();
+    };
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  }, [setDetent]);
   const feed = useNowFeed();
   const now = feed.data.phase === "ready" ? feed.data.now : feed.data.phase === "failed" ? feed.data.lastGood : null;
   const coverage = useCoverage(now);
@@ -96,22 +176,106 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [areaCodes, storeAreaCodes] = useState<readonly AreaCode[]>([]);
   const setAreaCodes = useCallback((next: readonly AreaCode[]) => {
     storeAreaCodes(old => old.length === next.length && old.every((area, i) =>
-      area.kind === next[i]?.kind && area.code === next[i]?.code) ? old : next);
+      area.kind === next[i]?.kind && area.code === next[i]?.code && area.name === next[i]?.name) ? old : next);
   }, []);
   const [lon, setLon] = useState(0);
+  const [opening, setOpening] = useState<{longitude:number;latitude:number} | null>(null);
+  const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
+  const [topicPage, setTopicPage] = useState<TopicPage | null>(null);
+  const [pickedStory, storePickedStory] = useState<StoryId | null>(null);
+  const [pinOrigin, setPinOrigin] = useState<NewspaperPin | null>(null);
+  const returning = useRef<NewspaperPosition | null>(null);
+  const suspendNewspaper = useCallback(() => {
+    const panel = document.getElementById("reader-headlines");
+    const list = panel?.querySelector<HTMLElement>(':scope > [role="group"]');
+    if (!panel || !list) return;
+    const restorePosition = restoreNewspaperScroll(panel, list);
+    setDetent("peek");
+    const revision = drawerRevision.current;
+    return () => {
+      // A reading action or history traversal after the temporary collapse takes precedence.
+      if (drawerRevision.current !== revision) return;
+      returning.current = {detent, restorePosition};
+      setDetent(detent);
+      return detent;
+    };
+  }, [detent, setDetent]);
+  const setPickedStory = useCallback((story: StoryId | null) => {
+    storePickedStory(story);
+    setPinOrigin(origin => story && origin?.id.iv === story.iv && origin.id.key === story.key ? origin : null);
+  }, []);
+  const {selectEdition} = coverage;
+  const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId, source?:WorldSearchReturn) => {
+    // A place search is a new destination. Preserve the outgoing view before clearing its
+    // topic or changing editions. Ordinary camera movement continues to replace this entry.
+    replaceView(url => withReaderState(url, detent, pickedStory ?? requestedStory?.id ?? null));
+    const next = new URL(location.href);
+    const saved = readView(next);
+    if (saved.center?.[0] !== Number(longitude.toFixed(5)) ||
+        saved.center[1] !== Number(latitude.toFixed(5)) || saved.radiusKm !== SEARCH_RADIUS_KM) {
+      withCamera(next, {longitude, latitude, zoom:5, radiusKm:SEARCH_RADIUS_KM});
+    }
+    if (next.searchParams.has("q")) next.searchParams.delete("q");
+    withReaderState(next, detent, story ?? null);
+    const edition = story ? {at:storyCollectionHour(story.iv), span:1 as const} : null;
+    if (edition) {
+      withLanguage(next, null);
+      writeEdition(next, edition);
+    }
+    pushPlace(next, source);
+
+    selectTopic("");
+    if (edition) { setLanguage(null); selectEdition(edition); }
+    requestStory(story ? {id:story, keepCamera:false} : null);
+    setNavigationRevision(revision => revision + 1);
+    setShared([longitude, latitude]);
+    setSharedRadiusKm(SEARCH_RADIUS_KM);
+    map.current?.goToPlace();
+  }, [detent, pickedStory, requestedStory, selectEdition]);
+  const highlightStory = useCallback((id: StoryId | null) => map.current?.highlightStory(id), []);
+  useEffect(() => {
+    const entries = coverage.windowData?.entries;
+    if (opening || !entries?.length || readView(new URL(location.href)).center) return;
+    let active = true;
+    void import("./places").then(({zoneAnchor}) => {
+      if (!active || readView(new URL(location.href)).center) return;
+      const anchor = zoneAnchor(Intl.DateTimeFormat().resolvedOptions().timeZone, firstPaintLongitude());
+      const nearest = nearestNewsPoint(entries.map(entry => ({ vectors:vectorsFor(entry), languages:entry.data.points.lang })), anchor, language);
+      if (nearest) setOpening(nearest);
+    });
+    return () => { active = false; };
+  }, [coverage.windowData, language, opening]);
   const [webgl, setWebGLState] = useState<WebGLStatus>("pending");
   const [webglContainer, setWebglContainer] = useState<HTMLDivElement | null>(null);
-  const [detent, setDetent] = useState<Detent>("peek");
+  const showStoryOnMap = useCallback((id: StoryId, button: HTMLButtonElement) => {
+    // This headline is already inside the Lens, so pin it in the current view.
+    const origin = newspaperPin(id, detent, button);
+    if (!map.current?.showStory(id, true)) return;
+    setPinOrigin(origin);
+    if (origin && isPhone()) setDetent("peek");
+  }, [detent, setDetent]);
+  const returnToNewspaper = useCallback(() => {
+    if (!pinOrigin) return false;
+    returning.current = pinOrigin;
+    setDetent(pinOrigin.detent);
+    setPinOrigin(null);
+    return true;
+  }, [pinOrigin, setDetent]);
+  useLayoutEffect(() => {
+    const position = returning.current;
+    if (position && detent === position.detent) {
+      returning.current = null;
+      position.restorePosition();
+    }
+  }, [detent, pinOrigin]);
   const phone = useSyncExternalStore(subscribePhone, isPhone, serverPhone);
   const reading = phone && detent === "full";
-  const [camera, setCamera] = useState<CameraSample | null>(null);
   const [settled, setSettled] = useState<CameraSample | null>(null);
   const [moving, setMoving] = useState(false);
   const [mapMode, setMapMode] = useState<BasemapMode>("full");
   const onCamera = useCallback((next: CameraSample, moving: boolean) => {
     const changed = (old: CameraSample | null) => old?.latitude === next.latitude && old.longitude === next.longitude &&
       old.radiusKm === next.radiusKm && old.zoom === next.zoom ? old : next;
-    setCamera(changed);
     setMoving(moving);
     if (!moving) {
       lastSettled.current = next;
@@ -124,9 +288,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ view: { lon, lat: GLOBE_LATITUDE }, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [lon, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+      detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
+    [topicPage, lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (

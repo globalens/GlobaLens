@@ -1,7 +1,13 @@
-import type { OutletCopies } from "@globalens/ui";
+import {localityForCap} from "./locality";
+import { topicMatcher } from "../reader/topic";
+import { StoryGroups, type RankedTitle } from "./story-groups";
+export type { RankedTitle } from "./story-groups";
 import { TITLE_STEP_BYTES, TitleShardRead } from "@globalens/lens";
-import { containsRow, type LensCap } from "@globalens/lens/cap";
+import { type LensCap } from "@globalens/lens/cap";
+import { findSelectedRow, selectPointRows, type SpatialSelection } from "@globalens/lens/selection";
+import type { SpatialReader } from "./spatial-reader";
 import { decodeCityTitles, decodeAreaTitles, type CityTitle } from "@globalens/lens/title-table";
+import { isTitleTemplate } from "./display-title";
 
 import { boundedBody, objectKey, readJson } from "../data/point-window-http";
 import { type WindowTitles } from "../data/point-window";
@@ -14,13 +20,9 @@ export interface TitleEntry {
   data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell" | "lang">; areas?: DecodedPointShard["areas"] };
   titles: WindowTitles;
 }
-type Selection = { kind: "city"; hits: Set<string>; cells: readonly number[] } | { kind: "area"; area: AreaCode };
+type CitySelection = SpatialSelection & { kind: "city"; cap: LensCap; vectors:Float32Array; iv: Uint32Array; key: Uint32Array };
+type Selection = CitySelection | { kind: "area"; area: AreaCode };
 interface Group { locator: WindowTitles; selection: Selection; refs?: Ref[] }
-export interface RankedTitle extends CityTitle {
-  copies: number;
-  outlets: number;
-  byOutlet?: readonly OutletCopies[];
-}
 export interface LensPage { rows: RankedTitle[]; more: boolean }
 
 function object(value: unknown): Record<string, unknown> {
@@ -37,10 +39,6 @@ function reference(value: unknown, kind: "unit" | "hour" | "index"): Ref {
     throw new Error("Invalid title shard reference");
   }
   return { key: checkedKey, bytes, rows };
-}
-
-function earlier(a: CityTitle, b: CityTitle): number {
-  return b.t - a.t || b.iv - a.iv || b.key - a.key;
 }
 
 function refsFor(value: unknown, selection: Selection, kind: "unit" | "hour"): Ref[] {
@@ -61,45 +59,58 @@ function refsFor(value: unknown, selection: Selection, kind: "unit" | "hour"): R
 export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #groups: Group[] = [];
   readonly #reads = new Map<string, TitleShardRead>();
-  readonly #hits = new Map<string, { row: CityTitle; outlets: Map<string, OutletCopies>; count: number }>();
-  readonly #identities = new Set<string>();
+  readonly #hits = new StoryGroups();
   readonly #base: string;
   readonly #cache: TitleCache | undefined;
   readonly #language: number | null;
   readonly #fetch: typeof fetch;
+  readonly #match: ReturnType<typeof topicMatcher>;
+  #sharedGroupCount = 0;
+  #initialRead = false;
+  #cityCap: LensCap | null;
+  #mentionsPlace?: ((text: string) => boolean) | undefined;
   #group = 0;
+  #prepare: ((signal: AbortSignal) => Promise<void>) | null = null;
   #visible = 0;
   #busy = false;
 
   constructor(base: string, entries: readonly T[], cap: LensCap,
-    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache) {
+    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader, sharedEntryCount = entries.length) {
+    this.#cityCap = area ? null : cap;
+    this.#match = topicMatcher(topic);
     this.#base = base;
     this.#cache = cache?.base === base ? cache : undefined;
     this.#language = language;
     this.#fetch = fetcher;
-    for (const entry of entries) {
-      if (area) {
-        if (areaCount(entry.data.areas, area, language)) this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
-        continue;
-      }
-      const { iv, key, cell, lang } = entry.data.points;
-      const vectors = vectorsFor(entry);
-      const hits = new Set<string>();
-      const latestByCell = new Map<number, number>();
-      for (let i = 0; i < key.length; i++) {
-        if ((language === null || lang[i] === language) && containsRow(cap, vectors, i)) {
-          hits.add(`${iv[i]}/${key[i]}`);
-          const cellId = cell[i] as number;
-          const interval = iv[i] as number;
-          const latest = latestByCell.get(cellId);
-          if (latest === undefined || interval > latest) latestByCell.set(cellId, interval);
-        }
-      }
-      if (hits.size) {
-        // Hour compaction combines four intervals. Producer rows within an hour arrive oldest first.
-        const cells = [...latestByCell].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id]) => id);
-        this.#groups.push({ locator: entry.titles, selection: { kind: "city", hits, cells } });
-      }
+    if (area) {
+      entries.forEach((entry, index) => {
+        if (!areaCount(entry.data.areas, area, language)) return;
+        this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
+      });
+      return;
+    }
+    const columns = entries.map(entry => {
+      const {iv, lang, cell} = entry.data.points;
+      return {vectors:vectorsFor(entry), iv, lang, cell};
+    });
+    const accept = (selections: SpatialSelection[]) => {
+      selections.forEach((selection, index) => {
+        if (!selection.cells.length) return;
+        const entry = entries[index] as T;
+        const {iv, key} = entry.data.points;
+        this.#groups.push({locator:entry.titles, selection:{kind:"city", cap, vectors:vectorsFor(entry), iv, key, ...selection}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
+      });
+    };
+    if (spatial) {
+      this.#prepare = async signal => {
+        const selections = await spatial.select(columns, cap, language, signal);
+        signal.throwIfAborted();
+        accept(selections);
+      };
+    } else {
+      accept(columns.map(part => selectPointRows(part, cap, language)));
     }
   }
 
@@ -112,28 +123,30 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     return reader;
   }
 
-  #add(rows: CityTitle[]): void {
+  #add(rows: CityTitle[], selection?: CitySelection): void {
     for (const row of rows) {
+      if (isTitleTemplate(row.title)) continue;
       if (this.#language !== null && row.lang !== this.#language) continue;
-      const identity = `${row.iv}/${row.key}`;
-      if (this.#identities.has(identity)) continue;
-      this.#identities.add(identity);
-      const group = this.#hits.get(row.hash) ?? { row, count: 0, outlets: new Map<string, OutletCopies>() };
-      const outlet = row.outlet.trim();
-      const source = group.outlets.get(outlet);
-      const at = row.t * 60_000;
-      group.outlets.set(outlet, {
-        outlet,
-        count: (source?.count ?? 0) + 1,
-        firstAt: Math.min(source?.firstAt ?? at, at),
-      });
-      group.count++;
-      if (earlier(row, group.row) < 0) group.row = row;
-      this.#hits.set(row.hash, group);
+      if (!this.#match(row.title,row.gloss?.text)) continue;
+      if (selection) {
+        const index = findSelectedRow(selection.iv, selection.key, selection.bands, row.iv, row.key);
+        if (index < 0) continue;
+        const offset = 3 * index;
+        const {center} = selection.cap;
+        const chord = Math.hypot(
+          (selection.vectors[offset] as number) - center[0],
+          (selection.vectors[offset+1] as number) - center[1],
+          (selection.vectors[offset+2] as number) - center[2],
+        );
+        const distanceKm = 2 * 6371 * Math.asin(Math.min(1,chord/2));
+        this.#hits.add(row, (selection.bands[index] as number) - 1, Math.round(distanceKm));
+      } else {
+        this.#hits.add(row);
+      }
     }
   }
 
-  /** One settle or explicit continuation, including title-index bytes. Entries arrive newest first. */
+  /** One settle or explicit continuation. Common entries and desktop extras each arrive newest first. */
   async next(signal: AbortSignal): Promise<LensPage> {
     if (this.#busy) throw new Error("Headline query already running");
     this.#busy = true;
@@ -150,7 +163,12 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     };
     try {
       signal.throwIfAborted();
-      while (remaining > 0 && this.#group < this.#groups.length && this.#hits.size < target) {
+      if (this.#prepare) {
+        await this.#prepare(signal);
+        this.#prepare = null;
+      }
+      const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
+      while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
         const group = this.#groups[this.#group] as Group;
         if (!group.refs) {
           if (group.locator.kind === "unit") {
@@ -158,10 +176,13 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
           } else {
             const ref = reference(group.locator.ref, "index");
             let bytes = this.#cache?.get("index", ref);
+            // The opening shows the same edition and ordering in a fresh tab and after Back.
+            // Warm objects still avoid the request. Their size counts toward the opening page.
+            if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
+            if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
+            if (bytes && !this.#initialRead) remaining -= bytes.length;
             if (!bytes) {
               // Fetch decompresses JSON; the producer declares its decoded body length.
-              if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-              if (ref.bytes > remaining) break;
               const fetcher = this.#fetch;
               const response = await fetcher(new URL(ref.key, this.#base).href, {
                 credentials: "omit", redirect: "error",
@@ -182,10 +203,15 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         }
         // Return immediately usable rows whenever an eligible complete object fits this step.
         const kind = group.selection.kind;
-        const fit = group.refs.findIndex(ref => this.#cache?.has(kind, ref) || ref.bytes - this.#reader(ref).received <= remaining);
+        const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
         const i = Math.max(fit, 0);
         const ref = group.refs[i] as Ref;
-        const bytes = this.#cache?.get(kind, ref) ?? await read(ref);
+        const cached = this.#cache?.get(kind, ref);
+        if (cached && !this.#initialRead) {
+          if (cached.length > remaining) break;
+          remaining -= cached.length;
+        }
+        const bytes = cached ?? await read(ref);
         if (!bytes) break;
         // A complete but corrupt response can be fetched again on Retry. Only validated
         // bytes enter the shared cache; partial reads remain private to this query.
@@ -196,18 +222,20 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
             row.kind === selection.area.kind && row.code === selection.area.code
           ));
         } else {
-          this.#add(decodeCityTitles(bytes, ref.rows).filter(row => selection.hits.has(`${row.iv}/${row.key}`)));
+          this.#add(decodeCityTitles(bytes, ref.rows), selection);
         }
         this.#cache?.remember(kind, ref, bytes);
         group.refs.splice(i, 1);
         if (!group.refs.length) this.#group++;
       }
-      const ranked = [...this.#hits.values()].sort((a, b) => earlier(a.row, b.row));
-      const rows = ranked.slice(0, target).map(({row, count, outlets}) => ({
-        ...row, copies: count - 1, outlets: outlets.size - Number(outlets.has("")),
-        ...(count > 1 && {byOutlet: [...outlets.values()].sort((a, b) =>
-          b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))}),
-      }));
+      if (this.#cityCap && this.#hits.size > 1) {
+        this.#mentionsPlace = await localityForCap(this.#cityCap);
+        signal.throwIfAborted();
+        this.#cityCap = null;
+      }
+      const ranked = this.#hits.ranked(this.#mentionsPlace);
+      const rows = ranked.slice(0, target);
+      this.#initialRead = true;
       this.#visible = rows.length;
       return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
     } finally {

@@ -1,11 +1,11 @@
 // Shared helpers for the browser checks.
 import type { Page, Route } from "@playwright/test";
 
-export const ORIGIN = "http://127.0.0.1:4321";
+export const ORIGIN = `http://127.0.0.1:${process.env["GLOBALENS_E2E_PORT"] ?? 4321}`;
 export const STRINGS = {
   failed: "Couldn’t load the latest data.",
   retry: "Retry",
-  noWebgl: "The SVG globe stays, with this list.",
+  noWebgl: "This browser can show the globe as a still image.",
   paused: "Live updates paused; history and cached pages still work",
 };
 
@@ -32,6 +32,14 @@ export async function serveNow(page: Page, answer: { body?: unknown; status?: nu
     if (answer.status && answer.status >= 400) return route.fulfill({ status: answer.status, body: "" });
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer.body) });
   });
+}
+
+/** Serve an empty detail basemap without reaching the public tile provider. */
+export async function serveEmptyDetailTiles(page: Page) {
+  const host = "https://tiles.openfreemap.org";
+  await page.route(host + "/**", route => new URL(route.request().url()).pathname === "/planet"
+    ? route.fulfill({json: {tilejson: "3.0.0", tiles: [host + "/{z}/{x}/{y}.pbf"]}})
+    : route.fulfill({contentType: "application/vnd.mapbox-vector-tile", body: Buffer.alloc(0)}));
 }
 
 /** Make WebGL2 unavailable before any script of the page runs. */
@@ -78,8 +86,19 @@ export async function warmPixelsAt(page: Page, x: number, y: number): Promise<nu
     let warm = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       const r = pixels[i] as number, g = pixels[i+1] as number, b = pixels[i+2] as number;
-      if (r > 110 && r >= g && g >= b && r > 1.35 * b) warm++;
+      // Match the amber point layer, including antialiased edges but excluding map text.
+      if (r > 110 && r - g > 16 && g - b > 18) warm++;
     }
     return warm;
   }, Array.from(png));
+}
+
+/** The reading sheet and masthead may grow with text size. Their edges frame the visible globe. */
+export async function visibleMap(page: Page) {
+  const header = await page.locator("header").first().boundingBox();
+  const panel = await page.getByRole("complementary").boundingBox();
+  const size = page.viewportSize();
+  if (!header || !panel || !size) throw new Error("Expected the masthead, reader and viewport");
+  const top = header.y + header.height;
+  return { x: size.width / 2, y: (top + panel.y) / 2, height: panel.y - top, width: size.width };
 }

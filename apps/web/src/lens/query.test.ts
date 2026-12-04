@@ -88,6 +88,33 @@ test("does not fetch a cell or a country shard for an empty cap", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("extra desktop shards cannot change the initial order but remain available on continuation", async () => {
+  const extraKey = key.replace("c".repeat(32), "e".repeat(32));
+  const extra = {
+    data:{points:{iv:Uint32Array.of(123456),key:Uint32Array.of(10),lang:Uint8Array.of(0),cell:Uint8Array.of(15)}},
+    titles:{kind:"unit" as const,index:{cells:{15:{...ref,key:extraKey}},country:null}},
+  };
+  const decoder = vi.spyOn(titleTables,"decodeCityTitles");
+  const original = titleTables.decodeCityTitles(data,ref.rows);
+  decoder.mockReturnValueOnce(original).mockReturnValueOnce(original).mockReturnValueOnce([{
+    key:10, iv:123456, t:1000, outlet:"extra.example", hash:"desktop-supplement", title:"Synthetic older coverage", url:null, lang:0,
+  }]);
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  const signal = new AbortController().signal;
+  try {
+    const phone = new LensQuery(base,[entry],cap,() => vectors,fetcher);
+    const desktop = new LensQuery(base,[entry,extra],cap,candidate => vectors.subarray(0, candidate.data.points.iv.length * 3),
+      fetcher,undefined,null,undefined,"",undefined,1);
+    const first = await phone.next(signal);
+    expect(await desktop.next(signal)).toEqual({...first,more:true});
+    expect(fetcher.mock.calls.map(([input])=>input)).toEqual([base+key,base+key]);
+    expect((await desktop.next(signal)).rows.map(row=>row.title)).toContain("Synthetic older coverage");
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe(base+extraKey);
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 test("charges the hourly index and a busy title shard to the same step, then resumes", async () => {
   const trueKey = key.replace("/titles/", "/hour/");
   const indexKey = trueKey.replace(".arrow", ".json");
@@ -110,10 +137,15 @@ test("charges the hourly index and a busy title shard to the same step, then res
       status: 206, headers: { "Content-Range": `bytes ${start}-${end}/${data.length}` },
     });
   });
-  const query = new LensQuery(base, [hourly], cap, () => vectors, fetcher);
+  const cache = new TitleCache(base);
+  const revisit = () => new LensQuery(base, [hourly], cap, () => vectors, fetcher, undefined, null, cache);
+  const query = revisit();
   const signal = new AbortController().signal;
   expect(await query.next(signal)).toEqual({ rows: [], more: true });
   expect((await query.next(signal)).rows.map(r => r.key)).toEqual([1, 3]);
+  const warmed = revisit();
+  expect(await warmed.next(signal)).toEqual({ rows: [], more: true });
+  expect((await warmed.next(signal)).rows.map(r => r.key)).toEqual([1, 3]);
   expect(ranges).toEqual(["bytes=0-4", `bytes=5-${data.length - 1}`]);
 });
 
@@ -173,7 +205,7 @@ test("prefers the newest matching interval when an hourly index points to severa
     urls.push(String(input));
     return new Response(input === base + indexKey ? index : new Uint8Array(data));
   });
-  const query = new LensQuery(base, [hourly], cap, () => vectors, fetcher);
+  const query = new LensQuery(base, [hourly], cap, () => vectors.subarray(0, 6), fetcher);
   await query.next(new AbortController().signal);
   expect(urls).toEqual([base + indexKey, base + newerKey, base + olderKey]);
 });
@@ -188,6 +220,19 @@ test("only selected-language rows count toward headlines, copies and outlet coun
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+test("a published title template never displaces a real headline or counts as a loaded copy", async () => {
+  const rows = titleTables.decodeCityTitles(data,ref.rows);
+  const decoder = vi.spyOn(titleTables,"decodeCityTitles").mockReturnValue(rows.map(row => row.key === 2
+    ? {...row,title:"%%title%% | Synthetic Guide"} : row));
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  try {
+    const result = await new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,0).next(new AbortController().signal);
+    expect(result.rows.map(row => [row.title,row.copies,row.outlets])).toEqual([["Synthetic morning report",0,1]]);
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 test("area headers and requests respect language before and after the shared Arrow read", async () => {
   const root = new URL("../../e2e/fixtures/lens-feed/", import.meta.url);
   const pointer = JSON.parse(readFileSync(new URL("now.json", root), "utf-8"));
@@ -200,6 +245,9 @@ test("area headers and requests respect language before and after the shared Arr
   };
   const e = {data:{ ...entry.data, areas }, titles:{kind:"unit" as const, index}};
   expect(areaGroups([e], [country], 15)).toEqual([{...country,count:5}]);
+  expect(areaGroups([e,e], [country], 15, 1)).toEqual([{...country,count:5}]);
+  // A place present only in the extra desktop intervals remains available on request.
+  expect(areaGroups([e], [country], 15, 0)).toEqual([{...country,count:0}]);
   expect(areaGroups([e], [country], 7)).toEqual([]);
   const fetcher = vi.fn<typeof fetch>(async () =>
     new Response(new Uint8Array(readFileSync(new URL(index.country.key, root)))));
@@ -296,4 +344,13 @@ test("a corrupt full-length response can be retried within the same headline sel
   expect(cache.has("city",ref)).toBe(false);
   expect((await query.next(signal)).rows).toHaveLength(2);
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("topic matches count only in-ring identities and survive pagination", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  const filtered = new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,null,undefined,"  MORNING   report ");
+  const page = await filtered.next(new AbortController().signal);
+  expect(page.rows.map(row => [row.title,row.copies])).toEqual([["Synthetic morning report",1]]);
+  const absent = new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,null,undefined," .* ");
+  expect((await absent.next(new AbortController().signal)).rows).toEqual([]);
 });

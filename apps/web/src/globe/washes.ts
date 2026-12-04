@@ -1,6 +1,6 @@
 import { polygonCode, SOURCE_IDS, type GeoLayer } from "@globalens/basemap";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
-import type { Map as MapLibre, MapGeoJSONFeature } from "maplibre-gl";
+import type { FillLayerSpecification, Map as MapLibre, MapGeoJSONFeature } from "maplibre-gl";
 import type { AreaCode } from "../lens/areas";
 
 type Entry = { data: Pick<DecodedPointShard, "areas"> };
@@ -9,6 +9,11 @@ type Wash = { layer: GeoLayer; code: string; count: number; groups: Map<string, 
 const layers = ["countries", "adm1"] as const;
 const id = (layer: GeoLayer) => `coverage-${layer}`;
 const state = (wash: Wash) => ({ source: SOURCE_IDS.geo, sourceLayer: wash.layer, id: wash.code });
+
+const coverageOpacity = ["interpolate", ["linear"], ["zoom"],
+  2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.06, 10, 0.09, 100, 0.14, 1000, 0.20],
+  7, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.015, 1000, 0.045],
+  11, 0] satisfies NonNullable<FillLayerSpecification["paint"]>["fill-opacity"];
 
 /** Squared distance between the aperture centre and a closed polygon edge in CSS pixels. */
 function edgeTouches(a: Pixel, b: Pixel, x: number, y: number, radius: number): boolean {
@@ -26,8 +31,7 @@ export function createWashes(map: MapLibre) {
       paint: {
         "fill-color": "#F9BE78",
         "fill-outline-color": "rgba(0,0,0,0)",
-        "fill-opacity": ["interpolate", ["linear"], ["number", ["feature-state","count"], 0],
-          0, 0, 1, 0.06, 10, 0.12, 100, 0.20, 1000, 0.30],
+        "fill-opacity": coverageOpacity,
       },
     });
   }
@@ -64,7 +68,8 @@ export function createWashes(map: MapLibre) {
 
     const featureKey = (f: MapGeoJSONFeature) => f.sourceLayer + "/" + f.id;
     // Native point-in-polygon handles holes, projected interiors and visible world copies.
-    const hits = new Set((atCenter ?? map.queryRenderedFeatures(center, options)).map(featureKey));
+    const centerHits = atCenter ?? map.queryRenderedFeatures(center, options);
+    const hits = new Set(centerHits.map(featureKey));
     const candidates = map.queryRenderedFeatures([[x-radius,y-radius],[x+radius,y+radius]],options);
     const longitude = map.getCenter().lng;
     function project(position: number[]): Pixel {
@@ -94,7 +99,16 @@ export function createWashes(map: MapLibre) {
         }
       }
     }
-    return [...hits].flatMap(key => [...(active.get(key)?.groups.values() ?? [])])
+    const names = new Map<string,string>();
+    for (const feature of [...centerHits, ...candidates]) {
+      const name = feature.properties?.name;
+      if (typeof name === "string" && name.trim()) names.set(featureKey(feature), name);
+    }
+    return [...hits].flatMap(key => {
+      const name = names.get(key);
+      const groups = [...(active.get(key)?.groups.values() ?? [])];
+      return name ? groups.map(group => ({...group, name})) : groups;
+    })
       .sort((a,b) => a.kind - b.kind || a.code.localeCompare(b.code));
   }
   function view(center: [number, number], radius: number) {
@@ -104,5 +118,9 @@ export function createWashes(map: MapLibre) {
     const place = [...new Set(names.filter((name): name is string => typeof name === "string" && !!name.trim()))].join(", ");
     return {codes: touched(center, radius, features), place};
   }
-  return { update, touched, view };
+  // Transparent fills still take part in the geographic lookup for broader-area headlines.
+  function showCounts(visible: boolean) {
+    for (const layer of layers) map.setPaintProperty(id(layer), "fill-opacity", visible ? coverageOpacity : 0);
+  }
+  return { update, touched, view, showCounts };
 }

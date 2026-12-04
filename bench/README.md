@@ -84,3 +84,24 @@ The browser receipt records that checkout’s commit and the digest of its input
 `node bench/title-settle.mjs --data` against each scenario's `objects/cdn` directory, with
 `--production`. The mixed-stamp outage report includes all shared PUT attempts separately.
 Per-stamp maxima come from the seven isolated daily peak schedules.
+
+## Lens selection and worker transfer
+
+Install the reader and existing `lab/p1-render` dependencies and Playwright Chromium as for the
+cold title benchmark. Run the retained frozen publisher through a disposable local HTTP server:
+
+```sh
+mise run bench:lens-selection -- --production --data /private/path/to/cdn --baseline a6c50cf
+```
+
+Omit `--baseline` to check only the current kernel. The optional revision supplies the previous
+scalar query constructor from Git, so keep that commit available locally. The harness uses real
+point centroids and fixed randomness. For each cap size and language it reports p50, p95 and
+maximum duration after warmup. It logs worker setup and the initial column clone separately.
+Warm worker measurements include sending the query and receiving the transferred result. The
+desktop uses the full page point allowance and the phone uses its smaller allowance with 6×
+page CPU throttling. Browser worker CPU throttling varies with Chromium. This measures selection
+only. Use the cold title and end-to-end browser checks for fetch, decode, ranking and paint.
+
+`--ledger metrics/ledger.jsonl` appends aggregate timings with the snapshot digest and commit.
+The harness loads point data locally and emits no title or coordinates.

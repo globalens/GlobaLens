@@ -1,11 +1,16 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { langByIndex, ListRow, strings } from "@globalens/ui";
+import { langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
+import {lastDataTime} from "../data/now";
+import { selectTopic, useTopic } from "../reader/use-topic";
+import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
+import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
@@ -18,6 +23,7 @@ export interface LensResultsProps<T extends TitleEntry> {
   moving: boolean;
   language?: number | null;
   limited: boolean;
+  sharedEntryCount?: number | undefined;
   onCopiesOpen?: (() => void) | undefined;
   areaCodes: readonly AreaCode[];
 }
@@ -30,7 +36,7 @@ interface Selection {
 
 function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>("li a[href]")];
+  const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>(":scope > li > a[href]")];
   const i = links.indexOf(document.activeElement as HTMLAnchorElement);
   if (i < 0) return;
   const next = links[i + (event.key === "ArrowDown" ? 1 : -1)];
@@ -40,8 +46,10 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, onCopiesOpen}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache}) {
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
+  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
+  const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
@@ -75,21 +83,26 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         if (signal.aborted) return;
         motion.current = positions ? {positions, signal} : null;
         setPage(next);
+        if (topic && !area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows});
         setClock(Date.now());
         setStatus("ready");
       }
     } catch {
-      if (!selection.abort.signal.aborted) setStatus("error");
+      if (!selection.abort.signal.aborted) {
+        if (topic && !area) { setPage(null); setTopicPage(null); }
+        setStatus("error");
+      }
     } finally {
       selection.busy = false;
     }
   }
 
   useEffect(() => {
+    if (topic && !area) { setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -98,18 +111,23 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     return () => {
       abort.abort();
       active.current = null;
+      if (topic && !area) setTopicPage(null);
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
-          {display.map(row => (
+          {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={langByIndex(row.lang)?.tag ?? "und"} at={row.t * 60_000} now={clock}
-              onCopiesOpen={onCopiesOpen}
+              lead={!area && index === 0} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
+              gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
+              onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
+              distanceKm={row.distanceKm}
+              onMap={area || webgl !== "ready" ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
         </ul>
@@ -125,7 +143,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       )}
       {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
       {!moving && status === "ready" && page && !page.rows.length && (
-        <p role="status">{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
+        <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
@@ -138,14 +156,33 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   );
 }
 
-export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
+export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
+  const topic = useTopic();
+  const {navigationRevision, webgl, coverage} = useGlobeStage();
+  const {selection} = coverage;
+  const replaying = selection.at !== null || selection.span !== 24;
+  const rangeLabel = replaying && coverage.shownNow
+    ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
-  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
+  const spatial = useMemo(() => new SpatialReader(), []);
+  useEffect(() => () => spatial.close(), [spatial]);
+  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
+  const countRange = useMemo(() => countCollectionRange(view.entries,view.sharedEntryCount), [view.entries,view.sharedEntryCount]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
     <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
-      <ResultsPage key={view.language ?? "all"} {...view} cache={cache} />
+      {(topic || replaying) && <div className={styles.filters}>
+        {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
+          aria-label={readerStrings.resetReplay + " · " + rangeLabel}>{readerStrings.replayFilter} · {rangeLabel} ×</button>}
+        {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
+          {readerStrings.topic} · <bdi>{topic}</bdi> ×
+        </button>}
+      </div>}
+      {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
+      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
+      {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
+      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope} · {countRange}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
@@ -156,9 +193,9 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
               if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
-              <bdi>{group.code}</bdi><span>{group.count}</span>
+              <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count > 0 ? group.count.toLocaleString() : copy.olderGroup}</span>}
             </button>
-            {expanded && <ResultsPage {...view} cache={cache} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
           </div>
         );
       })}

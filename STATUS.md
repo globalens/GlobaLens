@@ -1,25 +1,25 @@
-# Phase 1 · First Light
+# Phase 2 · The GlobaLens reader
 
-The frozen reader shows original-language coverage on the globe, with a keyboard Lens, phone drawer, source credits, freshness and cost pages. Local replays exercise publication, report delivery and recovery. Public seven-day performance, physical Android measurements and a hosted rebuild remain open. [Acceptance criteria](docs/design/p1.md#11-definition-of-done)
+## Resume here
 
-## Resume here · 2 December 2026
+The frozen reader opens near the visitor’s time-zone city. A shared link opens at the sender’s place and collection hour. Browser Back restores a worldwide search, its expanded sources, scroll position and focused replay button. Topic searches match whole words in spaced scripts, and pinned map cards identify the tagged place by a nearby city or coordinates.
 
-Start from the [merged CI foundation](https://github.com/globalens/GlobaLens/pull/31) at `a2e152e`. Review and merge in this order using **Create a merge commit**. Each PR targets main and lists its predecessors. Leave each old PR open until all its replacement pieces land. The PRs are drafts because marking them ready triggers subscription-backed review. Decide on that review before marking ready.
+Start with the five draft PRs below. All target main. Use **Create a merge commit** in this order and check `ci-ok` and CodeQL on each current head. Marking a draft ready can trigger subscription-backed review.
 
-| Order | Review |
-|---|---|
-| 1 | [#83 · Lens mathematics](https://github.com/globalens/GlobaLens/pull/83) — owner line-by-line review |
-| 2 | [#85 · Interactive reader and responsive polish](https://github.com/globalens/GlobaLens/pull/85) |
-| 3 | [#84 · Storage, private exports and CORS](https://github.com/globalens/GlobaLens/pull/84) |
-| 4 | [#86 · Fenced publication and late arrivals](https://github.com/globalens/GlobaLens/pull/86) — owner line-by-line review |
-| 5 | [#87 · Guarded node, reporting and recovery](https://github.com/globalens/GlobaLens/pull/87) |
-| 6 | [#88 · Public reports and native hosting checks](https://github.com/globalens/GlobaLens/pull/88) |
-| 7 | [#89 · Acceptance evidence and handoff](https://github.com/globalens/GlobaLens/pull/89) |
-
-The reference is `6c265c7`. The final PR records the tree comparison. The longer history remains in [#26](https://github.com/globalens/GlobaLens/pull/26). Private fixtures and the frozen walkthrough stay in the owner's backup.
+1. [#90 · Story grouping and replay](https://github.com/globalens/GlobaLens/pull/90)
+2. [#91 · Map and place search](https://github.com/globalens/GlobaLens/pull/91)
+3. [#92 · Reviewed English translations on CPU](https://github.com/globalens/GlobaLens/pull/92)
+4. [#94 · Spatial selection kernel](https://github.com/globalens/GlobaLens/pull/94)
+5. [#93 · Integrated reader](https://github.com/globalens/GlobaLens/pull/93)
 
 ## What needs the owner
 
-- Review the two kernel walkthroughs and the recorded reader tour. Independent UI and accessibility review comes next. The overlap fix uses CSS Grid and the existing Playwright suite.
-- Name the Android device and decide the proposed C4 controls before collecting physical measurements. Decide the source-row identity proposal before Phase 2.
-- Approve hosting, escrow, custodians and protected CI before the live soak and rebuild. Defer scheduled map artifacts until the reader lands. Keep release approval and production activation with the owner.
+- Review #94 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line, then merge the series. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
+- Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
+- Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
+
+## How to verify
+
+Run `mise run check` and `mise run web:check`. The Playwright reader-tools, topic-map, globe and front-page suites exercise history, search, compact cards and newspaper layout against synthetic headlines. The Linux phone reference accounts for whether the system has a Japanese font. Search uses Unicode letter, mark and number boundaries for spaced scripts and preserves literal queries in scripts commonly written without spaces. The history fix keeps the browser’s existing listener subscribed across collection-hour changes. Both fixes use the existing toolchain.
+
+For the private replay, run `mise run reader:preview -- <frozen-cdn> <pinned-map-directory>`. The reviewed edition lives under `.local/review/phase2-reader/translations-reviewed-openings-v2/reader-plane` in the primary checkout. English lines appear where a translation passed review. The adjacent audit records the exclusions. [Reader design](docs/design/p2.md) · [Layout decision](docs/adr/0032-reader-layout.md)

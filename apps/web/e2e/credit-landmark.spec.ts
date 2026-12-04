@@ -5,7 +5,7 @@ test("map credits keep one named landmark and keyboard order at every drawer pos
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.goto("/?ll=20,30&z=2");
-  await expect(page.getByRole("link", {name: "Protomaps"})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
   const navigation = page.getByRole("navigation", {name: "Sources", exact: true});
   const urls = ["https://www.gdeltproject.org/", "https://www.naturalearthdata.com/", "https://protomaps.com/",
     "https://www.openstreetmap.org/copyright", "/attributions"];
@@ -47,10 +47,10 @@ for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     await page.goto("/?ll=20,30&z=2");
     const credits = page.getByRole("navigation", {name: "Sources", exact: true});
-    await expect(credits.getByRole("link", {name: "Protomaps"})).toBeVisible();
+    await expect(credits.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
     const summary = page.getByText("Map key", {exact: true});
     const key = summary.locator("..");
-    if (phone) await summary.click();
+    await summary.click();
     await expect(key).toHaveAttribute("open", "");
     const coordinates = page.getByLabel("Lens centre", {exact: true});
     const radius = page.getByLabel("Lens radius", {exact: true}).locator("..");
@@ -70,7 +70,7 @@ for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
     expect.soft(overlaps(keyBox, coordinatesBox)).toBe(false);
     expect.soft(overlaps(coordinatesBox, creditBox)).toBe(false);
     expect.soft(overlaps(radiusBox, creditBox)).toBe(false);
-    const mapStart = phone ? 0 : await page.getByRole("complementary").evaluate(panel => panel.getBoundingClientRect().right);
+    const mapStart = 0;
     for (const box of [keyBox, creditBox, coordinatesBox, radiusBox]) {
       expect.soft(box.x).toBeGreaterThanOrEqual(mapStart);
       expect.soft(box.x + box.width).toBeLessThanOrEqual(viewport.width);

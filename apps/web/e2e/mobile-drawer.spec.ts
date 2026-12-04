@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { serveEmptyDetailTiles } from "./support";
 
 // Visibility alone accepts elements under a fixed header or outside a clipped viewport.
 async function reachable(control: Locator) {
@@ -12,28 +13,62 @@ async function reachable(control: Locator) {
 }
 
 for (const [width, height] of [[390, 844], [320, 568]] as const) {
+  test(`the opening reader can go straight from the whole globe to headlines at ${width}px`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto("/?ll=20,30");
+    const app = page.locator("[data-detent]");
+    const map = page.getByRole("region",{name:"Interactive globe"});
+    const read = page.getByRole("button",{name:"Read headlines"});
+    const halfPage = page.getByRole("button",{name:"Half page · Show more of the list",exact:true});
+    const fullPage = page.getByRole("button",{name:"Full page · Show more of the list",exact:true});
+    const collapse = page.getByRole("button",{name:"Show less of the list"});
+    await expect(map).toBeVisible();
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
+    await expect.poll(() => reachable(read)).toBe(true);
+    await expect(halfPage).toHaveText("Half page ↑");
+    if (width === 320) await read.press("Enter");
+    else await read.tap();
+    await expect(app).toHaveAttribute("data-detent","full");
+    await expect(collapse).toBeFocused();
+    await expect(map).toBeHidden();
+    const drawer = page.getByRole("complementary", {name: "In the Lens"});
+    await expect.poll(() => drawer.evaluate(el => {
+      const masthead = document.querySelector("#data-clock-summary")?.closest("header")?.getBoundingClientRect();
+      const paper = el.getBoundingClientRect();
+      return masthead ? Math.max(Math.abs(paper.top - masthead.bottom), Math.abs(paper.bottom - innerHeight)) : Infinity;
+    })).toBeLessThan(1);
+    await expect.poll(() => reachable(page.getByRole("link",{name:"Synthetic city dispatch"}))).toBe(true);
+    await collapse.press("Enter");
+    await expect(app).toHaveAttribute("data-detent","peek");
+    await halfPage.press("Enter");
+    await expect(app).toHaveAttribute("data-detent","half");
+    await expect(fullPage).toHaveText("Full page ↑");
+    await expect(fullPage).toBeFocused();
+    await expect(map).toBeVisible();
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
+  });
+
   test(`the full reader keeps filters, credits and keyboard controls usable at ${width}px`, async ({ page }, info) => {
     test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     // Exercise both attribution sets without contacting a tile provider.
-    const tileHost = "https://tiles.openfreemap.org";
-    await page.route(tileHost + "/**", route => new URL(route.request().url()).pathname === "/planet"
-      ? route.fulfill({json: {tilejson: "3.0.0", tiles: [tileHost + "/{z}/{x}/{y}.pbf"]}})
-      : route.fulfill({contentType: "application/vnd.mapbox-vector-tile", body: Buffer.alloc(0)}));
+    await serveEmptyDetailTiles(page);
     const highZoom = width === 320;
     await page.goto("/?ll=20,30&lang=ar&z=" + (highZoom ? 8 : 2));
     const map = page.getByRole("region", { name: "Interactive globe" });
     const key = page.locator("summary").filter({ hasText: "Map key" });
-    const clock = page.locator("summary").filter({ hasText: "Typical crawl lag" });
+    const clock = page.locator("#data-clock-summary");
     const expand = page.getByRole("button", { name: "Show more of the list" });
     const collapse = page.getByRole("button", { name: "Show less of the list" });
     const panel = page.getByRole("complementary", { name: "In the Lens" });
     await expect(map).toBeVisible();
     const position = await page.getByLabel("Lens centre").textContent();
-    const selected = page.getByRole("button", { name: "2 AR" });
-    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    const selected = page.getByRole("combobox", { name: "Source language" });
+    await expect(selected).toHaveValue("ar");
     const box = await clock.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
     await expand.press("Enter");
@@ -43,12 +78,16 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect.poll(() => reachable(collapse)).toBe(true);
     await expect(map).toBeHidden();
     await expect(key).toBeHidden();
+    await expect.poll(() => page.locator("canvas.maplibregl-canvas").evaluate(canvas => {
+      const ring = document.querySelector("[data-lens-ring]");
+      return ring !== null && canvas.clientHeight + 1 >= ring.getBoundingClientRect().height;
+    })).toBe(true);
     await page.locator("canvas[tabindex]").evaluate(el => el.focus());
     await expect(collapse).toBeFocused();
-    await expect(page.getByRole("group", { name: "Source language" })).toHaveCount(1);
-    await expect(selected).toHaveAttribute("aria-pressed", "true");
-    const all = page.getByRole("button", { name: "0 All" });
-    await all.click();
+    await expect(page.getByRole("combobox", { name: "Source language" })).toHaveCount(1);
+    await expect(selected).toHaveValue("ar");
+    const all = selected;
+    await all.selectOption("");
     const article = page.getByRole("link", { name: "Synthetic city dispatch" });
     await expect(article).toBeVisible();
     await expect.poll(() => reachable(article)).toBe(true);
@@ -57,7 +96,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
       const link = page.getByRole("link", { name, exact: true });
       await expect.poll(() => reachable(link), {message: name}).toBe(true);
     }
-    const picker = page.getByRole("combobox", { name: "More languages" });
+    const picker = page.getByRole("combobox", { name: "Source language" });
     await picker.focus();
     await expect.poll(() => reachable(picker)).toBe(true);
     await picker.selectOption("uk");
@@ -82,7 +121,98 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect(key).toBeVisible();
     await expect(page.getByLabel("Lens centre")).toHaveText(position ?? "");
     await expect(picker).toHaveValue("uk");
-    await all.click();
+    await all.selectOption("");
     await expect.poll(() => reachable(article)).toBe(true);
   });
 }
+
+for (const closeWith of ["button", "Escape"] as const) {
+  test(`closing a newspaper map pin with ${closeWith} returns to the same story`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+    await page.setViewportSize(closeWith === "button" ? {width:390, height:844} : {width:320, height:568});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+    const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
+    await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
+    const centered = closeWith === "button";
+    await page.goto(centered ? "/?ll=20,30&drawer=full" : "/?ll=17.9,29&r=350&drawer=full");
+    // A shared reading view also fills the viewport directly on reload.
+    await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
+    await page.reload();
+    await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
+    const centre = page.getByLabel("Lens centre");
+    const sheet = page.getByRole("complementary", {name:"In the Lens"});
+    const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
+    const title = "The old harbor library opens its reading room after the winter flood";
+    const story = sheet.getByRole("listitem").filter({hasText:title});
+    const show = story.getByRole("button", {name:/Show on map/});
+    await show.scrollIntoViewIfNeeded();
+    const scroll = () => body.evaluate(el => el.scrollTop + (el.parentElement?.scrollTop ?? 0));
+    const position = await scroll();
+    if (!centered) expect(position).toBeGreaterThan(0);
+
+    await show.tap();
+    const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    const original = pin.getByRole("link", {name:title});
+    await expect(pin.getByText("The report may only mention this place.")).toBeVisible();
+    await expect(original).toHaveAttribute("href", "https://desk-1.example/local/1");
+    await expect.poll(() => pin.evaluate((card, centered) => {
+      const marker = document.querySelector(".maplibregl-marker")?.getBoundingClientRect();
+      const ring = document.querySelector("[data-lens-ring]")?.getBoundingClientRect();
+      if (!marker || !ring) return false;
+      const {top, bottom} = card.getBoundingClientRect();
+      const x = marker.x + marker.width / 2, y = marker.y + marker.height / 2;
+      const offset = Math.hypot(x - (ring.x + ring.width / 2), y - (ring.y + ring.height / 2));
+      return offset <= ring.width / 2 && (centered ? offset < 2 : offset > 15) &&
+        (centered ? bottom < marker.top - 5 : top > marker.bottom + 5) &&
+        (document.elementFromPoint(x,y)?.matches("canvas.maplibregl-canvas") ?? false);
+    }, centered)).toBe(true);
+    const close = pin.getByRole("button", {name:/Close/});
+    await expect(close).toBeFocused();
+    await original.scrollIntoViewIfNeeded();
+    await expect.poll(() => reachable(original)).toBe(true);
+    const outlet = pin.getByText("desk-1.example",{exact:true});
+    await outlet.scrollIntoViewIfNeeded();
+    await expect.poll(() => reachable(outlet)).toBe(true);
+    await expect.poll(() => reachable(close)).toBe(true);
+    if (closeWith === "button") await close.tap();
+    else {
+      await expect(close).toBeFocused();
+      await page.keyboard.press("Escape");
+    }
+    await expect(pin).toBeHidden();
+    await expect(sheet.getByRole("button", {name:"Show less of the list"})).toBeVisible();
+    await expect(show).toBeFocused();
+    await expect.poll(() => reachable(show)).toBe(true);
+    await expect.poll(scroll).toBe(position);
+    // Reopening the map from the restored row keeps the original Lens.
+    await show.tap();
+    await expect(centre).toHaveText(centered ? /20\.00° N\s+30\.00° E/ : /17\.90° N\s+29\.00° E/);
+  });
+}
+
+test("a touch swipe on the drawer grip moves one step in either direction", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "this gesture uses a touch viewport");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/?ll=20,30");
+  const app = page.locator("[data-detent]");
+  const session = await page.context().newCDPSession(page);
+  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  const swipe = async (direction: number) => {
+    const bounds = await grip.boundingBox();
+    if (!bounds) throw new Error("missing drawer handle");
+    const x = bounds.x + bounds.width / 2, y = bounds.y + 5;
+    await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[{x,y}]});
+    for (const dy of [12, 30, 60, 100]) {
+      await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x,y:y + direction * dy}]});
+    }
+    await session.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  };
+  await expect(app).toHaveAttribute("data-detent","peek");
+  for (const [direction, detent] of [[-1,"half"],[-1,"full"],[1,"half"],[1,"peek"]] as const) {
+    await swipe(direction);
+    await expect(app).toHaveAttribute("data-detent",detent);
+  }
+  await grip.tap();
+  await expect(app).toHaveAttribute("data-detent","half");
+});

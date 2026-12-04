@@ -20,6 +20,8 @@ import logging
 import threading
 import urllib.request
 from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from worker.dataplane import DataPlane, lake_reader
@@ -27,6 +29,7 @@ from worker.ledger import publish
 from worker.ledger.fence import Connection
 from worker.ledger.publish import Outcome
 from worker.store import ObjectStore
+from worker.translation import CatalogueFile
 
 __all__ = ["EXIT_FENCED", "EXIT_LOCKED", "PASS_SECONDS", "ping", "serve"]
 
@@ -68,6 +71,7 @@ def serve(
     *,
     healthcheck_url: str | None = None,
     pass_seconds: float = PASS_SECONDS,
+    translation_catalogue: Path | None = None,
     pinger: Callable[[str | None], bool] = ping,
 ) -> int:
     """Publish until `stop` is set. Returns the process's exit status."""
@@ -75,8 +79,11 @@ def serve(
         log.error("another publisher holds the lock; this one exits")
         return EXIT_LOCKED
     plane = DataPlane(lake_reader(store.get))
+    catalogue = CatalogueFile(translation_catalogue) if translation_catalogue else None
     while not stop.is_set():
         try:
+            if catalogue:
+                plane.set_translations(catalogue.current(datetime.now(UTC).date()))
             result = publish.run(conn, store, plane)
         except Exception:
             if conn.broken:

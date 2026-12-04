@@ -6,10 +6,10 @@ import { useGlobeStage } from "../globe/provider";
 
 import styles from "./shell.module.css";
 
-export function Attribution() {
-  const { webgl, mapMode, camera } = useGlobeStage();
+export function Attribution({zoom}: {zoom?: number | undefined}) {
+  const { webgl, mapMode, settled } = useGlobeStage();
   const showingMap = webgl === "ready";
-  const showingHighZoom = mapMode === "openfreemap-only" || (mapMode === "full" && (camera?.zoom ?? 0) >= 7);
+  const showingHighZoom = mapMode === "openfreemap-only" || (mapMode === "full" && (zoom ?? settled?.zoom ?? 0) >= 7);
   return (
     <nav className={styles.attribution} aria-label={strings.attribution.label}>
       <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>

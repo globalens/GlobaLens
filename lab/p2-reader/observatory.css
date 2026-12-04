@@ -1,0 +1,33 @@
+/* Local prototype. Map and drawer retain their real controls. */
+[data-webgl] aside {
+  --color-surface-1: #14201f;
+  --color-surface-2: #243331;
+  --color-surface-3: #31403d;
+  --color-text-1: #faf8eb;
+  --color-text-2: #c9d3c5;
+  --color-text-3: #aab9b1;
+  --color-divider: #43504a;
+  --color-border-subtle: #384641;
+  --color-border-strong: #53645a;
+  --color-border-control: #89978d;
+  --color-lens-500: #c3f344;
+  --color-lens-300: #deff87;
+  --color-warning: #fccf7d;
+  border: 1px solid #43524b;
+  background: var(--color-surface-1);
+}
+[data-webgl] > header { background: #070b0b; }
+[data-webgl] aside > header { background: #213430; }
+[data-webgl] aside [class$="_place"] { font: 570 31px/1.04 var(--font-ui); letter-spacing: -.05em; }
+[data-webgl] aside li { padding-block: 18px; }
+[data-webgl] aside :is(a,span)[class$="_title"] { font-family: var(--font-ui); }
+@media (min-width:768px) {
+  [data-webgl] aside { inset: calc(var(--gl-inset-top) + 20px) 20px 20px auto; width: min(34vw,440px); border-radius: 14px; overflow: hidden; }
+  [data-webgl] main [class$="_viewport"] { inset-inline: 0 min(36vw,480px); }
+  [data-webgl] main [class*="_webgl"] { transform: translate(calc(min(36vw,480px) / -2), calc((var(--gl-inset-top) - var(--gl-inset-bottom)) / 2)); }
+  #gl-first-paint { left: calc((100% - min(36vw,480px)) / 2 - var(--gl-radius) * 1.08); }
+}
+@media (max-width:767px) {
+  [data-webgl] aside { inset-inline: 8px; inset-block-end: 8px; border-radius: 14px; }
+  [data-webgl] aside li { padding-block: 8px; }
+}

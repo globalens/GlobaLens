@@ -97,6 +97,21 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
     expect(out).toContain("<dt>Outlet not reported</dt>");
     expect(out).toContain("From loaded headlines");
+    expect(out).toContain("2 matches · Earliest headline time");
+    expect(out).toContain("<dd>Headline time");
+  });
+
+  test("expanded sources link to their own original with direction and fall back to the outlet label", () => {
+    const out = html(<ListRow title="Synthetic headline" lang="en" href="" outlet="first.example" at={t} now={t}
+      copies={{copies:2,outlets:3,byOutlet:[
+        {outlet:"أخبار.example",count:1,firstAt:t,original:{href:"https://source.example/arabic",title:"عنوان تجريبي",lang:"ar"}},
+        {outlet:"second.example",count:1,firstAt:t,original:{href:"https://source.example/other",title:"Synthetic أصل",lang:"und"}},
+        {outlet:"third.example",count:1,firstAt:t,original:{href:"javascript:alert(1)",title:"Unsafe",lang:"en"}},
+      ]}} />);
+    expect(out).toContain('href="https://source.example/arabic" lang="ar" dir="rtl" target="_blank" rel="noopener noreferrer">عنوان تجريبي');
+    expect(out).toContain('lang="und" dir="auto" target="_blank" rel="noopener noreferrer"><bdi>Synthetic أصل</bdi>');
+    expect(out).toContain('<dt><bdi>third.example</bdi></dt>');
+    expect(out).not.toContain("javascript:");
   });
 
   test("an unknown language falls back to dir=auto", () => {

@@ -107,6 +107,10 @@ description = "The data plane's bytes and R2 writes against the P1 budgets: `mea
 depends = ["install"]
 run = "uv run --no-sync python bench/data_plane.py"
 
+[tasks."bench:lens-selection"]
+description = "Browser timing of the typed Lens selection and dedicated worker on a frozen publisher window"
+run = "node bench/lens-selection.mjs"
+
 [tasks."bench:title-settle"]
 description = "Cold title fetch bytes for two seeded samples on a loopback replay (bench/README.md)."
 depends = ["install"]
@@ -165,3 +169,13 @@ done
 description = "Measure the built globe's first paint, linked rows and keyboard response on a local replay"
 depends = ["web:check"]
 run = "node apps/web/scripts/measure-view.mjs"
+
+[tasks."reader:preview"]
+description = "Build and serve a frozen reader on loopback. Pass its CDN and pinned map directories."
+depends = ["web:build"]
+run = "uv run --no-sync python -m apps.jobs.reader.preview"
+
+[tasks."web:reader-engines"]
+description = "Test search, map links, replay and accessibility in Chromium, Firefox and WebKit at three screen sizes"
+depends = ["web:build"]
+run = "pnpm --filter @globalens/web exec playwright test --config playwright.reader.config.ts"
