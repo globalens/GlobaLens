@@ -21,7 +21,8 @@ test("only a listed city headline can be hovered and pinned during a topic searc
 
   await page.getByRole("button",{name:"Search",exact:true}).click();
   const field = page.getByRole("searchbox");
-  await field.fill("absent keyword");
+  // "patch" occurs within the displayed word "dispatch" only.
+  await field.fill("patch");
   await field.press("Enter");
   await expect(page.getByText("No matching headlines in this area.")).toBeAttached();
   await expect(card).toHaveCount(0);

@@ -223,7 +223,8 @@
 }
 .story[data-pinned="true"] { pointer-events: auto; }
 .storyLabel { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-2); font: var(--type-ui); }
-.storyLabel button { min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
+.storyLabel > bdi { overflow-wrap: anywhere; }
+.storyLabel button { flex: none; min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
 .storyContent > bdi { color: var(--color-text-2); font: var(--type-ui); }
 .storyNotice, .storyCue { display: none; }
@@ -352,7 +353,7 @@
     padding-block: 4px;
     max-height: max(0px, calc(var(--gl-pin-y) - 19px));
   }
-  .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > span {
+  .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {
     max-inline-size: calc(100% - 126px);
     font: var(--type-caption);
   }

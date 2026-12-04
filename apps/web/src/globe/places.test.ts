@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { searchPlaces, zoneAnchor, nearbyCity } from "./places";
-import { nearestNewsPoint } from "./news-point";
+import { formatCoordinates, nearestNewsPoint } from "./news-point";
 
 test("place search accepts accents, city and country names, and excludes blank queries", () => {
   expect(searchPlaces(" ")).toEqual([]);
@@ -33,4 +33,9 @@ test("coastal news points have a local name even where a small-scale land polygo
   expect(nearbyCity(-73.98,40.76)?.name).toContain("New York");
   expect(nearbyCity(174.73,-36.85)?.name).toContain("Auckland");
   expect(nearbyCity(-144,0)).toBeNull();
+});
+
+test("coordinates identify both hemispheres for points outside the city catalogue", () => {
+  expect(formatCoordinates(20, 30)).toBe("20.00° N 30.00° E");
+  expect(formatCoordinates(-45.123, -144.567)).toBe("45.12° S 144.57° W");
 });

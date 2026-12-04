@@ -11,6 +11,7 @@ import type { CameraSample, mountMap } from "./interactive-map";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
 import { EARTH_RADIUS_KM } from "./geometry";
+import { formatCoordinates } from "./news-point";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import { useGlobeStage } from "./provider";
@@ -144,7 +145,7 @@ export function GlobeStage() {
         </div>}
         <div className={styles.mapControls}>
           {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
-            {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
+            {formatCoordinates(camera.latitude, camera.longitude)}
           </div>}
           <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>

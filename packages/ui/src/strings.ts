@@ -41,6 +41,8 @@ export const strings = {
     radius: "Lens radius",
     mapHeadline: "Place tagged by GDELT",
     tagExplanation: "The report may only mention this place.",
+    pinnedTagExplanation: "GDELT tag · The report may only mention this place.",
+    nearPlace: "Near {place}",
     explore: "Turn the globe. Dots mark places mentioned in the news.",
     zoom: "Map zoom",
     zoomIn: "Zoom in",

@@ -1,10 +1,13 @@
 "use client";
 
 import { directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { pointTitleQuery, type StoryPoint } from "./story-point";
+import { vectorsFor } from "./coverage";
+import { coordinatesAt, formatCoordinates } from "./news-point";
+import { nearbyCity } from "./places";
 import styles from "./stage.module.css";
 
 let lastCache: TitleCache | null = null;
@@ -15,6 +18,12 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   const [row, setRow] = useState<CityTitle | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "ready">("loading");
   const {entry, row:pointRow} = point;
+  const place = useMemo(() => {
+    if (!pinned) return null;
+    const {longitude, latitude} = coordinatesAt(vectorsFor(entry), pointRow);
+    const city = nearbyCity(longitude, latitude);
+    return city ? strings.globe.nearPlace.replace("{place}", city.name) : formatCoordinates(latitude, longitude);
+  }, [entry, pinned, pointRow]);
   const advance = useRef<(() => void) | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -77,12 +86,13 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
         close();
       }
     } : undefined}>
-    <div className={styles.storyLabel}><span>{strings.globe.mapHeadline}</span>
+    <div className={styles.storyLabel}>{place ? <bdi>{place}</bdi> : <span>{strings.globe.mapHeadline}</span>}
       {pinned && <button ref={closeButton} type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
     </div>
     <div ref={body} className={styles.storyBody} tabIndex={scroll !== "fits" ? 0 : undefined}>
-      <div ref={content} className={styles.storyContent}>{row ? <>
-      <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
+      <div ref={content} className={styles.storyContent}>
+      {(pinned || row) && <small className={styles.tagExplanation}>{pinned ? strings.globe.pinnedTagExplanation : strings.globe.tagExplanation}</small>}
+      {row ? <>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}

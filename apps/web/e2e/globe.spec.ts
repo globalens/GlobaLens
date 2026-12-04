@@ -129,6 +129,8 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
     await expect(card).toBeVisible();
     await expect(card.locator("..")).toHaveAttribute("data-pin-card", placement);
+    await expect(card.getByText("20.00° N 30.00° E", {exact:true})).toBeVisible();
+    await expect(card.getByText("GDELT tag · The report may only mention this place.", {exact:true})).toBeVisible();
     const hit = (target: Locator) => target.evaluate(el => {
       const box = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
@@ -137,7 +139,8 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     const title = card.getByRole("link", {name:"Synthetic city dispatch"});
     const notice = card.getByText(warning, {exact:true});
     await expect(notice).toBeAttached();
-    for (const target of [title, notice, close]) {
+    const outlet = card.getByText("second.example", {exact:true});
+    for (const target of [title, outlet, notice, close]) {
       await target.scrollIntoViewIfNeeded();
       await expect.poll(() => hit(target)).toBe(true);
     }
