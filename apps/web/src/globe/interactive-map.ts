@@ -97,6 +97,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let cityLabel: Marker | undefined;
   let labelledPlace: Place | null = null;
   let lastCamera: CameraSample | undefined;
+  let lastSettled: CameraSample | undefined;
   let lastEntries: readonly CoverageEntry[] | undefined;
 
   let navigationStarted = !!initial.center;
@@ -214,7 +215,13 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     const camera = sample();
     lastMovingSample = -Infinity;
     drawLights(camera);
-    onCamera(camera, false);
+    // Tile completion can settle the same view repeatedly. Still refresh geographic
+    // coverage below, but only publish a new camera or the end of an actual movement.
+    if (moved || lastSettled?.longitude !== camera.longitude || lastSettled.latitude !== camera.latitude ||
+        lastSettled.zoom !== camera.zoom || lastSettled.radiusKm !== camera.radiusKm) {
+      lastSettled = camera;
+      onCamera(camera, false);
+    }
     if (moved) {
       moved = false;
       replaceView(url => withCamera(url, camera));

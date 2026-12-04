@@ -45,7 +45,6 @@ export interface GlobeStageApi {
   setPickedStory(story: StoryId | null): void;
   webgl: WebGLStatus;
   setWebGL(status: WebGLStatus): void;
-  camera: CameraSample | null;
   settled: CameraSample | null;
   moving: boolean;
   onCamera(sample: CameraSample, moving: boolean): void;
@@ -165,14 +164,12 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
   const phone = useSyncExternalStore(subscribePhone, isPhone, serverPhone);
   const reading = phone && detent === "full";
-  const [camera, setCamera] = useState<CameraSample | null>(null);
   const [settled, setSettled] = useState<CameraSample | null>(null);
   const [moving, setMoving] = useState(false);
   const [mapMode, setMapMode] = useState<BasemapMode>("full");
   const onCamera = useCallback((next: CameraSample, moving: boolean) => {
     const changed = (old: CameraSample | null) => old?.latitude === next.latitude && old.longitude === next.longitude &&
       old.radiusKm === next.radiusKm && old.zoom === next.zoom ? old : next;
-    setCamera(changed);
     setMoving(moving);
     if (!moving) {
       lastSettled.current = next;
@@ -186,8 +183,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, reading, peeking: phone && detent === "peek", camera, settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [topicPage, lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, camera, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+      detent, setDetent, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
+    [topicPage, lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
   );
 
   return (
