@@ -36,7 +36,7 @@ export const strings = {
     instructions: "Use the arrow keys to move. Hold Shift to move farther. Press [ for a smaller area or ] for a larger area.",
     radius: "Lens radius",
     mapHeadline: "Place tagged by GDELT",
-    tagExplanation: "The report may mention this place in passing, even when the event happened elsewhere.",
+    tagExplanation: "The report may only mention this place.",
     explore: "Turn the globe. Dots mark places mentioned in the news.",
     zoom: "Map zoom",
     zoomIn: "Zoom in",

@@ -55,11 +55,11 @@ export function MapStory({base, point, pinned, focusClose, close}: {
       {pinned && <button ref={closeButton} type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
     </div>
     {row ? <>
+      <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       {row.outlet && <bdi>{row.outlet}</bdi>}
-      <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}

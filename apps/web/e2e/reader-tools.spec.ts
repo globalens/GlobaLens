@@ -273,3 +273,14 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
     })).toBe(true);
   }
 });
+
+test("phone map pins keep their location note visible when the newspaper expands", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/?ll=20,30&z=5");
+  await page.getByRole("button",{name:/Show on map/}).first().click();
+  const card = page.getByRole("complementary",{name:"Place tagged by GDELT"});
+  await expect(card.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await expect(page.locator('[data-detent="half"]')).toBeVisible();
+  await expect(card.getByText("The report may only mention this place.")).toBeInViewport({ratio:1});
+});

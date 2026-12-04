@@ -294,7 +294,7 @@
   .story {inset-inline:8px 64px;inset-block-start:8px;width:auto;max-width:19rem;}
 }
 
-.tagExplanation {display:block;margin-block-start:6px;color:var(--color-text-2);font:var(--type-caption);}
+.tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
 
 /* Dock portrait replay between the map and the newspaper. Keep the ring inside the
    remaining map and leave the first article visible throughout manual scrubbing. */
@@ -305,4 +305,12 @@
     --gl-radius: calc(var(--gl-ring) / 0.45367);
   }
   .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
+}
+
+@media (max-width:767px) and (orientation:portrait) {
+  .story[data-pinned="true"] { max-height:calc(100% - 76px); }
+}
+@media (max-width:359px) and (orientation:portrait) {
+  .app:has(dialog[open][data-tool="timeline"]) .stage { --gl-ring: min(20vw, max(42px, (100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)); }
+  .app:has(dialog[open][data-tool="timeline"]) .coords { visibility:hidden; }
 }

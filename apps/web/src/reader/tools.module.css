@@ -76,3 +76,9 @@
     max-height:calc(100dvh - var(--gl-inset-top) - 8px); padding:10px;
   }
 }
+
+@media (max-width:359px) and (orientation:portrait) {
+  .dialog[data-tool=timeline] .timeline {scrollbar-gutter:auto;}
+  .dialog[data-tool=timeline] .histogram {height:8px;}
+  .dialog[data-tool=timeline] .chartCaption, .dialog[data-tool=timeline] .timeHelp {font-size:12px; line-height:1.2;}
+}
