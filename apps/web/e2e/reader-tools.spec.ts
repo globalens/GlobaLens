@@ -149,3 +149,17 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await page.waitForTimeout(2600);
   expect(page.url()).toBe(paused);
 });
+
+test("the open timeline leaves the Lens visible while scrubbing on a phone",async ({page}) => {
+  for (const size of [{width:390,height:844},{width:320,height:568},{width:640,height:320}]) {
+    await page.setViewportSize(size);
+    await page.goto("/?ll=20,30");
+    await expect(page.getByRole("button",{name:"Zoom in"})).toBeVisible();
+    await page.getByRole("button",{name:"Timeline",exact:true}).click();
+    const controls = await page.getByRole("dialog",{name:"Explore the day"}).boundingBox();
+    const ring = await page.locator("[data-lens-ring]").boundingBox();
+    if (!controls || !ring) throw new Error("Missing timeline or Lens");
+    expect(controls.y >= ring.y+ring.height || controls.x >= ring.x+ring.width).toBe(true);
+    await expect(page.getByRole("slider")).toBeInViewport();
+  }
+});
