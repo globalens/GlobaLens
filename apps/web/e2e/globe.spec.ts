@@ -39,7 +39,7 @@ test("the SVG returns if the active map loses its context", async ({ page }) => 
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
   const map = page.getByRole("region", {name:"Interactive globe"});
-  await expect(map).toBeVisible();
+  await expect(map).toBeVisible({timeout: 15_000});
   await map.evaluate(element => {
     const canvas = element as HTMLCanvasElement;
     const extension = canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context");

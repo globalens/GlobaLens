@@ -76,6 +76,7 @@ from gdelt import BLOCKLISTED_CENTROIDS, LANG_TABLE_VERSION, LANGS, Stream
 from worker import lake
 from worker.cells import base_cell
 from worker.stamps import format_stamp, on_grid
+from worker.translation import Catalogue, gloss_columns
 
 __all__ = [
     "LANG_TABLE_VERSION",
@@ -465,8 +466,27 @@ def _title_columns(articles: list[Article], *, country: bool) -> dict[str, list[
     return columns
 
 
+def _titles_stream(group: list[Article], country: bool, catalogue: Catalogue | None) -> bytes:
+    columns = _title_columns(group, country=country)
+    schema = _COUNTRY_TITLES if country else _TITLES
+    if catalogue and catalogue.rows:
+        glosses = [
+            catalogue.get(article.lang, article.title, article.url, article.outlet)
+            for article in group
+        ]
+        if any(glosses):
+            extra = gloss_columns(glosses)
+            columns.update(extra)
+            for name in extra:
+                schema = schema.append(pa.field(name, pa.string()))
+    return _stream(columns, schema)
+
+
 def title_shards(
-    articles: Iterable[Article], *, limit: int = MAX_TITLE_SHARDS
+    articles: Iterable[Article],
+    *,
+    limit: int = MAX_TITLE_SHARDS,
+    catalogue: Catalogue | None = None,
 ) -> tuple[list[TitleShard], TitleShard | None]:
     """The cell title shards of these articles, in cell order, and the country-level one. At
     most `limit` cell shards: past it, the quietest cells share the last one."""
@@ -491,11 +511,11 @@ def title_shards(
     cells: list[TitleShard] = []
     for group in sorted(tuple(sorted(g)) for g in groups):
         rows = _ordered(a for cell in group for a in by_cell[cell])
-        data = _stream(_title_columns(rows, country=False), _TITLES)
+        data = _titles_stream(rows, False, catalogue)
         cells.append(TitleShard(data=data, rows=len(rows), cells=group))
     country_shard = None
     if country:
-        data = _stream(_title_columns(country, country=True), _COUNTRY_TITLES)
+        data = _titles_stream(country, True, catalogue)
         country_shard = TitleShard(data=data, rows=len(country), cells=())
     return cells, country_shard
 
