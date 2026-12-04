@@ -233,7 +233,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         signal.throwIfAborted();
         this.#cityCap = null;
       }
-      const ranked = this.#hits.ranked(this.#mentionsPlace);
+      const ranked = this.#hits.ranked(this.#mentionsPlace, globalThis.navigator?.languages);
       const rows = ranked.slice(0, target);
       this.#initialRead = true;
       this.#visible = rows.length;

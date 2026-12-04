@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { createLensCap } from "@globalens/lens/cap";
 import { searchPlaces, zoneAnchor, nearbyCity } from "./places";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 
@@ -26,6 +27,9 @@ test("the closest published point crosses the date line, respects language and h
   const batches = [{ vectors, languages: Uint8Array.of(1, 2) }];
   expect(nearestNewsPoint(batches, {latitude:0,longitude:179}, null)?.longitude).toBeCloseTo(-179);
   expect(nearestNewsPoint(batches, {latitude:0,longitude:179}, 1)?.longitude).toBeCloseTo(130);
+  const ring = createLensCap(179, 0, rad(5));
+  expect(nearestNewsPoint(batches, {latitude:0,longitude:179}, null, ring)?.longitude).toBeCloseTo(130);
+  expect(nearestNewsPoint(batches, {latitude:0,longitude:179}, 2, ring)).toBeNull();
   expect(nearestNewsPoint([], {latitude:0,longitude:0}, null)).toBeNull();
 });
 

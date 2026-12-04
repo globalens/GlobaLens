@@ -17,9 +17,9 @@ async function load(page: Page, path: string) {
     if (message.type() === "error") errors.push(message.text());
   });
   page.on("pageerror", (error) => errors.push(String(error)));
-  const response = await page.goto(path);
+  await page.goto(path);
   await page.waitForLoadState("networkidle");
-  return { response, requests, errors };
+  return { requests, errors };
 }
 
 for (const path of ROUTES) {
@@ -39,7 +39,7 @@ for (const path of ROUTES) {
 }
 
 test("the page's policy is a <meta> tag ahead of every script, from default-src 'none'", async ({ page }) => {
-  await load(page, "/");
+  await page.goto("/", {waitUntil: "domcontentloaded"});
   const first = await page.evaluate(() => {
     const meta = document.head.querySelector('meta[http-equiv="Content-Security-Policy"]');
     const firstScript = document.head.querySelector("script, link[rel=stylesheet]");
@@ -55,8 +55,8 @@ test("the page's policy is a <meta> tag ahead of every script, from default-src 
 });
 
 test("the headers file's headers reach every response", async ({ page }) => {
-  const { response } = await load(page, "/");
-  if (!response) throw new Error("no response for /");
+  const response = await page.request.get("/");
+  expect(response.ok()).toBe(true);
   const headers = response.headers();
   expect(headers["strict-transport-security"]).toMatch(/^max-age=63072000/);
   expect(headers["x-content-type-options"]).toBe("nosniff");

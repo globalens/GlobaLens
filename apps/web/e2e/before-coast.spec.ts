@@ -40,7 +40,7 @@ for (const {name, center, lang, result} of cases) {
       if (result === "original") await expect(original).toBeVisible({timeout: 15_000});
       if (result === "empty" || result === "country") await expect(empty).toBeVisible({timeout: 15_000});
       if (result === "limited") {
-        await expect(page.getByText("No city headlines in the loaded intervals.")).toBeVisible({timeout: 15_000});
+        await expect(page.getByText("No local headlines here in the reports loaded so far.")).toBeVisible({timeout: 15_000});
         await expect(empty).toHaveCount(0);
       }
       if (result === "unknown") {
