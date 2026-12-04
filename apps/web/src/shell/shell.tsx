@@ -48,6 +48,8 @@ function useClock(data: { phase: string }): number {
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
   const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
+  const gripStart = useRef<{x:number; y:number} | null>(null);
+  const wasSwipe = useRef(false);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Browser text scaling can grow the two clocks, place name, and credits independently.
@@ -167,7 +169,26 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
                 aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
-                onClick={() => setDetent(NEXT_DETENT[detent])}
+                onPointerDown={event => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  wasSwipe.current = false;
+                  gripStart.current = {x:event.clientX, y:event.clientY};
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerCancel={() => {gripStart.current = null;}}
+                onPointerUp={event => {
+                  const start = gripStart.current;
+                  if (!event.isPrimary || !start) return;
+                  gripStart.current = null;
+                  const dy = event.clientY - start.y, dx = event.clientX - start.x;
+                  wasSwipe.current = Math.max(Math.abs(dx), Math.abs(dy)) >= 24;
+                  if (wasSwipe.current && Math.abs(dy) > Math.abs(dx)) {
+                    setDetent(dy < 0 ? (detent === "peek" ? "half" : "full") : (detent === "full" ? "half" : "peek"));
+                  }
+                }}
+                onClick={event => {
+                  if (!event.detail || !wasSwipe.current) setDetent(NEXT_DETENT[detent]);
+                }}
               >
                 <span className={styles.grabBar} aria-hidden="true" />
                 <span className={styles.detentAction} aria-hidden="true">

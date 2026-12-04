@@ -155,3 +155,29 @@ for (const closeWith of ["button", "Escape"] as const) {
     await expect(centre).toHaveText(/20\.00° N\s+29\.00° E/);
   });
 }
+
+test("a touch swipe on the drawer grip moves one step in either direction", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "this gesture uses a touch viewport");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/?ll=20,30");
+  const app = page.locator("[data-detent]");
+  const session = await page.context().newCDPSession(page);
+  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  const swipe = async (direction: number) => {
+    const bounds = await grip.boundingBox();
+    if (!bounds) throw new Error("missing drawer handle");
+    const x = bounds.x + bounds.width / 2, y = bounds.y + 5;
+    await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[{x,y}]});
+    for (const dy of [12, 30, 60, 100]) {
+      await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x,y:y + direction * dy}]});
+    }
+    await session.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  };
+  await expect(app).toHaveAttribute("data-detent","peek");
+  for (const [direction, detent] of [[-1,"half"],[-1,"full"],[1,"half"],[1,"peek"]] as const) {
+    await swipe(direction);
+    await expect(app).toHaveAttribute("data-detent",detent);
+  }
+  await grip.tap();
+  await expect(app).toHaveAttribute("data-detent","half");
+});

@@ -120,7 +120,7 @@
   .panelHeading { position: static; padding-block-start: 13px; }
   .place { margin: 3px 0; font-size: clamp(21px, 5.4vw, 31px); }
   .eyebrow { font-size: 10px; line-height: 12px; }
-  .grab { display: block; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .grab { display: block; touch-action: none; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .grabBar { position: absolute; top: 4px; left: calc(50% - 16px); width: 32px; height: 3px; border-radius: 2px; background:#6f826f; }
   .detentAction { position: absolute; top: 9px; inset-inline-end: 15px; color: var(--color-text-2); font: var(--type-caption); }
   .panel .languages { position: relative; z-index: 1; }
