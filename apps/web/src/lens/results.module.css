@@ -28,3 +28,15 @@
 .filters {display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px;border-block-end:1px solid var(--color-divider);}
 .filters .topic {font:var(--type-caption);border-color:var(--color-border-control);background:var(--color-surface-2);}
 .topicScope {margin:0;padding:6px 14px;font:var(--type-caption);color:var(--color-text-2);}
+
+@media (max-width:480px) and (orientation:portrait) {
+  .filters { gap: 4px; padding: 5px 10px; }
+  .filters .topic {
+    font-size: .75rem;
+    line-height: 1.25;
+    min-height: var(--layout-target-min);
+    max-width: 100%;
+    padding-inline: 4px;
+    overflow-wrap: anywhere;
+  }
+}

@@ -223,9 +223,12 @@
   }
   .clocks[data-archive] summary > span { white-space:nowrap; }
 }
+@media (max-width:480px) {
+  .topBar { column-gap: 5px; }
+  .brand { font-size: 1.25rem; }
+}
 @media (max-width:359px) {
   .topBar { gap:2px 4px; }
-  .brand { font-size:20px; }
   .brandMark { display:none; }
 }
 .shortAge {display:none;}

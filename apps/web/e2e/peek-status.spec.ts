@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 const pointer = JSON.parse(readFileSync(new URL("./fixtures/lens-feed/now.json", import.meta.url), "utf8"));
 const current = "2026-11-30T03:00:00Z";
@@ -145,4 +145,54 @@ test("an archive identifies its edition while its first points are loading", asy
     await expect(paper.getByText(/Live updates paused/)).toHaveCount(0);
   } finally { release(); }
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
+
+test("a restored archive fits its masthead and first headline in the phone peek", async ({page, context, isMobile}) => {
+  test.skip(!isMobile, "the peek is a phone detent");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.clock.setFixedTime(new Date("2026-12-03T16:30:00Z"));
+  await page.goto("/?ll=20,30&z=2&lang=en&q=dispatch&at=2026-11-30T00&span=6");
+
+  const clock = page.locator("#data-clock-summary");
+  const nav = page.getByRole("navigation", {name: "Explore coverage"});
+  await expect(clock.getByText(/Archive/)).toBeVisible();
+  const bounds = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("Expected a visible phone control");
+    return box;
+  };
+  const statusBox = await bounds(clock);
+  const navBox = await bounds(nav);
+  expect(statusBox.y + statusBox.height / 2).toBeCloseTo(navBox.y + navBox.height / 2, 0);
+  for (const name of ["Search", "Timeline", "Share"]) {
+    const target = await bounds(nav.getByRole("button", {name, exact: true}));
+    expect(target.width).toBeGreaterThanOrEqual(32);
+    expect(target.height).toBeGreaterThanOrEqual(32);
+  }
+
+  const drawer = page.getByRole("complementary", {name: "In the Lens"});
+  const topic = drawer.getByRole("button", {name: "Clear topic"});
+  const replay = drawer.getByRole("button", {name: /Clear replay and return to the latest edition/});
+  await expect(topic).toContainText("Topic · dispatch");
+  await expect(replay).toContainText("Replay ·");
+  const topicBox = await bounds(topic);
+  const replayBox = await bounds(replay);
+  expect(replayBox.y).toBeCloseTo(topicBox.y, 0);
+  await expect(drawer.getByRole("combobox", {name: "Source language"})).toHaveValue("en");
+
+  const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
+  await expect(original).toBeAttached();
+  const point = await original.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const {left, top, width, height, bottom} = text.getBoundingClientRect();
+    const x = left + width / 2, y = top + height / 2;
+    return {x, y, visible: bottom <= innerHeight && el.contains(document.elementFromPoint(x, y))};
+  });
+  expect(point.visible).toBe(true);
+  let opened = false;
+  await context.route("https://*.example/example/*", route => {opened = true; return route.abort();});
+  await page.touchscreen.tap(point.x, point.y);
+  await expect.poll(() => opened).toBe(true);
+  await expect(page.locator("[data-detent=peek]")).toBeVisible();
 });
