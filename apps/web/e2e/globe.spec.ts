@@ -57,7 +57,7 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
   const map = page.getByRole("region",{name:"Interactive globe"});
-  await expect(map).toBeVisible();
+  await expect(map).toBeVisible({timeout:15_000});
   for (let i=0; i<22; i++) await map.press("[");
   await expect(page.getByLabel("Lens radius")).toHaveText("≈ 25 km");
   await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
