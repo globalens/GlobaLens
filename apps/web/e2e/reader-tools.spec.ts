@@ -1,4 +1,4 @@
-import {withoutWebGL2} from "./support";
+import {serveEmptyDetailTiles, withoutWebGL2} from "./support";
 import {readFileSync} from "node:fs";
 import {expect,test} from "@playwright/test";
 
@@ -268,6 +268,7 @@ test("a place search leaves the opening newspaper behind it and Forward restores
 });
 
 test("place history keeps the preceding language, topic, drawer and shared aperture", async ({page}) => {
+  await serveEmptyDetailTiles(page);
   await page.goto("/?ll=20,30&r=35&lang=es&q=dispatch&drawer=half#reader");
   const region = page.getByRole("region",{name:"Headlines in the Lens"});
   await expect(region).toHaveAttribute("data-language","es");

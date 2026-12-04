@@ -34,6 +34,14 @@ export async function serveNow(page: Page, answer: { body?: unknown; status?: nu
   });
 }
 
+/** Serve an empty detail basemap without reaching the public tile provider. */
+export async function serveEmptyDetailTiles(page: Page) {
+  const host = "https://tiles.openfreemap.org";
+  await page.route(host + "/**", route => new URL(route.request().url()).pathname === "/planet"
+    ? route.fulfill({json: {tilejson: "3.0.0", tiles: [host + "/{z}/{x}/{y}.pbf"]}})
+    : route.fulfill({contentType: "application/vnd.mapbox-vector-tile", body: Buffer.alloc(0)}));
+}
+
 /** Make WebGL2 unavailable before any script of the page runs. */
 export async function withoutWebGL2(page: Page) {
   await page.addInitScript(() => {

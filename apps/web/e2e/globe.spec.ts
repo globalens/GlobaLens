@@ -110,6 +110,8 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
   expect(requests).toBeGreaterThan(0);
   await expect(page.getByRole("link",{name:"Protomaps"})).toBeVisible();
+  const headlines = page.getByRole("region",{name:"Headlines in the Lens"});
+  await expect(headlines.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("the phone preview fits the duplicate badge and exposes the drawer action", async ({ page }, info) => {

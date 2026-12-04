@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { serveEmptyDetailTiles } from "./support";
 
 // Visibility alone accepts elements under a fixed header or outside a clipped viewport.
 async function reachable(control: Locator) {
@@ -45,10 +46,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     // Exercise both attribution sets without contacting a tile provider.
-    const tileHost = "https://tiles.openfreemap.org";
-    await page.route(tileHost + "/**", route => new URL(route.request().url()).pathname === "/planet"
-      ? route.fulfill({json: {tilejson: "3.0.0", tiles: [tileHost + "/{z}/{x}/{y}.pbf"]}})
-      : route.fulfill({contentType: "application/vnd.mapbox-vector-tile", body: Buffer.alloc(0)}));
+    await serveEmptyDetailTiles(page);
     const highZoom = width === 320;
     await page.goto("/?ll=20,30&lang=ar&z=" + (highZoom ? 8 : 2));
     const map = page.getByRole("region", { name: "Interactive globe" });
