@@ -73,6 +73,12 @@ export function ReaderTools() {
   useEffect(() => {
     setReady(true);
     const key = (event:KeyboardEvent) => {
+      const dialog = popup.current;
+      if (event.key === "Escape" && !event.defaultPrevented && dialog?.open && dialog.dataset.tool === "timeline") {
+        dialog.close();
+        setTool(null);
+        return;
+      }
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.isComposing) {
         event.preventDefault();
         if (!popup.current?.open) {

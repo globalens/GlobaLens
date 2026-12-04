@@ -4,7 +4,8 @@ import { type LensCap } from "@globalens/lens/cap";
 import { langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import {latestEdition} from "../reader/edition";
+import {collectionRange,latestEdition} from "../reader/edition";
+import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
@@ -160,10 +161,8 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
   const {navigationRevision, webgl, coverage} = useGlobeStage();
   const {selection} = coverage;
   const replaying = selection.at !== null || selection.span !== 24;
-  const replayTime = selection.at ?? coverage.hours.at(-1);
-  const hourLabel = !replaying || replayTime === undefined ? "" : new Intl.DateTimeFormat(undefined,{
-    month:"short",day:"numeric",hour:"numeric",
-  }).format(replayTime);
+  const rangeLabel = replaying && coverage.shownNow
+    ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
@@ -174,7 +173,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
     <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
-          aria-label={readerStrings.resetReplay}>{readerStrings.replayFilter} · {hourLabel} · {selection.span}h ×</button>}
+          aria-label={readerStrings.resetReplay + " · " + rangeLabel}>{readerStrings.replayFilter} · {rangeLabel} ×</button>}
         {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}

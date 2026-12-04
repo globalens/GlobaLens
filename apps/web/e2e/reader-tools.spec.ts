@@ -193,6 +193,10 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await page.getByRole("button",{name:"Previous hour",exact:true}).click();
   await expect(duration).toHaveValue("24");
   await expect(page).toHaveURL(/at=2026-11-30T06/);
+  const selectedRange = await page.getByRole("slider").getAttribute("aria-valuetext");
+  if (!selectedRange) throw new Error("Missing replay time range");
+  const replayTag = page.getByRole("button",{name:/Clear replay and return/});
+  await expect(replayTag).toContainText(selectedRange);
   await duration.selectOption("6");
   await expect(page.getByRole("dialog").locator("[data-in-window]")).toHaveCount(2);
   await page.getByRole("button",{name:"Latest edition",exact:true}).click();
@@ -300,7 +304,9 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await expect(page.getByRole("slider")).toBeVisible();
   await expect(radius).toHaveText(original);
-  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await page.getByRole("button",{name:"Zoom in",exact:true}).focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button",{name:"Show more of the list"}).click();
   await expect(page.locator('[data-detent="half"]')).toBeVisible();
   await page.getByRole("button",{name:"Share",exact:true}).click();
