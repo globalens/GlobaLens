@@ -265,16 +265,18 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
 
   function align() {
     if (!loaded || adjusting) return;
-    // When the newspaper changes height, preserve a whole-planet view inside its new aperture.
-    const wholePlanet = lastCamera && lastCamera.radiusKm >= MAX_APERTURE_KM - 1;
+    // Layout changes move the controls around the current selection. Keep the same
+    // geographic ring when a drawer, timeline or viewport changes its pixel radius.
+    const target = sharedRadiusKm ?? lastSettled?.radiusKm;
     adjusting = true;
     resizeMap();
-    if (container.clientHeight > 0) {
-      if (sharedRadiusKm !== null) fitAperture(sharedRadiusKm, 0.005);
-      else if (wholePlanet) fitAperture(MAX_APERTURE_KM);
-    }
+    if (container.clientHeight > 0 && target !== undefined) fitAperture(target, 0.005);
     adjusting = false;
     settle();
+    if (lastSettled && readView(new URL(location.href)).center) {
+      const camera = lastSettled;
+      replaceView(url => withCamera(url, camera));
+    }
   }
 
   function restore() {

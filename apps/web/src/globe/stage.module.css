@@ -10,7 +10,7 @@
   --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
   --gl-paper-height: var(--gl-inset-bottom);
-  --gl-timeline-height: clamp(174px, 23dvh, 196px);
+  --gl-timeline-height: clamp(202px, 26dvh, 223px);
   --gl-crossfade: 400ms;
 
   position: fixed;

@@ -1,5 +1,5 @@
 export const readerStrings = {
-  tools:"Explore coverage", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", collectedHelp:"The timeline follows when GDELT found a report. Headlines show the outlet’s publication time when available.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
+  tools:"Explore coverage", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", collectedHelp:"Replay uses collection time. Headlines show the outlet’s time when available.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
   placeholder:"City, country or keyword", places:"Places",
   topicHere:"Find headlines in this area", topic:"Topic", clearTopic:"Clear topic", noTopic:"No matching headlines in this area.",
   topicScope:"Map dots follow the city headlines listed here.",
@@ -10,7 +10,7 @@ export const readerStrings = {
   locate:"Explore this location", worldwideHint:"City headlines from the published edition.",
   share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.",
   shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause playback", pauseShort:"Pause",
-  reportsPerHour:"Mapped reports per collection hour", selectedHour:"in the selected hour",
+  reportsPerHour:"Mapped reports per hour", selectedHour:"in this hour",
   replayHour:"End of coverage window", duration:"Coverage window", latest:"Latest edition", day:"Full day",
   hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Clear replay and return to the latest edition", pausedShort:"Paused", noHours:"Waiting for a published edition.",
   outsideDay:"This hour is outside the available edition.", previousHour:"Previous hour", nextHour:"Next hour",

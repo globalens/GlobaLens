@@ -184,6 +184,9 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
     if (size.height > size.width) {
       const paper = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
       expect(paper && controls.y + controls.height <= paper.y + 1).toBe(true);
+      const help = page.getByRole("dialog").locator("section > p").last();
+      await expect(help).toBeInViewport({ratio:1});
+      await expect(page.getByRole("combobox",{name:"Coverage window"})).toBeInViewport({ratio:1});
     }
   }
 });
@@ -237,4 +240,36 @@ test("place history keeps the preceding language, topic, drawer and shared apert
   await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
   await expect(region).toHaveAttribute("data-language","en");
   await expect(page.getByRole("button",{name:"Clear topic"})).toHaveCount(0);
+});
+
+test("timeline and newspaper controls preserve the searched ring and leave zoom usable", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("Tokyo");
+  await page.getByRole("button",{name:"Tokyo, Japan",exact:true}).first().click();
+  await expect(page.getByRole("heading",{name:"Tokyo, Japan",exact:true})).toBeVisible();
+  const radius = page.getByLabel("Lens radius");
+  const original = await radius.innerText();
+  const recorded = Number(new URL(page.url()).searchParams.get("r"));
+  expect(recorded).toBeGreaterThan(1);
+  await page.getByRole("button",{name:"Timeline",exact:true}).click();
+  await expect(page.getByRole("slider")).toBeVisible();
+  await expect(radius).toHaveText(original);
+  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await expect(page.locator('[data-detent="half"]')).toBeVisible();
+  await page.getByRole("button",{name:"Share",exact:true}).click();
+  const shared = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
+  expect(Math.abs(Number(shared.searchParams.get("r")) - recorded)).toBeLessThan(0.05);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole("button",{name:"Timeline",exact:true}).click();
+  for (const name of ["Zoom in","Zoom out"]) {
+    const button = page.getByRole("button",{name,exact:true});
+    await expect.poll(() => button.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
+  }
 });
