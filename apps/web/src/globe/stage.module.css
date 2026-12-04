@@ -29,7 +29,7 @@
   }
 
   .app[data-detent="full"] {
-    --gl-inset-bottom: min(92%, calc(100% - var(--gl-inset-top)));
+    --gl-inset-bottom: calc(100% - var(--gl-inset-top));
   }
 }
 

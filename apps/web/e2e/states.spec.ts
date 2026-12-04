@@ -105,7 +105,11 @@ test("on a phone the drawer steps through its three detents", async ({ page }, i
   await handle.click();
   await expect.poll(height).toBeCloseTo(844 * 0.5, 0);
   await drawer.getByRole("button", { name: "Show more of the list" }).click();
-  await expect.poll(height).toBeCloseTo(844 * 0.92, 0);
+  await expect.poll(async () => {
+    const masthead = await page.getByRole("banner").boundingBox();
+    const viewport = await page.evaluate(() => window.innerHeight);
+    return masthead ? viewport - masthead.y - masthead.height - await height() : Infinity;
+  }).toBeCloseTo(0, 0);
   await drawer.getByRole("button", { name: "Show less of the list" }).click();
   await expect.poll(height).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
 });

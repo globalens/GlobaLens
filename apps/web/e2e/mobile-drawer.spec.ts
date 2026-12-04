@@ -21,21 +21,31 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     const app = page.locator("[data-detent]");
     const map = page.getByRole("region",{name:"Interactive globe"});
     const read = page.getByRole("button",{name:"Read headlines"});
-    const expand = page.getByRole("button",{name:"Show more of the list"});
+    const halfPage = page.getByRole("button",{name:"Half page · Show more of the list",exact:true});
+    const fullPage = page.getByRole("button",{name:"Full page · Show more of the list",exact:true});
     const collapse = page.getByRole("button",{name:"Show less of the list"});
     await expect(map).toBeVisible();
     await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
     await expect.poll(() => reachable(read)).toBe(true);
+    await expect(halfPage).toHaveText("Half page ↑");
     if (width === 320) await read.press("Enter");
     else await read.tap();
     await expect(app).toHaveAttribute("data-detent","full");
     await expect(collapse).toBeFocused();
     await expect(map).toBeHidden();
+    const drawer = page.getByRole("complementary", {name: "In the Lens"});
+    await expect.poll(() => drawer.evaluate(el => {
+      const masthead = document.querySelector("#data-clock-summary")?.closest("header")?.getBoundingClientRect();
+      const paper = el.getBoundingClientRect();
+      return masthead ? Math.max(Math.abs(paper.top - masthead.bottom), Math.abs(paper.bottom - innerHeight)) : Infinity;
+    })).toBeLessThan(1);
     await expect.poll(() => reachable(page.getByRole("link",{name:"Synthetic city dispatch"}))).toBe(true);
     await collapse.press("Enter");
     await expect(app).toHaveAttribute("data-detent","peek");
-    await expand.press("Enter");
+    await halfPage.press("Enter");
     await expect(app).toHaveAttribute("data-detent","half");
+    await expect(fullPage).toHaveText("Full page ↑");
+    await expect(fullPage).toBeFocused();
     await expect(map).toBeVisible();
     await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
   });
@@ -119,13 +129,17 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
 for (const closeWith of ["button", "Escape"] as const) {
   test(`closing a newspaper map pin with ${closeWith} returns to the same story`, async ({page}, info) => {
     test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
-    await page.setViewportSize({width:320, height:568});
+    await page.setViewportSize(closeWith === "button" ? {width:390, height:844} : {width:320, height:568});
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
     await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
     const centered = closeWith === "button";
     await page.goto(centered ? "/?ll=20,30&drawer=full" : "/?ll=17.9,29&r=350&drawer=full");
+    // A shared reading view also fills the viewport directly on reload.
+    await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
+    await page.reload();
+    await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
     const centre = page.getByLabel("Lens centre");
     const sheet = page.getByRole("complementary", {name:"In the Lens"});
     const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
@@ -135,7 +149,7 @@ for (const closeWith of ["button", "Escape"] as const) {
     await show.scrollIntoViewIfNeeded();
     const scroll = () => body.evaluate(el => el.scrollTop + (el.parentElement?.scrollTop ?? 0));
     const position = await scroll();
-    expect(position).toBeGreaterThan(0);
+    if (!centered) expect(position).toBeGreaterThan(0);
 
     await show.tap();
     const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});

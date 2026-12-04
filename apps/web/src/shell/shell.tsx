@@ -147,6 +147,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
     : [];
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
+  const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
 
   return (
     <>
@@ -168,7 +169,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 className={styles.grab}
                 ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
-                aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
+                aria-label={detent === "full" ? strings.panel.collapse : `${drawerDestination} · ${strings.panel.expand}`}
                 onPointerDown={event => {
                   if (!event.isPrimary || event.button !== 0) return;
                   wasSwipe.current = false;
@@ -192,7 +193,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
               >
                 <span className={styles.grabBar} aria-hidden="true" />
                 <span className={styles.detentAction} aria-hidden="true">
-                  {detent === "full" ? strings.panel.less : strings.panel.more}
+                  {detent === "full" ? strings.panel.less : `${drawerDestination} ↑`}
                 </span>
               </button>
               {detent === "half" && <button type="button" className={styles.backToMap} aria-label={strings.panel.expandMap}
