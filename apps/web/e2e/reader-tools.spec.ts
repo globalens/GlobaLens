@@ -36,25 +36,60 @@ test("a place search moves the camera and the timeline updates the shared URL", 
   await expect.poll(() => new URL(page.url()).searchParams.has("span")).toBe(false);
 });
 
-test("worldwide topic search opens a mapped story outside the current ring", async ({page}) => {
+test("Back restores the worldwide search and Forward reopens its collection hour and pin", async ({page}) => {
+  // Put the real fixture hit last in a full, bounded page so Back must restore a scroll offset.
+  let dispatch = 0;
+  await page.route("**/terms-*.json",async route => {
+    const terms = await (await route.fetch()).json();
+    dispatch = terms.dispatch[0];
+    await route.fulfill({json:{dispatch:Array.from({length:12},(_,i) => i)}});
+  });
+  await page.route("**/rows-0.json",async route => {
+    const rows = await (await route.fetch()).json();
+    const hit = rows[dispatch];
+    const others = Array.from({length:11},(_,i) => ({...hit,title:"Synthetic comparison " + i,key:hit.key + i + 1}));
+    await route.fulfill({json:[...others,hit]});
+  });
   await page.goto("/?ll=-35,140");
   await page.getByRole("button",{name:"Search",exact:true}).click();
   await page.getByRole("searchbox").fill("dispatch");
   await page.getByRole("button",{name:"Search worldwide"}).click();
   const results = page.getByRole("region",{name:"Worldwide headlines"});
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
-  await results.getByRole("button",{name:"Explore this location"}).click();
+  const selected = results.getByRole("listitem").filter({hasText:"Synthetic city dispatch"});
+  const explore = selected.getByRole("button",{name:"Explore this location"});
+  await expect(explore).toHaveAccessibleDescription(/Opens the collection hour.*UTC/);
+  const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
+  await explore.scrollIntoViewIfNeeded();
+  const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
+  expect(scrollTop).toBeGreaterThan(0);
+  await explore.click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
   const pinned = page.getByRole("complementary",{name:"Place tagged by GDELT"})
     .getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pinned).toBeVisible();
   const destination = page.url();
+  expect(new URL(destination).searchParams.get("at")).toBe(collectionHour);
+  expect(new URL(destination).searchParams.get("span")).toBe("1");
+  // The prior immutable list is already in this tab.
+  await page.route("**/reader-search/v1/*/terms-*.json",route => route.abort());
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBe("-35,140");
   await expect(pinned).toHaveCount(0);
+  await expect(page.getByRole("searchbox")).toHaveValue("dispatch");
+  await expect(explore).toBeFocused();
+  await expect.poll(() => page.getByRole("dialog").evaluate(dialog => dialog.scrollTop)).toBeCloseTo(scrollTop,0);
   await page.goForward();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(destination);
   await expect(pinned).toBeVisible();
+  await page.goBack();
+  await expect(explore).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button",{name:"Search",exact:true})).toBeFocused();
+  await page.goForward();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
@@ -209,12 +244,19 @@ test("a place search leaves the opening newspaper behind it and Forward restores
   await expect(page).toHaveURL(destination);
   await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
   await expect(original).toHaveCount(0);
-  // Selecting the current place again is a no-op for history.
+  // Reselecting a place leaves history alone and respects focus moved before the queued close event.
   await page.getByRole("button",{name:"Search",exact:true}).click();
   await page.getByRole("searchbox").fill("Tokyo");
+  const globe = page.getByRole("region",{name:"Interactive globe"});
+  const closed = page.getByRole("dialog").evaluate(dialog =>
+    new Promise<void>(resolve => dialog.addEventListener("close",() => resolve(),{once:true})));
+  await globe.evaluate(element => document.addEventListener("click", () => (element as HTMLElement).focus(), {once:true}));
   await page.getByRole("button",{name:"Tokyo, Japan"}).click();
+  await closed;
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(globe).toBeFocused();
   expect(await page.evaluate(() => history.length)).toBe(openingLength + 1);
-  await page.getByRole("region",{name:"Interactive globe"}).press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
   await expect(page).not.toHaveURL(destination);
   expect(await page.evaluate(() => history.length)).toBe(openingLength + 1);
 });

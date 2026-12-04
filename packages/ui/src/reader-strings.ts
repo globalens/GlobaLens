@@ -7,7 +7,7 @@ export const readerStrings = {
   searchHint:"Search for a place to move the globe, or find a topic in the current area.",
   worldwide:"Worldwide headlines", searchWorld:"Search worldwide", searching:"Searching the edition…",
   worldEmpty:"No matching city headlines in this edition.", worldError:"Worldwide search could not load.",
-  locate:"Explore this location", worldwideHint:"City headlines from the published edition.",
+  locate:"Explore this location", opensHour:"Opens the collection hour", worldwideHint:"City headlines from the published edition.",
   share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.",
   shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause playback", pauseShort:"Pause",
   reportsPerHour:"Mapped reports per hour", selectedHour:"in this hour",

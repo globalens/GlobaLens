@@ -9,9 +9,9 @@ test("intersects literal terms and only reads the matching row chunk", async () 
   expect(await searchWorld(root,"Márket opens",new AbortController().signal,fetcher)).toEqual([row]);
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
-test("search rejects an invalid location or outbound scheme", async () => {
+test.each([{url:"javascript:alert(1)"},{iv:Number.MAX_SAFE_INTEGER}])("search rejects unusable story metadata %j", async invalid => {
   const fetcher:typeof fetch = async url => new Response(JSON.stringify(String(url).includes("terms-") ?
-    {market:[0]} : [{...row,url:"javascript:alert(1)"}]));
+    {market:[0]} : [{...row,...invalid}]));
   await expect(searchWorld(root,"market",new AbortController().signal,fetcher)).rejects.toThrow("Invalid topic result");
 });
 

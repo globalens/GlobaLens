@@ -27,7 +27,8 @@ function hit(row:unknown):row is WorldHit {
     (r.url === null || (typeof r.url === "string" && publisherUrl(r.url) !== null)) &&
     typeof r.latitude === "number" && Math.abs(r.latitude) <= 90 &&
     typeof r.longitude === "number" && Math.abs(r.longitude) <= 180 &&
-    Number.isSafeInteger(r.language) && Number.isSafeInteger(r.iv) && Number.isSafeInteger(r.key);
+    Number.isSafeInteger(r.language) && typeof r.iv === "number" && Number.isInteger(r.iv) && r.iv >= 0 && r.iv <= 0xffffffff &&
+    typeof r.key === "number" && Number.isInteger(r.key) && r.key >= 0 && r.key <= 0xffffffff;
 }
 
 /** Intersect term postings before reading any display rows. No search string leaves the browser. */

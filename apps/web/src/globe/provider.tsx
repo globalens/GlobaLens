@@ -11,7 +11,8 @@ import { useNowFeed } from "../data/use-now";
 import { readView, replaceView, withCamera, withLanguage } from "./view-state";
 import { nearestNewsPoint } from "./news-point";
 import type { StoryId } from "./story-point";
-import {HOUR, writeEdition} from "../reader/edition";
+import {pushPlace, type WorldSearchReturn} from "../reader/world-history";
+import {storyCollectionHour, writeEdition} from "../reader/edition";
 import {selectTopic} from "../reader/use-topic";
 import {storyId as sharedStory, withReaderState} from "../reader/share";
 import type { mountMap } from "./interactive-map";
@@ -53,7 +54,7 @@ export interface GlobeStageApi {
   view: { lon: number; lat: number };
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
-  goToPlace(longitude: number, latitude: number, story?: StoryId): void;
+  goToPlace(longitude: number, latitude: number, story?: StoryId, source?:WorldSearchReturn): void;
   requestedStory: StoryRequest | null;
   clearStoryRequest(): void;
   highlightStory(story: StoryId | null): void;
@@ -173,7 +174,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     setPinOrigin(origin => story && origin?.id.iv === story.iv && origin.id.key === story.key ? origin : null);
   }, []);
   const {selectEdition} = coverage;
-  const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId) => {
+  const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId, source?:WorldSearchReturn) => {
     // A place search is a new destination. Preserve the outgoing view before clearing its
     // topic or changing editions. Ordinary camera movement continues to replace this entry.
     replaceView(url => withReaderState(url, detent, pickedStory ?? requestedStory?.id ?? null));
@@ -185,12 +186,12 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     }
     if (next.searchParams.has("q")) next.searchParams.delete("q");
     withReaderState(next, detent, story ?? null);
-    const edition = story ? {at:Math.floor(story.iv/4)*HOUR, span:1 as const} : null;
+    const edition = story ? {at:storyCollectionHour(story.iv), span:1 as const} : null;
     if (edition) {
       withLanguage(next, null);
       writeEdition(next, edition);
     }
-    if (next.href !== location.href) history.pushState(history.state, "", next);
+    pushPlace(next, source);
 
     selectTopic("");
     if (edition) { setLanguage(null); selectEdition(edition); }

@@ -1,4 +1,5 @@
 export const HOUR = 3_600_000;
+export const storyCollectionHour = (iv:number) => Math.floor(iv / 4) * HOUR;
 export type WindowSpan = 1 | 6 | 24;
 export interface Edition { at: number | null; span: WindowSpan }
 export const latestEdition: Edition = {at:null, span:24};
