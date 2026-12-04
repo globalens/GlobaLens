@@ -22,5 +22,16 @@ for feature in json.loads(source)["features"]:
 # Population order gives ambiguous searches their most likely first match.
 places.sort(key=lambda row: (-row[0], row[1], row[2]))
 output = Path(__file__).resolve().parents[1] / "src/globe/place-index.json"
-rows = [json.dumps(row[1:], ensure_ascii=False, separators=(",", ":")) for row in places]
-output.write_text("[\n" + ",\n".join(rows) + "\n]\n")
+# Cities often share both their country and time zone. Store each pair once.
+regions = {}
+cities = []
+for _, name, country, longitude, latitude, zone, capital in places:
+    region = regions.setdefault((country, zone), len(regions))
+    cities.append((name, region, longitude, latitude, capital))
+
+
+def table(rows):
+    return ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+
+
+output.write_text('{"regions":[\n' + table(regions) + '\n],"cities":[\n' + table(cities) + '\n]}\n')

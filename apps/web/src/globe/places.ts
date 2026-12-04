@@ -2,7 +2,14 @@ import index from "./place-index.json";
 
 export interface Place { name: string; latitude: number; longitude: number }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
-const cities = index as unknown as readonly City[];
+type IndexedCity = readonly [name:string, region:number, longitude:number, latitude:number, capital:number];
+const regions = index.regions as [country:string, zone:string][];
+const cities: City[] = (index.cities as unknown as readonly IndexedCity[]).map(([name, region, longitude, latitude, capital]) => {
+  const location = regions[region];
+  if (!location) throw new Error("Unknown region in the place catalogue");
+  const [country, zone] = location;
+  return [name, country, longitude, latitude, zone, capital];
+});
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
 function display([city, country, longitude, latitude]: City): Place {
   const shortCountry = country === "United States of America" ? "United States" : country;
