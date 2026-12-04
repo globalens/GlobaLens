@@ -101,7 +101,7 @@ export function createLights(map: LibreMap) {
         }
         return new ScatterplotLayer<unknown, LightProps>({
           id: "city-" + entry.ref.key, data, extensions, readLens, beforeId:"graticule",
-          getRadius: 1.6, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
+          getRadius: 1.3, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
           pickable: true, billboard: false,
           parameters: {
             blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one-minus-src-alpha",

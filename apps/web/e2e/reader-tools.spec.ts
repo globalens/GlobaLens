@@ -169,5 +169,9 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
     if (!controls || !ring) throw new Error("Missing timeline or Lens");
     expect(controls.y >= ring.y+ring.height || controls.x >= ring.x+ring.width).toBe(true);
     await expect(page.getByRole("slider")).toBeInViewport();
+    if (size.height > size.width) {
+      const paper = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
+      expect(paper && controls.y + controls.height <= paper.y + 1).toBe(true);
+    }
   }
 });

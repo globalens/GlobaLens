@@ -1,4 +1,5 @@
-import type {Map as LibreMap} from "maplibre-gl";
+import type {GeoJSONSource, Map as LibreMap} from "maplibre-gl";
+import type {Place} from "./places";
 import labels from "./country-labels.json";
 
 /** The pinned low-zoom archive omits its places layer on the whole planet. */
@@ -22,4 +23,26 @@ export function addGlobeLabels(map: LibreMap) {
     },
     paint:{"text-color":"#f7f6e9","text-halo-color":"#101a20","text-halo-width":1.7},
   });
+}
+
+/** Put the city in the same placement pass as the tile and country labels. */
+export function labelCentreCity(map: LibreMap, place: Place | null) {
+  const id = "lens-centre-city";
+  const features: GeoJSON.Feature<GeoJSON.Point>[] = place ? [{
+    type:"Feature", geometry:{type:"Point",coordinates:[place.longitude,place.latitude]},
+    properties:{name:place.name.split(",")[0]},
+  }] : [];
+  const data: GeoJSON.FeatureCollection<GeoJSON.Point> = {type:"FeatureCollection",features};
+  const source = map.getSource<GeoJSONSource>(id);
+  if (source) {
+    void source.setData(data).catch(() => { /* The worker can finish after the map closes. */ });
+  } else if (place) {
+    map.addSource(id,{type:"geojson",data});
+    map.addLayer({
+      id,source:id,type:"symbol",maxzoom:3.5,
+      layout:{"text-field":["get","name"],"text-font":["Arial","Helvetica Neue","sans-serif"],
+        "text-size":13,"text-padding":7,"text-anchor":"bottom","text-offset":[0,-0.35]},
+      paint:{"text-color":"#fff9e9","text-halo-color":"#101a20","text-halo-width":2},
+    });
+  }
 }

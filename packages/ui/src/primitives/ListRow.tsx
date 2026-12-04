@@ -49,7 +49,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
   return (
-    <li className={styles.row} data-map-selected={selected || undefined}
+    <li className={styles.row} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
       onPointerEnter={event => {if (event.pointerType === "mouse") onHighlight?.(true);}}
       onPointerLeave={() => onHighlight?.(false)}
       onFocus={() => onHighlight?.(true)}

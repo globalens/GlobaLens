@@ -49,10 +49,21 @@
 
 @media (max-width:767px) and (orientation:portrait) {
   .dialog[data-tool=timeline] {
-    inset-block-start:auto; inset-block-end:max(6px,env(safe-area-inset-bottom));
-    width:calc(100% - 12px); max-height:min(42dvh,350px); padding:10px 12px;
+    inset-block-start:auto; inset-block-end:var(--gl-paper-height);
+    width:100%; max-width:100%; height:var(--gl-timeline-height); max-height:var(--gl-timeline-height); padding:6px 12px; border-radius:0;
   }
-  .dialog[data-tool=timeline] header {margin-bottom:4px;}
+  .dialog[data-tool=timeline] header {position:absolute; top:5px; right:8px; margin:0;}
+  .dialog[data-tool=timeline] header h2 {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .dialog[data-tool=timeline] .timeHead {padding-inline-end:39px; gap:2px;}
+  .dialog[data-tool=timeline] .timeHead strong {font:var(--type-caption);}
+  .dialog[data-tool=timeline] .timeHead button {min-height:28px; padding:2px 5px; font:var(--type-caption);}
+  .dialog[data-tool=timeline] .chartCaption {display:flex; justify-content:space-between; gap:4px;}
+  .dialog[data-tool=timeline] .timeActions {display:grid; grid-template-columns:auto 1fr auto auto; gap:4px;}
+  .dialog[data-tool=timeline] .timeActions > * {padding-inline:6px;}
+  .dialog[data-tool=timeline] .timeline input {display:block; margin:0;}
+  .dialog[data-tool=timeline] .timeHelp {font-size:12px;}
   .dialog[data-tool=timeline] h2 {font:var(--type-headline-sm);}
   .dialog[data-tool=timeline] .chartCaption {margin-top:5px;}
   .dialog[data-tool=timeline] .histogram {height:16px;}

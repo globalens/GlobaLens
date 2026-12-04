@@ -14,7 +14,7 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   await page.goto("/?ll=20,30&z=5");
   // Get the real fixture link for this pin and immutable edition before testing an off-centre view.
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  const pin = page.getByRole("complementary",{name:"Headline at this point"}).getByRole("link",{name:"Synthetic city dispatch"});
+  const pin = page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pin).toBeVisible();
   const edition = await share(page);
   expect(edition.searchParams.get("story")).toMatch(/^\d+\.\d+$/);

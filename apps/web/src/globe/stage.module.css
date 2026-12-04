@@ -9,6 +9,8 @@
   --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
   --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
+  --gl-paper-height: var(--gl-inset-bottom);
+  --gl-timeline-height: clamp(174px, 23dvh, 196px);
   --gl-crossfade: 400ms;
 
   position: fixed;
@@ -272,13 +274,6 @@
 }
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
 @media (max-height: 640px) { .hint { display: none; } }
-.cityLabel {
-  pointer-events:none; padding:2px 5px; border-radius:3px;
-  background:#101b22ed; color:#f6f5e8; font:600 12px/1.25 var(--font-ui);
-  white-space:nowrap;
-}
-.cityLabel::after {content:"";position:absolute;inset:100% auto auto 50%;height:7px;border-left:1px solid #d5d6bd;}
-
 /* A short landscape phone has room beside the globe for the newspaper. */
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
   .app,.app[data-detent] {
@@ -300,3 +295,14 @@
 }
 
 .tagExplanation {display:block;margin-block-start:6px;color:var(--color-text-2);font:var(--type-caption);}
+
+/* Dock portrait replay between the map and the newspaper. Keep the ring inside the
+   remaining map and leave the first article visible throughout manual scrubbing. */
+@media (max-width:767px) and (orientation:portrait) {
+  .app:has(dialog[open][data-tool="timeline"]) .stage {
+    --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
+    --gl-ring: min(20vw, max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)), 104px);
+    --gl-radius: calc(var(--gl-ring) / 0.45367);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
+}

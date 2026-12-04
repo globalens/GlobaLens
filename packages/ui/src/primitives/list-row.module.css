@@ -138,6 +138,7 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
   .row { padding: 14px 22px; }
   .title { font-size: 17px; line-height: 1.42; }
   .row:first-child .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
+  .row[data-long-lead] .title { font-size: clamp(18px, 1.45vw, 22px); }
 }
 .meta { gap: 4px 8px; flex-wrap: wrap; font: var(--type-caption); letter-spacing: normal; }
 .meta bdi { min-width: 0; overflow-wrap: anywhere; }

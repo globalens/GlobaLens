@@ -12,7 +12,7 @@ type Tool = "search" | "timeline" | "share";
 const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} as const;
 
 export function ReaderTools() {
-  const {settled,view,shared,pickedStory,coverage,detent} = useGlobeStage();
+  const {settled,view,shared,pickedStory,coverage,detent,setDetent} = useGlobeStage();
   const playback = useDayPlayback(coverage);
   const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
@@ -48,6 +48,7 @@ export function ReaderTools() {
       else link.searchParams.delete("drawer");
       setUrl(link.href); setCopied(false);
     }
+    if (next === "timeline" && detent !== "peek" && matchMedia("(max-width:767px) and (orientation:portrait)").matches) setDetent("peek");
     opener.current = trigger;
     if (popup.current?.open) {
       pending.current = next;

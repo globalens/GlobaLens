@@ -37,7 +37,7 @@ export const strings = {
     radius: "Lens radius",
     mapHeadline: "Place tagged by GDELT",
     tagExplanation: "The report may mention this place in passing, even when the event happened elsewhere.",
-    explore: "Turn the globe to read another place",
+    explore: "Turn the globe. Dots mark places mentioned in the news.",
     zoom: "Map zoom",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",

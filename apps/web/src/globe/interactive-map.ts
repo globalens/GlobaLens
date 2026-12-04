@@ -7,7 +7,7 @@ import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
-import { addGlobeLabels } from "./country-labels";
+import { addGlobeLabels, labelCentreCity } from "./country-labels";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
@@ -116,7 +116,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let moved = false;
   let lastMovingSample = -Infinity;
   let lastCity: {longitude:number; latitude:number; place:Place | null} | null = null;
-  let cityLabel: Marker | undefined;
   let labelledPlace: Place | null = null;
   let lastCamera: CameraSample | undefined;
   let lastSettled: CameraSample | undefined;
@@ -259,18 +258,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       const place = camera.zoom < 3.5 ? lastCity.place : null;
       if (labelledPlace !== place) {
         labelledPlace = place;
-        cityLabel?.remove();
-        cityLabel = undefined;
-        if (place) {
-          const element = document.createElement("span");
-          element.className = styles.cityLabel ?? "";
-          element.lang = "en";
-          element.dir = "ltr";
-          element.setAttribute("aria-hidden","true");
-          element.textContent = place.name.split(",")[0] ?? place.name;
-          cityLabel = new Marker({element,anchor:"bottom",offset:[0,-9],opacityWhenCovered:"0"})
-            .setLngLat([place.longitude,place.latitude]).addTo(map);
-        }
+        labelCentreCity(map, place);
       }
     }
   }
@@ -459,7 +447,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     window.removeEventListener("popstate", restoreHistory);
     window.clearTimeout(hoverTimer);
     marker?.remove();
-    cityLabel?.remove();
     map.getCanvas().removeEventListener("mouseleave",clearHover);
     watch?.stop();
     topicPoints?.destroy();
