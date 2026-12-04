@@ -155,7 +155,16 @@ test("a restored archive fits its masthead and first headline in the phone peek"
 
   const clock = page.locator("#data-clock-summary");
   const nav = page.getByRole("navigation", {name: "Explore coverage"});
+  const drawer = page.getByRole("complementary", {name: "In the Lens"});
+  const topic = drawer.getByRole("button", {name: "Clear topic"});
+  const replay = drawer.getByRole("button", {name: /Clear replay and return to the latest edition/});
+  const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
   await expect(clock.getByText(/Archive/)).toBeVisible();
+  await expect(drawer.getByRole("heading", {name: "Fixture region, Fixture country"})).toBeVisible();
+  await expect(drawer.getByText("Map dots follow the city headlines listed here.")).toBeAttached();
+  await expect(original).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+
   const bounds = async (locator: Locator) => {
     const box = await locator.boundingBox();
     if (!box) throw new Error("Expected a visible phone control");
@@ -170,9 +179,6 @@ test("a restored archive fits its masthead and first headline in the phone peek"
     expect(target.height).toBeGreaterThanOrEqual(32);
   }
 
-  const drawer = page.getByRole("complementary", {name: "In the Lens"});
-  const topic = drawer.getByRole("button", {name: "Clear topic"});
-  const replay = drawer.getByRole("button", {name: /Clear replay and return to the latest edition/});
   await expect(topic).toContainText("Topic · dispatch");
   await expect(replay).toContainText("Replay ·");
   const topicBox = await bounds(topic);
@@ -180,8 +186,8 @@ test("a restored archive fits its masthead and first headline in the phone peek"
   expect(replayBox.y).toBeCloseTo(topicBox.y, 0);
   await expect(drawer.getByRole("combobox", {name: "Source language"})).toHaveValue("en");
 
-  const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
-  await expect(original).toBeAttached();
+  let opened = false;
+  await context.route("https://*.example/example/*", route => {opened = true; return route.abort();});
   const point = await original.evaluate(el => {
     const text = document.createRange();
     text.selectNodeContents(el);
@@ -190,8 +196,6 @@ test("a restored archive fits its masthead and first headline in the phone peek"
     return {x, y, visible: bottom <= innerHeight && el.contains(document.elementFromPoint(x, y))};
   });
   expect(point.visible).toBe(true);
-  let opened = false;
-  await context.route("https://*.example/example/*", route => {opened = true; return route.abort();});
   await page.touchscreen.tap(point.x, point.y);
   await expect.poll(() => opened).toBe(true);
   await expect(page.locator("[data-detent=peek]")).toBeVisible();
