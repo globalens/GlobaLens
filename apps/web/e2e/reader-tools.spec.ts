@@ -119,6 +119,7 @@ test("the static reader names a city chosen in Search and restores it from a lin
   await page.getByRole("button",{name:"Paris, France"}).first().click();
   const city = page.getByRole("heading",{name:"Paris, France",exact:true});
   await expect(city).toBeVisible();
+  await expect(page.locator("#gl-first-paint")).toHaveAttribute("src",/e000\.svg$/);
   await page.reload();
   await expect(city).toBeVisible();
 });

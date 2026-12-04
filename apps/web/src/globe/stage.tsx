@@ -21,7 +21,7 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { topicPage, moving, settled, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest } = useGlobeStage();
+  const { topicPage, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const [camera, setCamera] = useState<CameraSample | null>(null);
@@ -65,6 +65,11 @@ export function GlobeStage() {
     const img = document.getElementById(FIRST_PAINT_IMG_ID);
     if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe, sharedCenter(new URLSearchParams(location.search).get("ll")));
   }, []);
+  useEffect(() => {
+    if (webgl !== "unavailable" && webgl !== "lost") return;
+    const centre = shared ?? (opening ? [opening.longitude,opening.latitude] as [number,number] : null);
+    firstPaint(document,new Date().getTimezoneOffset(),GLOBE_BASE,pickGlobe,centre);
+  }, [webgl,shared,opening]);
   useEffect(() => {
     const container = webglContainer, visible = viewport.current, reticle = ring.current;
     if (!container || !visible || !reticle) return;
