@@ -46,7 +46,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl,setDetent,reading} = useGlobeStage();
+  const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -125,10 +125,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}
-              onMap={area || webgl !== "ready" ? undefined : () => {
-                if (reading) setDetent("half");
-                showStoryOnMap(row);
-              }} onCopiesOpen={onCopiesOpen}
+              onMap={area || webgl !== "ready" ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
         </ul>

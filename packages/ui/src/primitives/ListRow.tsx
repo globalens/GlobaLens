@@ -27,7 +27,7 @@ export interface ListRowProps {
   languages?: readonly string[] | undefined;
   gloss?: {text:string; rough:boolean} | undefined;
   onHighlight?: ((active:boolean) => void) | undefined;
-  onMap?: (() => void) | undefined;
+  onMap?: ((button: HTMLButtonElement) => void) | undefined;
   onCopiesOpen?: (() => void) | undefined;
   copies?: { copies: number; outlets: number; byOutlet?: readonly OutletCopies[] | undefined } | undefined;
 }
@@ -72,7 +72,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
         </bdi>
-        {onMap && <button className={styles.locate} type="button" onClick={onMap} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
+        {onMap && <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
           <span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}
         </button>}
         {link && (

@@ -90,3 +90,43 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect.poll(() => reachable(article)).toBe(true);
   });
 }
+
+for (const closeWith of ["button", "Escape"] as const) {
+  test(`closing a newspaper map pin with ${closeWith} returns to the same story`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+    await page.setViewportSize({width:320, height:568});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+    const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
+    await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
+    await page.goto("/?ll=20,29&drawer=full");
+    const centre = page.getByLabel("Lens centre");
+    const sheet = page.getByRole("complementary", {name:"In the Lens"});
+    const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
+    const title = "The old harbor library opens its reading room after the winter flood";
+    const story = sheet.getByRole("listitem").filter({hasText:title});
+    const show = story.getByRole("button", {name:/Show on map/});
+    await show.scrollIntoViewIfNeeded();
+    const scroll = () => body.evaluate(el => el.scrollTop + (el.parentElement?.scrollTop ?? 0));
+    const position = await scroll();
+    expect(position).toBeGreaterThan(0);
+
+    await show.tap();
+    const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    await expect(pin.getByRole("link", {name:title})).toBeVisible();
+    const close = pin.getByRole("button", {name:/Close/});
+    if (closeWith === "button") await close.tap();
+    else {
+      await expect(close).toBeFocused();
+      await page.keyboard.press("Escape");
+    }
+    await expect(pin).toBeHidden();
+    await expect(sheet.getByRole("button", {name:"Show less of the list"})).toBeVisible();
+    await expect(show).toBeFocused();
+    await expect.poll(() => reachable(show)).toBe(true);
+    await expect.poll(scroll).toBe(position);
+    // Reopening the map from the restored row keeps the original off-centre Lens.
+    await show.tap();
+    await expect(centre).toHaveText(/20\.00° N\s+29\.00° E/);
+  });
+}

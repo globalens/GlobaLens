@@ -425,7 +425,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     highlightStory(id: StoryId | null) {
       highlight(id ? findPoint(id) ?? null : preview);
     },
-    dismiss() { inspect(null, false); map.getCanvas().focus({preventScroll:true}); },
+    dismiss(focusMap = true) {
+      inspect(null, false);
+      if (focusMap) map.getCanvas().focus({preventScroll:true});
+    },
     zoomBy(delta: number) { navigationStarted = true; onExplore(); map.setZoom(map.getZoom() + delta); },
     setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
     if (topicRows?.length && (next !== entries || selectedLanguage !== language)) setTopicRows(empty);

@@ -9,11 +9,17 @@ import styles from "./stage.module.css";
 
 let lastCache: TitleCache | null = null;
 
-export function MapStory({base, point, pinned, close}: {base:string; point:StoryPoint; pinned:boolean; close:()=>void}) {
+export function MapStory({base, point, pinned, focusClose, close}: {
+  base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; close:()=>void;
+}) {
   const [row, setRow] = useState<CityTitle | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "ready">("loading");
   const {entry, row:pointRow} = point;
   const advance = useRef<(() => void) | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusClose) closeButton.current?.focus({preventScroll:true});
+  }, [focusClose]);
   useEffect(() => {
     const request = new AbortController();
     if (lastCache?.base !== base) lastCache = new TitleCache(base);
@@ -38,9 +44,15 @@ export function MapStory({base, point, pinned, close}: {base:string; point:Story
   const dir = directionOf(lang);
   const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
   const link = row?.url && /^https?:\/\//i.test(row.url) ? row.url : null;
-  return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}>
+  return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}
+    onKeyDown={focusClose ? event => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close();
+      }
+    } : undefined}>
     <div className={styles.storyLabel}><span>{strings.globe.mapHeadline}</span>
-      {pinned && <button type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
+      {pinned && <button ref={closeButton} type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
     </div>
     {row ? <>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
