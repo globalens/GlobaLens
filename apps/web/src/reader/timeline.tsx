@@ -1,14 +1,13 @@
 import {readerStrings as copy} from "@globalens/ui";
 import {useEffect, useState} from "react";
-import {useGlobeStage} from "../globe/provider";
+import type {useGlobeStage} from "../globe/provider";
 import {lastDataTime} from "../data/now";
 import {collectionRange, type WindowSpan} from "./edition";
 import styles from "./tools.module.css";
 
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
 
-export function useDayPlayback() {
-  const {coverage} = useGlobeStage();
+export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["coverage"]) {
   const {selection, selectEdition, hours, hourlyCounts, shownNow, windowData} = coverage;
   const [playing,setPlaying] = useState(false);
   const index = selection.at === null ? hours.length - 1 : hours.indexOf(selection.at);

@@ -13,7 +13,7 @@ const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} 
 
 export function ReaderTools() {
   const {settled,view,shared,pickedStory,coverage,detent} = useGlobeStage();
-  const playback = useDayPlayback();
+  const playback = useDayPlayback(coverage);
   const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
   const [ready,setReady] = useState(false);
