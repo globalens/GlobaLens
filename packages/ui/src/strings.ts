@@ -57,7 +57,7 @@ export const strings = {
     area: "Stories linked to a wider area",
     unlocated: "Stories without a mapped location",
     scanning: "Scanning…",
-    staticLens: "Showing headlines within 3,000 km of the shared coordinates.",
+    staticLens: "Showing headlines within {radius} km of the shared coordinates.",
     mapFailed: "The interactive map is unavailable. You can still read the headlines.",
     coarse: "Showing the low-detail map.",
   },

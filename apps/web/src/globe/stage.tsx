@@ -48,7 +48,7 @@ export function GlobeStage() {
     ? topicPage.rows : noEntries;
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   useEffect(() => {
-    if (requestedStory && runtime && webgl === "ready" && windowData && runtime.showStory(requestedStory)) {
+    if (requestedStory && runtime && webgl === "ready" && windowData && runtime.showStory(requestedStory.id, requestedStory.keepCamera)) {
       clearStoryRequest();
     }
   },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest]);

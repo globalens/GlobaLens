@@ -36,7 +36,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -83,6 +83,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   }, [reading]);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
+  const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;
   const latitude = shared?.[1] ?? view.lat, longitude = shared?.[0] ?? view.lon;
   const [staticPlace, setStaticPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
   useEffect(() => {
@@ -97,10 +98,10 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
     ? staticPlace.name : webgl === "ready" ? place : null;
   const cap = useMemo(() => {
-    if (staticLens) return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
+    if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
     return settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
-  }, [staticLens, settled, view.lat, view.lon, shared]);
+  }, [staticLens, settled, latitude, longitude, staticRadiusKm]);
   const windowData = coverage.windowData;
   const now = useClock(data);
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
@@ -155,7 +156,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
               {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? MAX_APERTURE_KM : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
+                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
               </p>}
             </div>
             <LanguageControls />
@@ -165,7 +166,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       >
         <StateBlocks blocks={panelStatus} onRetry={retry} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens}</p>}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
         {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&

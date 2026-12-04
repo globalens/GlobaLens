@@ -5,7 +5,7 @@ import { addProtocol, getVersion, Map as LibreMap, Marker, setWorkerUrl, type St
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
-import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels } from "./country-labels";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
@@ -120,6 +120,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let labelledPlace: Place | null = null;
   let lastCamera: CameraSample | undefined;
   let lastSettled: CameraSample | undefined;
+  let sharedRadiusKm: number | null = null;
   let lastEntries: readonly CoverageEntry[] | undefined;
 
   let navigationStarted = !!initial.center;
@@ -214,10 +215,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
 
   // Solve against MapLibre's current projection. Camera latitude and the globe-to-flat
   // transition affect what a CSS pixel covers. Re-sample after each bounded correction.
-  function fitAperture(targetKm: number) {
+  function fitAperture(targetKm: number, toleranceKm = Math.min(0.2, targetKm * 0.01)) {
     for (let i = 0; i < 12; i++) {
       const { radiusKm, zoom } = sample();
-      if (!(radiusKm > 0) || Math.abs(radiusKm - targetKm) < Math.min(0.2, targetKm * 0.01)) break;
+      if (!(radiusKm > 0) || Math.abs(radiusKm - targetKm) < toleranceKm) break;
       const change = Math.max(-2, Math.min(2, Math.log2(radiusKm / targetKm)));
       map.setZoom(zoom + change);
       if (map.getZoom() === zoom) break;
@@ -229,7 +230,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     adjusting = true;
     const { radiusKm } = sample();
     if (radiusKm > MAX_APERTURE_KM + 0.2) fitAperture(MAX_APERTURE_KM);
-    if (radiusKm < 1 - 0.02) fitAperture(1);
+    if (radiusKm < MIN_APERTURE_KM - 0.02) fitAperture(MIN_APERTURE_KM);
     adjusting = false;
     const camera = sample();
     lastMovingSample = -Infinity;
@@ -280,7 +281,10 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     const wholePlanet = lastCamera && lastCamera.radiusKm >= MAX_APERTURE_KM - 1;
     adjusting = true;
     resizeMap();
-    if (wholePlanet && container.clientHeight > 0) fitAperture(MAX_APERTURE_KM);
+    if (container.clientHeight > 0) {
+      if (sharedRadiusKm !== null) fitAperture(sharedRadiusKm, 0.005);
+      else if (wholePlanet) fitAperture(MAX_APERTURE_KM);
+    }
     adjusting = false;
     settle();
   }
@@ -288,12 +292,14 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   function restore() {
     if (!loaded) return;
     const saved = readView(new URL(location.href));
+    sharedRadiusKm = saved.radiusKm;
     adjusting = true;
     moved = false;
     map.stop();
     resizeMap();
     map.jumpTo({center: saved.center ?? openingCenter, zoom: saved.zoom ?? 2});
-    if (saved.zoom === null) fitAperture(MAX_APERTURE_KM);
+    if (sharedRadiusKm !== null) fitAperture(sharedRadiusKm, 0.005);
+    else if (saved.zoom === null) fitAperture(MAX_APERTURE_KM);
     adjusting = false;
     settle();
   }
@@ -349,6 +355,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   map.on("move", () => {
     if (!loaded || adjusting) return;
+    sharedRadiusKm = null;
     moved = true;
     if (topicRows?.length) setTopicRows(empty);
     // MapLibre animates continuously. Sampling the projected ring and rebuilding per-shard
@@ -418,10 +425,13 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       map.jumpTo({center:[longitude, latitude], zoom:5});
       if (!loaded) replaceView(url => withCamera(url, {longitude,latitude,zoom:5}));
     },
-    showStory(id: StoryId) {
+    showStory(id: StoryId, keepCamera = false) {
       const point = findPoint(id);
       if (!point) return false;
-      openPoint(point);
+      if (keepCamera) {
+        onExplore();
+        inspect(point, true);
+      } else openPoint(point);
       return true;
     },
     highlightStory(id: StoryId | null) {

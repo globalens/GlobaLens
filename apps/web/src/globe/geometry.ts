@@ -6,6 +6,7 @@
 // and 229 px on a phone (ring 104 px, frame 3), centred in the area the panel or drawer leaves.
 
 export const EARTH_RADIUS_KM = 6371;
+export const MIN_APERTURE_KM = 1;
 export const MAX_APERTURE_KM = 3000;
 
 /** The ring's radius in CSS pixels (design frames 1 and 3). */

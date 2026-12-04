@@ -19,6 +19,7 @@ import type { AreaCode } from "../lens/areas";
 
 export type WebGLStatus = "pending" | "ready" | "lost" | "unavailable";
 export type Detent = "peek" | "half" | "full";
+type StoryRequest = {id: StoryId; keepCamera: boolean};
 
 export interface TopicPage {
   topic: string;
@@ -36,7 +37,7 @@ export interface GlobeStageApi {
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
   goToPlace(longitude: number, latitude: number, story?: StoryId): void;
-  requestedStory: StoryId | null;
+  requestedStory: StoryRequest | null;
   clearStoryRequest(): void;
   highlightStory(story: StoryId | null): void;
   showStoryOnMap(story: StoryId): void;
@@ -55,6 +56,7 @@ export interface GlobeStageApi {
   language: number | null;
   selectLanguage(language: number | null): void;
   shared: [number, number] | null;
+  sharedRadiusKm: number | null;
   place: string | null;
   setPlace(name: string | null): void;
   areaCodes: readonly AreaCode[];
@@ -95,7 +97,8 @@ function subscribePhone(notify: () => void) {
 export function GlobeProvider({ children }: { children: ReactNode }) {
   const lastSettled = useRef<CameraSample | null>(null);
   const [shared, setShared] = useState<[number, number] | null>(null);
-  const [requestedStory, requestStory] = useState<StoryId | null>(null);
+  const [sharedRadiusKm, setSharedRadiusKm] = useState<number | null>(null);
+  const [requestedStory, requestStory] = useState<StoryRequest | null>(null);
   const clearStoryRequest = useCallback(() => requestStory(null), []);
   const [language, setLanguage] = useState<number | null>(null);
   const selectLanguage = useCallback((next: number | null) => {
@@ -107,11 +110,14 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const restore = () => {
-      const view = readView(new URL(location.href));
+      const url = new URL(location.href);
+      const view = readView(url);
+      const story = sharedStory(url);
       setLanguage(view.language);
-      requestStory(sharedStory(new URL(location.href)));
+      requestStory(story ? {id:story, keepCamera:view.radiusKm !== null} : null);
       setShared(view.center);
-      const drawer = new URL(location.href).searchParams.get("drawer");
+      setSharedRadiusKm(view.radiusKm);
+      const drawer = url.searchParams.get("drawer");
       setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
     };
     restore();
@@ -135,12 +141,13 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [pickedStory, setPickedStory] = useState<StoryId | null>(null);
   const [navigationRevision, setNavigationRevision] = useState(0);
   const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId) => {
-    requestStory(story ?? null);
+    requestStory(story ? {id:story, keepCamera:false} : null);
     setNavigationRevision(revision => revision + 1);
     if (map.current) map.current.goToPlace(longitude, latitude);
     else {
       replaceView(url => withCamera(url, {longitude, latitude, zoom:5}));
       setShared([longitude, latitude]);
+      setSharedRadiusKm(null);
     }
   }, []);
   const highlightStory = useCallback((id: StoryId | null) => map.current?.highlightStory(id), []);
@@ -183,8 +190,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared }),
-    [topicPage, lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared],
+      detent, setDetent, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
+    [topicPage, lon, opening, attachMap, goToPlace, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pickedStory, webgl, webglContainer, detent, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (
