@@ -31,7 +31,21 @@ export function editionEnd(latest: number, at: number | null) {
 export function collectionRange(edition:Edition, latest:number, firstHour?:number) {
   const end = editionEnd(latest,edition.at);
   const start = Math.min(end,Math.max(firstHour ?? -Infinity,end - edition.span*HOUR + HOUR/4));
+  return formatCollectionRange(start,end);
+}
+
+function formatCollectionRange(start:number,end:number) {
   return new Intl.DateTimeFormat(undefined,{
     month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
   }).formatRange(start,end);
+}
+
+/** Bounds of the shared entries used for counts. Their timestamps may have gaps. */
+export function countCollectionRange(entries: readonly {stamps: readonly string[]}[], shared = entries.length) {
+  let first = "", last = "";
+  for (const {stamps} of entries.slice(0,shared)) for (const stamp of stamps) {
+    if (!first || stamp < first) first = stamp;
+    if (stamp > last) last = stamp;
+  }
+  return first ? formatCollectionRange(Date.parse(first),Date.parse(last)) : "";
 }

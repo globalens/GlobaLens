@@ -16,7 +16,7 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
-import {latestEdition, readEdition} from "../reader/edition";
+import {countCollectionRange, latestEdition, readEdition} from "../reader/edition";
 import {frozenView} from "../reader/share";
 import {useTopic} from "../reader/use-topic";
 import type { StoryPoint } from "./story-point";
@@ -34,13 +34,13 @@ export function GlobeStage() {
     publishCamera(next, moving);
   }, [publishCamera]);
   const windowData = coverage.windowData;
-  const unlocated = useMemo(() => {
+  const [unlocated, countRange] = useMemo(() => {
     let count = 0;
     for (const entry of windowData?.entries.slice(0,windowData.sharedEntryCount) ?? []) {
       const areas = entry.data.areas;
       for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0 && (language === null || areas.lang[i] === language)) count += areas.n[i] as number;
     }
-    return count;
+    return [count, windowData ? countCollectionRange(windowData.entries,windowData.sharedEntryCount) : ""] as const;
   }, [windowData, language]);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
@@ -152,7 +152,8 @@ export function GlobeStage() {
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
-              {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p></>}
+              {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
+              {countRange && <p>{strings.countScope} · {countRange}</p>}</>}
           </details>
           {!reading && <Attribution zoom={camera?.zoom} />}
         </div>

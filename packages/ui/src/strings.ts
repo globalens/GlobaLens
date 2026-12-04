@@ -3,6 +3,7 @@
 // component. Copy for the plain P1 states is the plan's own (§4 "States"; design note Q7, frame 2).
 
 export const strings = {
+  countScope: "Sampled GDELT collection times",
   headlines: {
     missingOutlet: "Outlet not reported",
     loadedCopies: "From loaded headlines",
@@ -14,7 +15,6 @@ export const strings = {
     country: "Country-level coverage",
     state: "State-level coverage",
     region: "Region-level coverage",
-    areaScope: "Report counts in the initially loaded intervals",
     olderGroup: "Older reports",
     areaEmpty: "No headlines are available for this group.",
     loading: "Loading headlines…",
@@ -60,7 +60,7 @@ export const strings = {
     openWater: "Beyond mapped places",
     city: "Cities mentioned in reports",
     area: "Stories linked to a wider area",
-    unlocated: "Worldwide reports without a mapped location in the initially loaded intervals",
+    unlocated: "Reports worldwide without a mapped location",
     scanning: "Scanning…",
     staticLens: "Showing reports that mention places within {radius} km of the shared coordinates.",
     mapFailed: "The interactive map is unavailable. You can still read the headlines.",

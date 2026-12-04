@@ -1,6 +1,11 @@
 .tools { display:flex; align-items:center; gap:clamp(2px,1vw,12px); }
 .tools > button { background:none; color:inherit; border:0; border-radius:3px; padding:6px; font:inherit; cursor:pointer; }
 .tools > button:hover { text-decoration:underline; text-underline-offset:4px; }
+.pauseShort { display:none; }
+@media (max-width:415px) {
+  .pauseLong { display:none; }
+  .pauseShort { display:inline; }
+}
 .dialog { box-sizing:border-box; color-scheme:dark; width:min(390px,calc(100vw - 24px)); max-height:85dvh;
   overflow:auto; border:1px solid var(--color-border-control); border-radius:8px; padding:20px;
   color:var(--color-text-1); background:var(--color-surface-1); font:var(--type-body); box-shadow:0 20px 80px #0008; }

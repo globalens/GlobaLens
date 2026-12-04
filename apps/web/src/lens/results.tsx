@@ -4,7 +4,7 @@ import { type LensCap } from "@globalens/lens/cap";
 import { langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import {collectionRange,latestEdition} from "../reader/edition";
+import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
 import { useGlobeStage } from "../globe/provider";
@@ -156,7 +156,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   );
 }
 
-export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResultsProps<T>) {
+export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
   const topic = useTopic();
   const {navigationRevision, webgl, coverage} = useGlobeStage();
   const {selection} = coverage;
@@ -167,6 +167,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
   const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
+  const countRange = useMemo(() => countCollectionRange(view.entries,view.sharedEntryCount), [view.entries,view.sharedEntryCount]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
@@ -181,7 +182,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
       {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
-      {!topic && groups.length > 0 && <p className={styles.broader}>{copy.areaScope}</p>}
+      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope} · {countRange}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&

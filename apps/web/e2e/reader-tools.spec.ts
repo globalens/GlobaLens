@@ -251,7 +251,10 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});
   await expect(page.locator("#data-clock-summary").getByText("Archive",{exact:false})).toBeVisible();
-  await page.getByRole("button",{name:"Pause playback",exact:true}).click();
+  const pause = page.getByRole("button",{name:"Pause replay",exact:true});
+  await expect(pause).toHaveText("Pause",{useInnerText:true});
+  await expect(pause).toBeInViewport({ratio:1});
+  await pause.click();
   await expect(page.getByRole("button",{name:"Timeline",exact:true})).toBeVisible();
   const paused = page.url();
   await page.waitForTimeout(2600);

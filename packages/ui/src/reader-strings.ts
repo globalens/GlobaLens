@@ -13,7 +13,7 @@ export const readerStrings = {
   locate:"Replay here", nearbyReplay:"Near", moreCopy:"1 other copy", moreCopies:"{count} other copies",
   openingSearch:"Opening search…", worldwideHint:"City headlines from the published edition.",
   share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.",
-  shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause playback", pauseShort:"Pause",
+  shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause replay", pauseShort:"Pause",
   reportsPerHour:"Mapped reports per hour worldwide", selectedHour:"in this hour",
   replayHour:"End of coverage window", duration:"Coverage window", latest:"Latest edition", day:"Full day",
   hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Clear replay and return to the latest edition", archive:"Archive", noHours:"Waiting for a published edition.",

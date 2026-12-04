@@ -75,6 +75,16 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(opened).toBe(false);
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
+  const countScope = list.getByText(/Sampled GDELT collection times/);
+  await expect(countScope).toContainText(/30 Nov.*02:00/);
+  const readCount = reads.length;
+  const key = page.getByText("Map key",{exact:true});
+  await key.click();
+  const legend = key.locator("..");
+  await expect(legend.getByText(/Reports worldwide without a mapped location/)).toBeVisible();
+  await expect(legend.getByText(/Sampled GDELT collection times/)).toHaveText(await countScope.innerText());
+  expect(reads).toHaveLength(readCount);
+  await key.click();
   const before = reads.filter(p=>p.includes("/titles/")).length;
   await list.getByRole("button",{name:/Country-level coverage.*Fixture country/}).click();
   await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();

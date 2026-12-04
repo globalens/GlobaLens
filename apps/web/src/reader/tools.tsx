@@ -115,7 +115,9 @@ export function ReaderTools() {
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
       id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup={name === "timeline" && playback.playing && !tool ? undefined : "dialog"}
       aria-label={name === "timeline" && playback.playing && !tool ? copy.pause : undefined}
-      onClick={event => open(name,event.currentTarget)}>{name === "timeline" && playback.playing && !tool ? copy.pauseShort : copy[name]}</button>)}
+      onClick={event => open(name,event.currentTarget)}>{name === "timeline" && playback.playing && !tool
+        ? <><span className={styles.pauseLong}>{copy.pause}</span><span className={styles.pauseShort}>{copy.pauseShort}</span></>
+        : copy[name]}</button>)}
     <dialog data-tool={tool} onCancel={event => {event.preventDefault(); close();}} onKeyDown={event => {if (event.key === "Escape") close();}} ref={popup} className={styles.dialog} aria-labelledby="reader-tool-title"
       onClick={event => {if (event.target === popup.current) {
         const box = popup.current.getBoundingClientRect();
