@@ -85,7 +85,8 @@ test("settling shows linked city titles and leaves country titles behind their g
 
 test("a retained headline keeps its disclosure on settle and starts closed on a new page", async ({page}) => {
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/");
+  // Anchor on the synthetic duplicate, so the subsequent move stays inside its aperture.
+  await page.goto("/?ll=20,30");
   const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
   await summary.click();
   const region = page.getByRole("region", {name:"Headlines in the Lens"});
