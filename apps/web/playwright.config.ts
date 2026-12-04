@@ -14,7 +14,8 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "test-results",
   reporter: [["list"]],
-  expect: {toHaveScreenshot: {pathTemplate: "{testDir}/screenshots/{arg}{ext}"}},
+  // Compatibility checks include software WebGL initialization on hosted runners.
+  expect: {timeout:15_000, toHaveScreenshot: {pathTemplate: "{testDir}/screenshots/{arg}{ext}"}},
   forbidOnly: true,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
@@ -27,8 +28,6 @@ export default defineConfig({
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
-  // Compatibility checks include software WebGL initialization on hosted runners.
-  expect:{timeout:15_000},
   webServer: {
     command: `node e2e/serve-map.ts ${PORT}`,
     url: `http://127.0.0.1:${PORT}/`,
