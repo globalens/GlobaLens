@@ -88,13 +88,16 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   function resizeMap() {
     const nextWidth = container.clientWidth;
     const nextHeight = container.clientHeight;
-    if (nextWidth === 0 || nextHeight === 0) return;
+    if (nextWidth === 0 || nextHeight === 0) return false;
     const pixelRatio = mapDpr();
-    if (map.getPixelRatio() !== pixelRatio) map.setPixelRatio(pixelRatio);
-    else if (width !== nextWidth || height !== nextHeight) map.resize();
+    const ratioChanged = map.getPixelRatio() !== pixelRatio;
+    const resized = ratioChanged || width !== nextWidth || height !== nextHeight;
+    if (ratioChanged) map.setPixelRatio(pixelRatio);
+    else if (resized) map.resize();
     width = nextWidth;
     height = nextHeight;
     alignFieldOfView();
+    return resized;
   }
   // The constructor sized the canvas. Only its projection needs to change before the style loads.
   alignFieldOfView();
@@ -289,13 +292,16 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     // geographic ring when a drawer, timeline or viewport changes its pixel radius.
     const target = sharedRadiusKm ?? lastSettled?.radiusKm;
     adjusting = true;
-    resizeMap();
+    const resized = resizeMap();
     if (container.clientHeight > 0 && target !== undefined) {
       sharedRadiusKm = target;
       fitAperture(target, 0.005);
     }
     adjusting = false;
     settle();
+    // A backing canvas resize clears its pixels. Paint the fitted view before
+    // the browser presents the new drawer or timeline layout.
+    if (resized) map.redraw();
     if (lastSettled && readView(new URL(location.href)).center) {
       const camera = lastSettled;
       replaceView(url => withCamera(url, camera));

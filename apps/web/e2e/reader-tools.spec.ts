@@ -232,6 +232,33 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
   }
 });
 
+test("opening the phone timeline paints the map in the resized frame", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the phone timeline docks below the globe");
+  await page.goto("/?ll=20,30");
+  await expect(page.getByRole("region",{name:"Interactive globe"})).toBeVisible();
+  const map = page.locator("canvas.maplibregl-canvas");
+  await map.evaluate(canvas => {
+    if (!(canvas instanceof HTMLCanvasElement)) throw new Error("The globe canvas is missing");
+    const height = canvas.height;
+    const probe = document.createElement("canvas");
+    probe.width = probe.height = 16;
+    const pixels = probe.getContext("2d");
+    if (!pixels) throw new Error("The map paint probe needs a 2D canvas");
+    const resize = new ResizeObserver(() => {
+      if (canvas.height === height) return;
+      // Observe after MapLibre resizes its backing canvas, before another frame can paint.
+      pixels.drawImage(canvas,0,0,16,16);
+      canvas.dataset.paintedOnResize = String(pixels.getImageData(0,0,16,16).data
+        .some((value,index) => index % 4 !== 3 && value > 10));
+      resize.disconnect();
+    });
+    resize.observe(canvas);
+  });
+  await page.getByRole("button",{name:"Timeline",exact:true}).tap();
+  await expect(page.getByRole("dialog",{name:"Explore the day"})).toBeVisible();
+  await expect(map).toHaveAttribute("data-painted-on-resize","true");
+});
+
 test("a place search leaves the opening newspaper behind it and Forward restores the destination", async ({page}) => {
   await page.goto("/");
   const original = page.getByRole("link",{name:"Synthetic city dispatch"});
