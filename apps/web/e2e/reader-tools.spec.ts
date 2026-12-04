@@ -233,7 +233,7 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
 });
 
 test("opening the phone timeline paints the map in the resized frame", async ({page}, info) => {
-  test.skip(info.project.name !== "phone", "the phone timeline docks below the globe");
+  test.skip(!info.project.name.endsWith("phone"), "the phone timeline docks below the globe");
   await page.goto("/?ll=20,30");
   await expect(page.getByRole("region",{name:"Interactive globe"})).toBeVisible();
   const map = page.locator("canvas.maplibregl-canvas");
