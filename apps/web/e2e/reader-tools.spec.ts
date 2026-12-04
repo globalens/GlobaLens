@@ -1,3 +1,4 @@
+import {withoutWebGL2} from "./support";
 import {readFileSync} from "node:fs";
 import {expect,test} from "@playwright/test";
 
@@ -111,12 +112,7 @@ test("history switches immutable editions with the same sequence without retaini
 });
 
 test("the static reader names a city chosen in Search and restores it from a link", async ({page}) => {
-  await page.addInitScript(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function(type:string, ...options:unknown[]) {
-      return type === "webgl2" ? null : Reflect.apply(original,this,[type,...options]);
-    } as typeof original;
-  });
+  await withoutWebGL2(page);
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:"Search",exact:true}).click();
   await page.getByRole("searchbox").fill("Paris");
