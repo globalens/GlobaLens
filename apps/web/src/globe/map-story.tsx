@@ -45,7 +45,7 @@ export function MapStory({base, point, pinned, focusClose, close}: {
   const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
   const link = publisherUrl(row?.url)?.href;
   return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}
-    onKeyDown={focusClose ? event => {
+    onKeyDown={pinned ? event => {
       if (event.key === "Escape") {
         event.stopPropagation();
         close();
@@ -54,7 +54,7 @@ export function MapStory({base, point, pinned, focusClose, close}: {
     <div className={styles.storyLabel}><span>{strings.globe.mapHeadline}</span>
       {pinned && <button ref={closeButton} type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
     </div>
-    {row ? <>
+    <div className={styles.storyBody}>{row ? <>
       <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
@@ -63,6 +63,6 @@ export function MapStory({base, point, pinned, focusClose, close}: {
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
-    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}
+    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}</div>
   </aside>;
 }

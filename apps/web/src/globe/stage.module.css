@@ -225,7 +225,7 @@
 .storyLabel { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-2); font: var(--type-ui); }
 .storyLabel button { min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
-.story > bdi { color: var(--color-text-2); font: var(--type-ui); }
+.storyBody > bdi { color: var(--color-text-2); font: var(--type-ui); }
 
 .zoom {
   pointer-events: auto;
@@ -292,6 +292,23 @@
   .viewport:has(.story) .zoom {top:8px;right:8px;transform:none;grid-auto-flow:row;}
   .viewport:has(.story) .zoom button + button {border-block-start:1px solid var(--color-border-subtle);border-inline-start:0;}
   .story {inset-inline:8px 64px;inset-block-start:8px;width:auto;max-width:19rem;}
+  .story[data-pinned="true"] {
+    display: flex;
+    flex-direction: column;
+    max-height: max(0px, calc(var(--gl-pin-y) - 28px));
+    overflow: hidden;
+  }
+  .viewport[data-pin-card="below"] .story[data-pinned="true"] {
+    inset-block-start: calc(var(--gl-pin-y) + 20px);
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 84px));
+  }
+  .viewport[data-pin-card="below"]:has(.story[data-pinned="true"]) .legend:not([open]) { align-self: start; }
+  .story[data-pinned="true"] .storyLabel { flex: none; }
+  .story[data-pinned="true"] .storyBody {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
@@ -307,9 +324,6 @@
   .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
 }
 
-@media (max-width:767px) and (orientation:portrait) {
-  .story[data-pinned="true"] { max-height:calc(100% - 76px); }
-}
 @media (max-width:359px) and (orientation:portrait) {
   .app:has(dialog[open][data-tool="timeline"]) .stage { --gl-ring: min(20vw, max(42px, (100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)); }
   .app:has(dialog[open][data-tool="timeline"]) .coords { visibility:hidden; }

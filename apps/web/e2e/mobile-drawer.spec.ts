@@ -124,7 +124,8 @@ for (const closeWith of ["button", "Escape"] as const) {
     await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
     const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
     await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
-    await page.goto("/?ll=20,29&drawer=full");
+    const centered = closeWith === "button";
+    await page.goto(centered ? "/?ll=20,30&drawer=full" : "/?ll=17.9,29&r=350&drawer=full");
     const centre = page.getByLabel("Lens centre");
     const sheet = page.getByRole("complementary", {name:"In the Lens"});
     const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
@@ -138,8 +139,28 @@ for (const closeWith of ["button", "Escape"] as const) {
 
     await show.tap();
     const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});
-    await expect(pin.getByRole("link", {name:title})).toBeVisible();
+    const original = pin.getByRole("link", {name:title});
+    await expect(pin.getByText("The report may only mention this place.")).toBeVisible();
+    await expect(original).toHaveAttribute("href", "https://desk-1.example/local/1");
+    await expect.poll(() => pin.evaluate((card, centered) => {
+      const marker = document.querySelector(".maplibregl-marker")?.getBoundingClientRect();
+      const ring = document.querySelector("[data-lens-ring]")?.getBoundingClientRect();
+      if (!marker || !ring) return false;
+      const {top, bottom} = card.getBoundingClientRect();
+      const x = marker.x + marker.width / 2, y = marker.y + marker.height / 2;
+      const offset = Math.hypot(x - (ring.x + ring.width / 2), y - (ring.y + ring.height / 2));
+      return offset <= ring.width / 2 && (centered ? offset < 2 : offset > 15) &&
+        (centered ? bottom < marker.top - 5 : top > marker.bottom + 5) &&
+        (document.elementFromPoint(x,y)?.matches("canvas.maplibregl-canvas") ?? false);
+    }, centered)).toBe(true);
     const close = pin.getByRole("button", {name:/Close/});
+    await expect(close).toBeFocused();
+    await original.scrollIntoViewIfNeeded();
+    await expect.poll(() => reachable(original)).toBe(true);
+    const outlet = pin.getByText("desk-1.example",{exact:true});
+    await outlet.scrollIntoViewIfNeeded();
+    await expect.poll(() => reachable(outlet)).toBe(true);
+    await expect.poll(() => reachable(close)).toBe(true);
     if (closeWith === "button") await close.tap();
     else {
       await expect(close).toBeFocused();
@@ -150,9 +171,9 @@ for (const closeWith of ["button", "Escape"] as const) {
     await expect(show).toBeFocused();
     await expect.poll(() => reachable(show)).toBe(true);
     await expect.poll(scroll).toBe(position);
-    // Reopening the map from the restored row keeps the original off-centre Lens.
+    // Reopening the map from the restored row keeps the original Lens.
     await show.tap();
-    await expect(centre).toHaveText(/20\.00° N\s+29\.00° E/);
+    await expect(centre).toHaveText(centered ? /20\.00° N\s+30\.00° E/ : /17\.90° N\s+29\.00° E/);
   });
 }
 

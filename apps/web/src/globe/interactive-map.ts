@@ -128,6 +128,14 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   let hoverTimer: number | undefined;
   let marker: Marker | null = null;
 
+  function placePinnedCard() {
+    if (!pinned || !marker) return;
+    const y = map.project(marker.getLngLat()).y;
+    viewport.style.setProperty("--gl-pin-y", `${y}px`);
+    // The map credits take some room below the marker.
+    viewport.dataset.pinCard = y >= viewport.clientHeight * 0.4 ? "above" : "below";
+  }
+
   function highlight(point: StoryPoint | null) {
     if (!point) { marker?.remove(); marker = null; return; }
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
@@ -144,6 +152,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     pinned = pin;
     preview = point;
     highlight(point);
+    placePinnedCard();
     onPreview(point, pin);
     if (pin || !point) onPick(point ? storyId(point) : null);
   }
@@ -231,6 +240,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (radiusKm > MAX_APERTURE_KM + 0.2) fitAperture(MAX_APERTURE_KM);
     if (radiusKm < MIN_APERTURE_KM - 0.02) fitAperture(MIN_APERTURE_KM);
     adjusting = false;
+    placePinnedCard();
     const camera = sample();
     // A layout change solves for the previous geographic radius on the resized canvas.
     // Retain the intended aperture when the projection reaches its five-metre tolerance.
@@ -455,7 +465,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       return true;
     },
     highlightStory(id: StoryId | null) {
-      highlight(id ? findPoint(id) ?? null : preview);
+      if (!pinned) highlight(id ? findPoint(id) ?? null : preview);
     },
     dismiss(focusMap = true) {
       inspect(null, false);
