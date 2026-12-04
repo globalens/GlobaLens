@@ -89,7 +89,8 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
                 const dir = directionOf(original?.lang ?? "und");
                 return <div key={source.outlet} className={styles.source}>
                   <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
-                  <dd>× {source.count} · {strings.headlines.first} <bdi>
+                  <dd>{source.count > 1 && <>{strings.headlines.matches.replace("{count}", source.count.toLocaleString())} · </>}
+                    {source.count > 1 ? strings.headlines.earliest : strings.headlines.time} <bdi>
                     <Time at={source.firstAt} now={now} timeZone={timeZone} />
                   </bdi>
                     {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}

@@ -97,6 +97,8 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
     expect(out).toContain("<dt>Outlet not reported</dt>");
     expect(out).toContain("From loaded headlines");
+    expect(out).toContain("2 matches · Earliest headline time");
+    expect(out).toContain("<dd>Headline time");
   });
 
   test("expanded sources link to their own original with direction and fall back to the outlet label", () => {

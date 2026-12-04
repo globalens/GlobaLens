@@ -65,6 +65,6 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
 test("a static reader uses the shared radius to select nearby headlines", async ({page}) => {
   await withoutWebGL2(page);
   await page.goto("/?ll=20,28.1&z=5&r=222");
-  await expect(page.getByText("Showing headlines within 222 km of the shared coordinates.")).toBeVisible();
+  await expect(page.getByText("Showing reports that mention places within 222 km of the shared coordinates.")).toBeVisible();
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });

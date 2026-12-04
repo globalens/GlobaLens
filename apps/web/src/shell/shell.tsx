@@ -139,6 +139,8 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         header={
           <>
             <div className={styles.panelHeading}>
+              {peeking && <button type="button" className={styles.readHeadlines}
+                onClick={() => {setDetent("full"); drawerHandle.current?.focus({preventScroll:true});}}>{strings.panel.read}</button>}
               <button
                 type="button"
                 className={styles.grab}

@@ -102,7 +102,7 @@ test("a shared view without WebGL keeps its longitude and queries the stated fal
   await withoutWebGL2(page);
   await page.goto("/?ll=-30,-150&z=7");
   await expect(page.locator("#gl-first-paint")).toHaveAttribute("src", "/globe/w150.svg");
-  await expect(page.getByText("Showing headlines within 3,000 km of the shared coordinates.")).toBeVisible();
+  await expect(page.getByText("Showing reports that mention places within 3,000 km of the shared coordinates.")).toBeVisible();
   await expect(page.getByText("No city headlines in this view.")).toBeVisible();
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toHaveCount(0);
 });

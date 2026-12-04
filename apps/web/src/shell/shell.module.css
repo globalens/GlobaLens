@@ -251,10 +251,14 @@
 .archive { display:none; }
 @media (max-width:767px) { .archive {display:inline;} }
 
-.backToMap { display:none; }
+.backToMap, .readHeadlines { display:none; }
 @media (max-width:767px) and (orientation:portrait) {
-  .backToMap { display:block; position:absolute; z-index:1; top:0; left:0; min-height:30px;
+  .backToMap, .readHeadlines { display:block; position:absolute; z-index:1; inset-block-start:0; inset-inline-start:0; min-height:var(--layout-target-min);
     padding:2px 14px 0; border:0; background:transparent; color:var(--color-text-2);
     font:var(--type-caption); cursor:pointer; }
-  .panelHeading:has(.backToMap) .eyebrow {visibility:hidden;}
+  .readHeadlines { font-weight:600; }
+  .readHeadlines:focus-visible { outline:2px solid var(--color-lens-500); outline-offset:-3px; }
+  .panelHeading:has(.backToMap, .readHeadlines) .eyebrow { visibility:hidden; }
+  .panelHeading:has(.readHeadlines) .scanning { visibility:visible; position:absolute;
+    inset-block-start:9px; inset-inline-start:50%; margin:0; translate:-50% 0; }
 }

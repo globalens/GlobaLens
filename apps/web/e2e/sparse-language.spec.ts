@@ -51,7 +51,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(terms).toHaveText(["arabic.example", "ثان.example"]);
   await expect(terms.nth(1).locator("bdi")).toHaveText("ثان.example");
   const firstOutlet = region.getByRole("definition").first();
-  await expect(firstOutlet).toContainText("× 2 · first");
+  await expect(firstOutlet).toContainText("2 matches · Earliest headline time");
   await expect(firstOutlet.locator("time")).toHaveAttribute("datetime", "2026-11-29T23:38:00.000Z");
   await expect(title).toHaveCount(1);
   const originals = copies.locator("..").getByRole("link",{name:"تقرير تجريبي",exact:true});

@@ -12,6 +12,33 @@ async function reachable(control: Locator) {
 }
 
 for (const [width, height] of [[390, 844], [320, 568]] as const) {
+  test(`the opening reader can go straight from the whole globe to headlines at ${width}px`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto("/?ll=20,30");
+    const app = page.locator("[data-detent]");
+    const map = page.getByRole("region",{name:"Interactive globe"});
+    const read = page.getByRole("button",{name:"Read headlines"});
+    const expand = page.getByRole("button",{name:"Show more of the list"});
+    const collapse = page.getByRole("button",{name:"Show less of the list"});
+    await expect(map).toBeVisible();
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
+    await expect.poll(() => reachable(read)).toBe(true);
+    if (width === 320) await read.press("Enter");
+    else await read.tap();
+    await expect(app).toHaveAttribute("data-detent","full");
+    await expect(collapse).toBeFocused();
+    await expect(map).toBeHidden();
+    await expect.poll(() => reachable(page.getByRole("link",{name:"Synthetic city dispatch"}))).toBe(true);
+    await collapse.press("Enter");
+    await expect(app).toHaveAttribute("data-detent","peek");
+    await expand.press("Enter");
+    await expect(app).toHaveAttribute("data-detent","half");
+    await expect(map).toBeVisible();
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
+  });
+
   test(`the full reader keeps filters, credits and keyboard controls usable at ${width}px`, async ({ page }, info) => {
     test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
     await page.setViewportSize({ width, height });
