@@ -342,3 +342,27 @@
   .app:has(dialog[open][data-tool="timeline"]) .stage { --gl-ring: min(20vw, max(42px, (100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)); }
   .app:has(dialog[open][data-tool="timeline"]) .coords { visibility:hidden; }
 }
+
+@media (max-width:359px) and (max-height:640px) and (orientation:portrait) {
+  /* Keep the masthead beneath Timeline and leave room to read the pinned story. */
+  .app[data-detent="peek"]:has(dialog[open][data-tool="timeline"]):has(.story[data-pinned="true"]) {
+    --gl-inset-bottom: min(31dvh, 6rem);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .viewport .story[data-pinned="true"] {
+    padding-block: 4px;
+    max-height: max(0px, calc(var(--gl-pin-y) - 19px));
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > span {
+    max-inline-size: calc(100% - 110px);
+    font: var(--type-caption);
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .storyCue {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline-end: 47px;
+    border: 0;
+  }
+  .app:has(dialog[open][data-tool="timeline"]) .viewport[data-pin-card="below"] .story[data-pinned="true"] {
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
+  }
+}

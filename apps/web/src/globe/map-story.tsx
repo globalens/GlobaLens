@@ -28,8 +28,9 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     if (!pinned || !area || !details || !footer) return;
     const update = () => {
       // Measure against the available space before the cue occupies a row.
+      const reserved = getComputedStyle(footer).position === "absolute" ? 0 : footer.offsetHeight;
       const overflows = getComputedStyle(area).overflowY === "auto"
-        && area.scrollHeight > area.clientHeight + footer.offsetHeight + 1;
+        && area.scrollHeight > area.clientHeight + reserved + 1;
       setScroll(!overflows ? "fits" : area.scrollTop < area.scrollHeight - area.clientHeight - 1 ? "more" : "end");
     };
     const observer = new ResizeObserver(update);
