@@ -2,7 +2,7 @@ import {readerStrings as copy} from "@globalens/ui";
 import {useEffect, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {lastDataTime} from "../data/now";
-import {editionEnd, HOUR, type WindowSpan} from "./edition";
+import {collectionRange, type WindowSpan} from "./edition";
 import styles from "./tools.module.css";
 
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
@@ -32,13 +32,8 @@ export function Timeline() {
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
   if (!hours.length) return <p role="status">{copy.noHours}</p>;
-  const end = shownNow ? editionEnd(lastDataTime(shownNow), at ?? null) : at;
-  const start = end === undefined ? undefined : Math.max(hours[0] ?? end, end - selection.span*HOUR + HOUR/4);
-  const format = new Intl.DateTimeFormat(undefined,{
-    month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
-  });
-  const formatted = start === undefined || end === undefined || at === undefined ? copy.outsideDay :
-    format.formatRange(Math.min(start,end),end);
+  const formatted = at === undefined || !shownNow ? copy.outsideDay :
+    collectionRange(selection,lastDataTime(shownNow),hours[0]);
   const peak = Math.max(1,...hourlyCounts);
   return <section className={styles.timeline} aria-label={copy.time}>
     <div className={styles.timeHead}><div><small>{copy.collected}</small><strong>{formatted}</strong></div>

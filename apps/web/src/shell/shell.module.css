@@ -233,3 +233,20 @@
   .shortAge {display:inline;}
   .longAge {position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;}
 }
+@media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
+  .panel {
+    inset:var(--gl-inset-top) 0 0 auto; width:var(--gl-landscape-sheet); height:auto;
+    display:block; overflow-y:auto; border:0; border-inline-start:2px solid #516b53;
+  }
+  .panel > header {
+    position:static; display:block; min-height:0; padding:8px 14px; border:0;
+    border-block-end:1px solid var(--color-border-subtle);
+  }
+  .panelHeading {padding:0;}
+  .place {font-size:24px;line-height:1.08;margin:3px 0;}
+  .panel .languages {margin:4px 0 0;}
+  .panel > [role=group] {overflow:visible;}
+  .grab {display:none;}
+}
+.pausedShort { display:none; }
+@media (max-width:767px) { .pausedShort {display:inline;} }

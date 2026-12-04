@@ -1,5 +1,3 @@
-/** The edition builder writes an immutable pointer beside its search index. Legacy
- * feeds still share the camera, hour and source language through the normal live pointer. */
 export function editionKey(url:URL): string | null {
   const key = url.searchParams.get("edition");
   return key && /^[a-f0-9]{32}$/.test(key) ? key : null;
@@ -9,4 +7,19 @@ export function storyId(url:URL) {
   if (!match) return null;
   const iv = Number(match[1]), key = Number(match[2]);
   return iv <= 0xffffffff && key <= 0xffffffff ? {iv,key} : null;
+}
+
+
+export function sharedPass(url:URL): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})\.([a-f0-9]{32})$/.exec(url.searchParams.get("pass") ?? "");
+  return match ? "live/dt=" + match[1] + "/manifest/" + match[2] + ".json" : null;
+}
+
+export function passKey(manifest:string): string | null {
+  const match = /^live\/dt=(\d{4}-\d{2}-\d{2})\/manifest\/([a-f0-9]{32})\.json$/.exec(manifest);
+  return match ? match[1] + "." + match[2] : null;
+}
+
+export function frozenView(url:URL) {
+  return editionKey(url) ?? sharedPass(url);
 }

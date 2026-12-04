@@ -262,3 +262,18 @@
   white-space:nowrap;
 }
 .cityLabel::after {content:"";position:absolute;inset:100% auto auto 50%;height:7px;border-left:1px solid #d5d6bd;}
+
+/* A short landscape phone has room beside the globe for the newspaper. */
+@media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
+  .app,.app[data-detent] {
+    --gl-landscape-sheet:clamp(240px,40vw,420px);
+    --gl-inset-bottom:0px;
+    --gl-ring:min(calc((100dvh - var(--gl-inset-top)) * .20),calc((100vw - var(--gl-landscape-sheet)) * .195));
+  }
+  .viewport {right:var(--gl-landscape-sheet);}
+  .svg {left:calc((100% - var(--gl-landscape-sheet)) / 2 - var(--gl-radius) * 1.08);}
+  .stage .webgl {transform:translate(calc(var(--gl-landscape-sheet) / -2),calc(var(--gl-inset-top) / 2));}
+  .zoom {top:8px;right:8px;transform:none;grid-auto-flow:column;}
+  .zoom button + button {border-block-start:0;border-inline-start:1px solid var(--color-border-subtle);}
+  .mapControls {inset:6px 6px 6px;grid-template-areas:"key coords" "credits credits";grid-template-columns:minmax(0,1fr) max-content;}
+}

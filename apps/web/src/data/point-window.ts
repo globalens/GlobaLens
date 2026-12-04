@@ -2,7 +2,7 @@
 // Arrow object per entry. A combined object holds point and area tables; area counts represent
 // the entire unit/hour, so an hour crossing the window boundary cannot be partially included.
 import { editionEnd, HOUR, latestEdition, type Edition } from "../reader/edition";
-import { lastDataTime, type NowDoc, type StreamName } from "./now";
+import { lastDataTime, parseUtcTimestamp, type NowDoc, type StreamName } from "./now";
 import { FIRST_LOAD_BYTES, UPDATE_BYTES, boundedBody, objectKey, readJson } from "./point-window-http";
 
 export interface WindowPointRef {
@@ -160,6 +160,44 @@ function sameRef(a: WindowPointRef, b: WindowPointRef): boolean {
   return a.bytes === b.bytes && a.rows === b.rows && a.segments.points[1] === b.segments.points[1];
 }
 
+/** Restore a published window from the same immutable pass and hour manifests the live
+ * reader uses. Feed listing times exist only in now.json and stay unknown here. */
+export async function readSharedPass(base:string, key:string, signal:AbortSignal): Promise<NowDoc> {
+  const metadata = new Map<string,Record<string,unknown>>();
+  let bytes = 0;
+  async function read(path:string) {
+    const safe = objectKey(path,"manifest");
+    const response = await fetch(new URL(safe,base),{credentials:"omit",redirect:"error",signal});
+    const body = await boundedBody(response,FIRST_LOAD_BYTES - bytes);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(body)));
+    const prefix = Array.from(hash.subarray(0,16),b => b.toString(16).padStart(2,"0")).join("");
+    if (!safe.endsWith("/"+prefix+".json")) throw new Error("Shared metadata digest mismatch");
+    bytes += body.byteLength;
+    const doc = record(readJson(body));
+    if (doc.v !== 1) throw new Error("Unsupported shared metadata");
+    metadata.set(path,doc);
+    return doc;
+  }
+  const pass = await read(key);
+  const writtenAt = parseUtcTimestamp(pass.written_at);
+  if (writtenAt === null) throw new Error("Invalid shared edition timestamp");
+  const candidates = list(pass.open).map(openUnit);
+  if (pass.hour !== null) {
+    const hour = await read(objectKey(pass.hour,"manifest"));
+    candidates.push(...list(hour.hours).map(closedHour));
+  }
+  const streams:NowDoc["streams"] = {english:null, translated:null};
+  for (const candidate of candidates) {
+    for (const identity of candidate.coverage) {
+      const [at,name] = identity.split("/");
+      const stream = name as StreamName;
+      const stampMs = Date.parse(at as string);
+      if (!streams[stream] || stampMs > streams[stream].stamp) streams[stream] = {stamp:stampMs,listedAt:null};
+    }
+  }
+  return {seq:count(pass.seq), writtenAt, manifest:key, streams, bytes, metadata};
+}
+
 export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<PointWindow<T>> {
   const { base, now, signal, maxPoints, decode, fetcher = fetch } = options;
   signal.throwIfAborted();
@@ -189,6 +227,8 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     return bytes;
   }
   async function metadata(objectKey: string): Promise<Record<string, unknown>> {
+    const restored = now.metadata?.get(objectKey);
+    if (restored) return restored;
     const doc = record(readJson(await read(objectKey, budget)));
     if (doc.v !== 1) throw new Error("unsupported point manifest version");
     return doc;

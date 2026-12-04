@@ -3,6 +3,7 @@ import {readerStrings as copy} from "@globalens/ui";
 import {lazy, Suspense, useCallback, useEffect, useRef, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {withCamera} from "../globe/view-state";
+import {passKey} from "./share";
 import {Timeline} from "./timeline";
 import styles from "./tools.module.css";
 
@@ -28,7 +29,13 @@ export function ReaderTools() {
       if (settled) withCamera(link,settled);
       else if (!link.searchParams.has("ll")) link.searchParams.set("ll", [shared?.[1] ?? view.lat,shared?.[0] ?? view.lon].join(","));
       const edition = coverage.shownNow?.search?.split("/")[2];
-      if (edition) link.searchParams.set("edition",edition);
+      if (edition) {
+        link.searchParams.set("edition",edition);
+        link.searchParams.delete("pass");
+      } else {
+        const pass = coverage.shownNow && passKey(coverage.shownNow.manifest);
+        if (pass) link.searchParams.set("pass",pass);
+      }
       if (pickedStory) link.searchParams.set("story",pickedStory.iv + "." + pickedStory.key);
       else link.searchParams.delete("story");
       if (detent !== "peek") link.searchParams.set("drawer",detent);

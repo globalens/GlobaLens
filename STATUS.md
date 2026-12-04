@@ -4,9 +4,17 @@
 
 The Phase 1 handoff has merged. [The current design](docs/design/p2.md) and [layout decision](docs/adr/0032-reader-layout.md) describe the Front Page reader. Two reviewers tried Atlas, Observatory and Front Page on the frozen edition. Both chose Front Page. The globe stays above a newspaper with named locations, grouped originals, source languages and an explicit map action.
 
-The working branches target main. Review [story grouping and replay](https://github.com/globalens/GlobaLens/pull/90), [map and search places](https://github.com/globalens/GlobaLens/pull/91), [offline machine translations](https://github.com/globalens/GlobaLens/pull/92), then [reader integration](https://github.com/globalens/GlobaLens/pull/93). A separate Lens kernel branch is testing the selection cost on a wide ring. Its walkthrough and owner review will precede integration.
+Review the open branches in order using merge commits. Each targets main.
 
-The first independent visitor pass found stale rows after switching cities, missing labels on the whole planet, unclear topic counts and a replay clock that obscured when reports were collected. The integration branch has corrections under test. Resume with the pending map and translation branch updates, topic markers, a fresh export, independent device visits and final hosted checks. Private images and timings are in the primary checkout under `.local/review/phase2-reader`. Build the web export, then use `mise run reader:preview -- <frozen-cdn> <pinned-map-directory>` to serve the local edition with its search and share data.
+1. [#90 · Story grouping and replay](https://github.com/globalens/GlobaLens/pull/90)
+2. [#91 · Map and place search](https://github.com/globalens/GlobaLens/pull/91)
+3. [#92 · Offline translation and the publication path](https://github.com/globalens/GlobaLens/pull/92)
+4. [#94 · Spatial selection kernel](https://github.com/globalens/GlobaLens/pull/94). The owner reviews the kernel and its [walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
+5. [#93 · Reader integration](https://github.com/globalens/GlobaLens/pull/93)
+
+The first four branches passed GitHub `ci-ok` and CodeQL on their current heads. Integration has the updated map, publication and kernel. The second visitor pass found an obstructed landscape zoom control and an ambiguous historical view. The corrections and the immutable-pass link for unindexed feeds pass the local repository check and produce a static export. Resume with browser regressions, rendering the next stable private snapshot, fresh independent visits, matched cold-start/gesture measurements and hosted checks on the final head. The local Firefox/Orca session announced the real landmarks, skip links and search field on synthetic coverage.
+
+Private images, edition data and timing observations are in the primary checkout under `.local/review/phase2-reader`. Build the web export, then use `mise run reader:preview -- <frozen-cdn> <pinned-map-directory>` to serve the local edition with search and share data. Machine translation runs on local CPU. The published private replay has individually reviewed results. A blind French sample found meaning changes even among perfect round trips, so forward/back agreement alone does not qualify an English line for display.
 
 **Owner hosting decision.** Approve a public, rights-cleared frozen edition first. Serve the existing static site on the free workers.dev address and its immutable map and data objects from the planned range-capable bucket within the free allowance. The current PMTiles file exceeds the Workers static asset size limit, and that asset server answers range requests with the whole file. Decide whether to enable the bucket for this preview. [Static asset limits](https://developers.cloudflare.com/workers/platform/limits/) · [Range support](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
 

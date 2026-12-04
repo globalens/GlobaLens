@@ -70,3 +70,20 @@ test("a newly selected city never inherits headlines from the previous location"
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toMatch(/^51\./);
   await expect(original).toHaveCount(0, {timeout:500});
 });
+
+test("a live feed without a search index shares its immutable published pass", async ({page}) => {
+  await page.route("**/data/now.json",async route => {
+    const response = await route.fetch();
+    const pointer = await response.json();
+    delete pointer.reader_search;
+    await route.fulfill({json:pointer});
+  });
+  await page.goto("/?ll=20,30");
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await page.getByRole("button",{name:"Share",exact:true}).click();
+  const url = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
+  expect(url.searchParams.get("pass")).toMatch(/^\d{4}-\d{2}-\d{2}\.[a-f0-9]{32}$/);
+  await page.route("**/data/now.json",route => route.abort());
+  await page.goto(url.href);
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});

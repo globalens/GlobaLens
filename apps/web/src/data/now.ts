@@ -12,7 +12,7 @@ const STREAMS: readonly StreamName[] = ["english", "translated"];
 
 export interface StreamClock {
   stamp: number; // the newest published stamp, ms since the epoch
-  listedAt: number; // when GDELT listed that file
+  listedAt: number | null; // Only the live pointer records when GDELT listed that file
 }
 
 export interface NowDoc {
@@ -20,6 +20,8 @@ export interface NowDoc {
   bytes?: number;
   /** Optional display index tied to this exact immutable publication. */
   search?: string;
+  /** Already verified metadata fetched to reopen a shared immutable pass. */
+  metadata?: ReadonlyMap<string,Record<string,unknown>>;
   seq: number;
   writtenAt: number;
   manifest: string;

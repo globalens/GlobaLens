@@ -84,7 +84,7 @@ function firstPaintLongitude(): number {
     : pickGlobe(new Date().getTimezoneOffset()).lon;
 }
 
-const phoneQuery = "(max-width: 767px)";
+const phoneQuery = "(max-width:559px), (max-width:767px) and (min-height:501px), (max-width:767px) and (orientation:portrait)";
 const isPhone = () => window.matchMedia(phoneQuery).matches;
 const serverPhone = () => false;
 function subscribePhone(notify: () => void) {

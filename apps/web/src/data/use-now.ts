@@ -4,7 +4,7 @@
 // while the page is visible. The panel's loading, failed and stale states come from here.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {editionKey} from "../reader/share";
+import {editionKey, sharedPass, frozenView} from "../reader/share";
 import type { DataState } from "../shell/state";
 import { dataPlaneBase } from "./base";
 import { SITE_HOSTS } from "./hosts";
@@ -30,13 +30,21 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
     try {
       const base = dataPlaneBase(new URL(window.location.href), SITE_HOSTS);
       if (!base) throw new Error("no data plane is configured for this host");
-      const edition = editionKey(new URL(location.href));
-      selectedEdition.current = edition;
-      const file = edition ? "reader-search/v1/" + edition + "/now.json" : "now.json";
-      const response = await fetch(new URL(file, base), {
-        cache: "no-store", credentials: "omit", redirect: "error", signal: request.signal,
-      });
-      const doc = await readNowResponse(response, lastGood.current ? UPDATE_BYTES : FIRST_LOAD_BYTES);
+      const url = new URL(location.href);
+      const edition = editionKey(url);
+      const pass = sharedPass(url);
+      selectedEdition.current = frozenView(url);
+      let doc: NowDoc;
+      if (pass && !edition) {
+        const {readSharedPass} = await import("./point-window");
+        doc = await readSharedPass(base,pass,request.signal);
+      } else {
+        const file = edition ? "reader-search/v1/" + edition + "/now.json" : "now.json";
+        const response = await fetch(new URL(file,base), {
+          cache:"no-store",credentials:"omit",redirect:"error",signal:request.signal,
+        });
+        doc = await readNowResponse(response,lastGood.current ? UPDATE_BYTES : FIRST_LOAD_BYTES);
+      }
       if (edition && doc.search !== "reader-search/v1/" + edition + "/") throw new Error("Different shared edition");
       if (inFlight.current !== request) return;
       lastGood.current = newer(lastGood.current, doc);
@@ -52,10 +60,10 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
   useEffect(() => {
     void load();
     const refresh = () => {
-      if (document.visibilityState === "visible" && !editionKey(new URL(location.href))) void load();
+      if (document.visibilityState === "visible" && !frozenView(new URL(location.href))) void load();
     };
     const restore = () => {
-      if (editionKey(new URL(location.href)) === selectedEdition.current) return;
+      if (frozenView(new URL(location.href)) === selectedEdition.current) return;
       inFlight.current?.abort(); inFlight.current = null; lastGood.current = null;
       setData({phase:"loading",since:Date.now()});
       void load();

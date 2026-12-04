@@ -1,8 +1,9 @@
-import { Badge, dataAgeLabel, LANGS, strings } from "@globalens/ui";
+import { readerStrings, Badge, dataAgeLabel, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
-import type { NowDoc } from "../data/now";
+import {collectionRange} from "../reader/edition";
+import {lastDataTime, type NowDoc} from "../data/now";
 import { useGlobeStage } from "../globe/provider";
 import { languageIndex, SHORTCUT_TAGS } from "../globe/view-state";
 import { globeClocks } from "./clocks";
@@ -44,7 +45,8 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   ref?: Ref<HTMLElement>; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode;
   warnings: FeedWarning[]; retry: () => void; coverageFailed: boolean; retryCoverage: () => void;
 }) {
-  const { language } = useGlobeStage();
+  const { language, coverage } = useGlobeStage();
+  const replay = coverage.selection.at !== null || coverage.selection.span !== 24;
   const summary = useRef<HTMLElement>(null);
   function retryFromClock(action: () => void) {
     // A successful update removes its Retry button. Keep focus on the native disclosure.
@@ -82,6 +84,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
       }}>
         <summary ref={summary} id="data-clock-summary">
         <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
+          {dateLabel && notice === copy.updatesPaused && <span className={styles.pausedShort} aria-hidden="true">{readerStrings.pausedShort} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
           {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}
@@ -95,7 +98,8 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} />}
           {coverageFailed && <CoverageWarning cached announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
           <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>
-          <p>{copy.clockHelp}</p>
+          {replay && doc ? <p><strong>{readerStrings.replayFilter}</strong> · {collectionRange(coverage.selection,lastDataTime(doc),coverage.hours[0])}. {readerStrings.collectedHelp}</p>
+            : <p>{copy.clockHelp}</p>}
         </div>
       </details>
     </header>

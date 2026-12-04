@@ -24,3 +24,13 @@ export function writeEdition(url: URL, {at, span}: Edition) {
 export function editionEnd(latest: number, at: number | null) {
   return at === null ? latest : Math.min(latest, hourStart(at) + HOUR - 15 * 60_000);
 }
+
+
+/** Closed hours consist of four quarter-hour GDELT collection intervals. */
+export function collectionRange(edition:Edition, latest:number, firstHour?:number) {
+  const end = editionEnd(latest,edition.at);
+  const start = Math.min(end,Math.max(firstHour ?? -Infinity,end - edition.span*HOUR + HOUR/4));
+  return new Intl.DateTimeFormat(undefined,{
+    month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
+  }).formatRange(start,end);
+}

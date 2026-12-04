@@ -92,3 +92,25 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(globe).toHaveCSS("opacity", "1");
   });
 }
+
+for (const size of [{width:844,height:390},{width:640,height:320}]) {
+  test(`short landscape keeps the globe and its zoom buttons clear at ${size.width}×${size.height}`, async ({page}) => {
+    await page.setViewportSize(size);
+    await page.goto("/?ll=20,30");
+    const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
+    await expect(zoom).toBeVisible();
+    for (const button of [zoom,page.getByRole("button",{name:"Zoom out",exact:true})]) {
+      expect(await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })).toBe(true);
+    }
+    const globe = await page.locator("#gl-first-paint").boundingBox();
+    const reader = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
+    const masthead = await page.locator("header").first().boundingBox();
+    if (!globe || !reader || !masthead) throw new Error("missing landscape layout");
+    expect(globe.y).toBeGreaterThanOrEqual(masthead.y+masthead.height-1);
+    expect(globe.y+globe.height).toBeLessThanOrEqual(size.height+1);
+    expect(globe.x+globe.width).toBeLessThanOrEqual(reader.x+1);
+  });
+}
