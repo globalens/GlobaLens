@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {searchPlaces} from "../globe/places";
+import {nearbyCity, searchPlaces} from "../globe/places";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
@@ -11,6 +11,9 @@ import styles from "./tools.module.css";
 export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn | null}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
+  const locationRequest = useRef(0);
+  const [locationStatus,setLocationStatus] = useState<"idle" | "pending" | "unavailable" | "noCity">("idle");
+  useEffect(() => () => {locationRequest.current++;}, []);
   useEffect(() => {if (!resume) field.current?.focus();}, [resume]);
   const [position,setPosition] = useState(resume);
   const [world,setWorld] = useState(cleanTopic(resume?.query ?? ""));
@@ -22,6 +25,23 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
   const places = useMemo(() => searchPlaces(text), [text]);
   function choosePlace(place: {longitude:number;latitude:number}) {
     goToPlace(place.longitude,place.latitude); done();
+  }
+  function locateCity() {
+    const request = ++locationRequest.current;
+    const active = () => request === locationRequest.current && field.current?.closest("dialog")?.open;
+    const unavailable = () => {if (active()) setLocationStatus("unavailable");};
+    setLocationStatus("pending");
+    try {
+      if (!navigator.geolocation) {unavailable(); return;}
+      navigator.geolocation.getCurrentPosition(({coords}) => {
+        if (!active()) return;
+        const city = nearbyCity(coords.longitude,coords.latitude);
+        if (city) choosePlace(city);
+        else setLocationStatus("noCity");
+      },unavailable,{timeout:8_000});
+    } catch {
+      unavailable();
+    }
   }
   function findTopic() {
     if (!text) return;
@@ -36,8 +56,19 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
           event.preventDefault(); choosePlace(places[0]);
         }
       }}
-      value={query} onChange={event => {dismissWorldSearch();setPosition(null);setQuery(event.target.value);setWorld("");}} placeholder={copy.placeholder} />
-    {!text ? <p>{copy.searchHint}</p> : <>
+      value={query} onChange={event => {
+        locationRequest.current++;
+        setLocationStatus("idle");
+        dismissWorldSearch();setPosition(null);setQuery(event.target.value);setWorld("");
+      }} placeholder={copy.placeholder} />
+    {!text ? <>
+      <p>{copy.searchHint}</p>
+      <button type="button" aria-describedby="nearest-city-help" disabled={locationStatus === "pending"}
+        onClick={locateCity}>{copy.nearestCity}</button>
+      <p id="nearest-city-help">{copy.nearestCityHelp}</p>
+      <div role="status">{locationStatus === "pending" ? copy.locatingCity : locationStatus === "unavailable" ?
+        copy.locationUnavailable : locationStatus === "noCity" ? copy.noNearbyCity : ""}</div>
+    </> : <>
       {places.length > 0 && <><h3>{copy.places}</h3><ul className={styles.places}>{places.map((place) =>
         <li key={place.name + place.longitude}><button type="button" onClick={() => choosePlace(place)}><bdi>{place.name}</bdi><span aria-hidden="true">↗</span></button></li>)}</ul></>}
       <h3>{copy.topic}</h3>
