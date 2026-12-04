@@ -225,8 +225,8 @@
 .storyLabel { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-2); font: var(--type-ui); }
 .storyLabel button { min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
-.storyBody > bdi { color: var(--color-text-2); font: var(--type-ui); }
-.storyNotice { display: none; }
+.storyContent > bdi { color: var(--color-text-2); font: var(--type-ui); }
+.storyNotice, .storyCue { display: none; }
 
 .zoom {
   pointer-events: auto;
@@ -308,6 +308,16 @@
   .viewport:has(.story[data-pinned="true"]) .lowDetailNotice { display: none; }
   .storyNotice { display: block; margin-block-start: 6px; color: var(--color-text-2); font: var(--type-caption); }
   .story[data-pinned="true"] .storyLabel { flex: none; }
+  .storyCue[data-scroll="more"], .storyCue[data-scroll="end"] {
+    display: block;
+    flex: none;
+    border-block-start: 1px solid var(--color-border-subtle);
+    color: var(--color-text-2);
+    font: var(--type-caption);
+    text-align: end;
+  }
+  .storyCue[data-scroll="end"] { visibility: hidden; }
+  .storyContent { display: flow-root; }
   .story[data-pinned="true"] .storyBody {
     min-height: 0;
     overflow: auto;

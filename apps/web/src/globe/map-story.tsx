@@ -17,6 +17,31 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   const {entry, row:pointRow} = point;
   const advance = useRef<(() => void) | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const cue = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState<"fits" | "more" | "end">("fits");
+  useEffect(() => {
+    const area = body.current;
+    const details = content.current;
+    const footer = cue.current;
+    if (!pinned || !area || !details || !footer) return;
+    const update = () => {
+      // Measure against the available space before the cue occupies a row.
+      const overflows = getComputedStyle(area).overflowY === "auto"
+        && area.scrollHeight > area.clientHeight + footer.offsetHeight + 1;
+      setScroll(!overflows ? "fits" : area.scrollTop < area.scrollHeight - area.clientHeight - 1 ? "more" : "end");
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    observer.observe(details);
+    area.addEventListener("scroll", update, {passive:true});
+    update();
+    return () => {
+      observer.disconnect();
+      area.removeEventListener("scroll", update);
+    };
+  }, [pinned]);
   useEffect(() => {
     if (focusClose) closeButton.current?.focus({preventScroll:true});
   }, [focusClose]);
@@ -54,7 +79,8 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     <div className={styles.storyLabel}><span>{strings.globe.mapHeadline}</span>
       {pinned && <button ref={closeButton} type="button" aria-label={strings.globe.closeHeadline} onClick={close}>×</button>}
     </div>
-    <div className={styles.storyBody}>{row ? <>
+    <div ref={body} className={styles.storyBody} tabIndex={scroll !== "fits" ? 0 : undefined}>
+      <div ref={content} className={styles.storyContent}>{row ? <>
       <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
@@ -65,6 +91,10 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
     </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}
       {pinned && lowDetail && <small className={styles.storyNotice}>{strings.globe.coarse}</small>}
+      </div>
     </div>
+    {pinned && <div ref={cue} className={styles.storyCue} data-scroll={scroll} aria-hidden="true">
+      {strings.globe.storyScrollCue} ↓
+    </div>}
   </aside>;
 }

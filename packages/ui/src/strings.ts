@@ -46,6 +46,7 @@ export const strings = {
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     closeHeadline: "Close map headline",
+    storyScrollCue: "More below",
     longHeadline: "More headline data is available for this point.",
     loadHeadline: "Load headline",
     noHeadline: "No original headline is available for this report.",

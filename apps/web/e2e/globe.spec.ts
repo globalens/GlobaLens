@@ -158,6 +158,47 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
   });
 }
 
+for (const [width, height] of [[320, 568], [390, 844]] as const) {
+  test(`the ${width}px Timeline card cues the remaining story and scrolls by touch`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "this gesture requires a touch viewport");
+    await page.setViewportSize({width, height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.route("https://tiles.openfreemap.org/**", route => route.abort());
+    await page.goto("/?ll=20,30&z=8");
+    const warning = "Showing the low-detail map.";
+    await expect(page.getByText(warning, {exact:true})).toBeVisible();
+    await page.getByRole("button", {name:/Show on map/}).first().tap();
+
+    const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    const title = card.getByRole("link", {name:"Synthetic city dispatch"});
+    await expect(title).toHaveAttribute("href", /^https?:/);
+    const cue = card.getByText("More below", {exact:false});
+    if (width === 390) await expect(cue).toBeHidden();
+    await page.getByRole("button", {name:"Timeline", exact:true}).tap();
+    await expect(page.getByRole("slider")).toBeVisible();
+    await expect(cue).toBeInViewport({ratio:1});
+
+    const scrollport = card.locator("[tabindex='0']");
+    const box = await scrollport.boundingBox();
+    if (!box) throw new Error("Missing story scrollport");
+    const cdp = await page.context().newCDPSession(page);
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height - 3);
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x, y}]});
+    for (let distance = 12; distance <= 120; distance += 12) {
+      await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x, y:y - distance}]});
+    }
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await expect.poll(() => scrollport.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(card.getByText(warning, {exact:true})).toBeInViewport({ratio:1});
+    await expect(cue).toBeHidden();
+    await expect(page.locator(".maplibregl-marker")).toBeInViewport({ratio:1});
+    await expect(page.getByRole("link", {name:"Protomaps", exact:true})).toBeInViewport({ratio:1});
+    await card.getByRole("button", {name:"Close map headline"}).tap();
+    await expect(card).toBeHidden();
+  });
+}
+
 test("the phone preview fits the duplicate badge and exposes the drawer action", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "the preview is a phone detent");
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
