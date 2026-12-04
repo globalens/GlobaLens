@@ -32,7 +32,8 @@
 .world {margin:0;padding:0;list-style:none;}
 .world li {padding:10px 0; border-block-start:1px solid var(--color-border-subtle);}
 .world li > small {display:block;margin-block-start:4px;color:var(--color-text-2);font:var(--type-caption);}
-.world li div {margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:6px; font:var(--type-caption);}
+.world li > button {display:block;margin-top:6px;text-align:start;max-width:100%;font:var(--type-caption);}
+.world time {display:block;color:var(--color-text-2);font:var(--type-caption);}
 @media (min-width: 768px) {
   .dialog[data-tool=timeline] {
     inset-inline-start:auto; inset-inline-end:72px; max-width:min(345px, 30vw);
@@ -79,7 +80,7 @@
 }
 
 @media (max-width:359px) and (orientation:portrait) {
-  .dialog[data-tool=timeline] .timeline {scrollbar-gutter:auto;}
+  .dialog[data-tool=timeline] .timeline {scrollbar-gutter:auto;padding-block-end:2px;}
   .dialog[data-tool=timeline] .histogram {height:8px;}
   .dialog[data-tool=timeline] .chartCaption, .dialog[data-tool=timeline] .timeHelp {font-size:12px; line-height:1.2;}
 }

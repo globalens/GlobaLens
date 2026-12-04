@@ -57,8 +57,8 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   const results = page.getByRole("region",{name:"Worldwide headlines"});
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   const selected = results.getByRole("listitem").filter({hasText:"Synthetic city dispatch"});
-  const explore = selected.getByRole("button",{name:"Explore this location"});
-  await expect(explore).toHaveAccessibleDescription(/Opens the collection hour.*UTC/);
+  const explore = selected.getByRole("button",{name:/Replay here/});
+  await expect(explore.locator("time")).toContainText(/UTC/);
   const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
   await explore.scrollIntoViewIfNeeded();
   const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
@@ -176,6 +176,7 @@ test("phone playback advances after revealing the globe and pauses from the mast
   const root = new URL("./fixtures/lens-feed/",import.meta.url);
   const pointer = JSON.parse(readFileSync(new URL("now.json",root),"utf8"));
   const manifest = JSON.parse(readFileSync(new URL(pointer.manifest,root),"utf8"));
+  await page.clock.setFixedTime(new Date("2026-12-03T16:30:00Z"));
   const stamps = ["00","01","06","07"].map(hour => "2026-11-30T"+hour+":00:00Z");
   manifest.open = stamps.map(stamp => ({...manifest.open[0],stamp}));
   pointer.streams.english = {stamp:stamps[3],listed_at:stamps[3]};
@@ -198,6 +199,7 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await page.getByRole("button",{name:"Play the day",exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});
+  await expect(page.locator("#data-clock-summary").getByText("Archive",{exact:false})).toBeVisible();
   await page.getByRole("button",{name:"Pause playback",exact:true}).click();
   await expect(page.getByRole("button",{name:"Timeline",exact:true})).toBeVisible();
   const paused = page.url();

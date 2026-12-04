@@ -248,8 +248,8 @@
   .panel > [role=group] {overflow:visible;}
   .grab {display:none;}
 }
-.pausedShort { display:none; }
-@media (max-width:767px) { .pausedShort {display:inline;} }
+.archive { display:none; }
+@media (max-width:767px) { .archive {display:inline;} }
 
 .backToMap { display:none; }
 @media (max-width:767px) and (orientation:portrait) {

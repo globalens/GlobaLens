@@ -123,7 +123,7 @@ export function ReaderTools() {
       }}>
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
-        {tool === "search" && <Suspense fallback={null}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} done={close}/></Suspense>}
+        {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} done={close}/></Suspense>}
         {tool === "timeline" && <Timeline playback={playback} onPlay={() => {if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();}}/>}
         {tool === "share" && <><p>{copy.shareHelp}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
           <button type="button" onClick={async () => {

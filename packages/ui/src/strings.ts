@@ -55,7 +55,7 @@ export const strings = {
     openWater: "Beyond mapped places",
     city: "Cities GDELT tagged in reports",
     area: "Stories linked to a wider area",
-    unlocated: "Stories without a mapped location",
+    unlocated: "Loaded worldwide reports without a mapped location",
     scanning: "Scanning…",
     staticLens: "Showing headlines within {radius} km of the shared coordinates.",
     mapFailed: "The interactive map is unavailable. You can still read the headlines.",

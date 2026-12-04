@@ -21,7 +21,8 @@ Private images, edition data and timing observations are in the primary checkout
 **Owner hosting decision.** Approve a public, rights-cleared frozen edition first. Serve the existing static site on the free workers.dev address and its immutable map and data objects from the planned range-capable bucket within the free allowance. The current PMTiles file exceeds the Workers static asset size limit, and that asset server answers range requests with the whole file. Decide whether to enable the bucket for this preview. [Static asset limits](https://developers.cloudflare.com/workers/platform/limits/) · [Range support](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
 
 
-**Integration checks.** GitHub resumed running checks on draft #93. The full Linux suites passed on both architectures and CodeQL passed. A hosted phone check identified a clipped first headline on a narrow screen; its regression reproduced locally and passed after the drawer adjustment. Check the latest commit before merging. A local full-suite run stopped when PostgreSQL returned a disk I/O error and Docker became unavailable.
+**Integration checks.** The full local suite passed after Docker recovered, including PostgreSQL publication histories and the container tests. The browser suite exercises the actual painted point after clearing a topic. Worldwide search now keeps the publisher link separate from replay at the collection hour, shows both local and UTC time when they differ, and restores the results and focus on Back. A frozen phone edition identifies itself as an archive during playback. Resume with the next independent visit, the paired first-headline benchmark and the exact-head GitHub checks on draft #93.
+
 
 ## Phase 1 handoff history
 

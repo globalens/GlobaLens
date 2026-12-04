@@ -84,7 +84,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
       }}>
         <summary ref={summary} id="data-clock-summary">
         <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
-          {dateLabel && notice === copy.updatesPaused && <span className={styles.pausedShort} aria-hidden="true">{readerStrings.pausedShort} · </span>}
+          {dateLabel && <span className={styles.archive} aria-hidden="true">{readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
           {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}

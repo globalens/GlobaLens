@@ -13,6 +13,8 @@ const utcHour = new Intl.DateTimeFormat(undefined,{
   year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"UTC",
 });
 
+const localHour = new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+
 export function WorldResults({root,query,input,position,done}:{
   root:string;query:string;input:string;position:WorldSearchReturn | null;done:()=>void;
 }) {
@@ -54,14 +56,16 @@ export function WorldResults({root,query,input,position,done}:{
       {row.url ? <a href={row.url} lang={lang} dir={dir} target="_blank" rel="noopener noreferrer">{title}</a> :
         <span lang={lang} dir={dir}>{title}</span>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? copy.roughMt : copy.mt}</small></p>}
-      <small id={"world-hour-" + story}>{copy.opensHour} · <time dateTime={hour.toISOString()}>{utcHour.format(hour)} UTC</time></small>
-      <div><bdi>{row.outlet}</bdi><button type="button" ref={story === position?.story ? selected : undefined}
-        aria-describedby={"world-hour-" + story} onClick={event => {
+      <small><bdi>{row.outlet}</bdi></small>
+      <button type="button" ref={story === position?.story ? selected : undefined}
+        onClick={event => {
         lastExplored = {root,query,rows};
         const edition = root.split("/").at(-2) ?? "";
         const top = event.currentTarget.closest("dialog")?.scrollTop ?? 0;
         goToPlace(row.longitude,row.latitude,{iv:row.iv,key:row.key},{query:input,story,edition,top}); done();
-      }}>{copy.locate} · <bdi>{destination}</bdi></button></div>
+      }}>{copy.locate} · <bdi>{destination}</bdi>
+        <time dateTime={hour.toISOString()}>{hour.getTimezoneOffset() !== 0 && <>{localHour.format(hour)} · </>}{utcHour.format(hour)} UTC</time>
+      </button>
     </li>;
   })}</ul>;
 }
