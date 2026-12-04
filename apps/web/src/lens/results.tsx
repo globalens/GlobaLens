@@ -47,7 +47,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
+  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -82,7 +82,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         if (signal.aborted) return;
         motion.current = positions ? {positions, signal} : null;
         setPage(next);
-        if (topic && !area) setTopicPage({topic, entries, language:language ?? null, settled, rows:next.rows});
+        if (topic && !area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows});
         setClock(Date.now());
         setStatus("ready");
       }

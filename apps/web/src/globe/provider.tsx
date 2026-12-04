@@ -7,6 +7,7 @@ import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
 import type { CameraSample } from "./interactive-map";
 import type { BasemapMode } from "@globalens/basemap";
+import type { LensCap } from "@globalens/lens/cap";
 
 import { useNowFeed } from "../data/use-now";
 import { readView, replaceView, withCamera, withLanguage } from "./view-state";
@@ -44,7 +45,7 @@ export interface TopicPage {
   topic: string;
   entries: readonly TitleEntry[];
   language: number | null;
-  settled: CameraSample | null;
+  cap: LensCap;
   rows: readonly StoryId[];
 }
 

@@ -97,11 +97,16 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   }, [staticLens, latitude, longitude]);
   const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
     ? staticPlace.name : webgl === "ready" ? place : null;
-  const cap = useMemo(() => {
+  const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
     return settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
   }, [staticLens, settled, latitude, longitude, staticRadiusKm]);
+  // Depend on the exact values consumed by Lens membership, not sub-float32 camera noise.
+  const [capX, capY, capZ] = projectedCap?.center ?? [];
+  const chordSquared = projectedCap?.chordSquared;
+  const cap = useMemo(() => capX === undefined || capY === undefined || capZ === undefined || chordSquared === undefined
+    ? null : {center:[capX, capY, capZ] as const, chordSquared}, [capX, capY, capZ, chordSquared]);
   const windowData = coverage.windowData;
   const now = useClock(data);
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;

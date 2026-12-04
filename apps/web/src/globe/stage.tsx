@@ -2,6 +2,7 @@
 
 // The globe: the SVG first paint and, from task 13, the WebGL canvas above it.
 import { readerStrings, strings } from "@globalens/ui";
+import { createLensCap } from "@globalens/lens/cap";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
@@ -9,6 +10,7 @@ import { Attribution } from "../shell/attribution";
 import type { CameraSample, mountMap } from "./interactive-map";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
+import { EARTH_RADIUS_KM } from "./geometry";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import { useGlobeStage } from "./provider";
@@ -45,8 +47,10 @@ export function GlobeStage() {
     runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
   const topic = useTopic();
+  const topicCap = topic && settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
   const topicRows = !topic ? null : !moving && !coverage.failed && topicPage?.topic === topic &&
-    topicPage.language === language && topicPage.settled === settled && topicPage.entries === windowData?.entries
+    topicPage.language === language && topicPage.entries === windowData?.entries && topicCap &&
+    topicPage.cap.chordSquared === topicCap.chordSquared && topicPage.cap.center.every((value, i) => value === topicCap.center[i])
     ? topicPage.rows : noEntries;
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   useEffect(() => {
