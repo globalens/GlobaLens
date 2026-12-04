@@ -3,12 +3,15 @@
 // The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
-const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({default: LensResults<CoverageEntry>})));
+import type { LensResultsProps } from "../lens/results";
+const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
+  default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
+})));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
@@ -19,6 +22,13 @@ import { LanguageControls, TopBar } from "./top-bar";
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
 const NEXT_DETENT: Record<Detent, Detent> = { peek: "half", half: "full", full: "peek" };
+const wideQuery = "(min-width: 768px)";
+const isWide = () => window.matchMedia(wideQuery).matches;
+function subscribeWide(notify: () => void) {
+  const media = window.matchMedia(wideQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
 
 function useClock(data: { phase: string }): number {
   const [now, setNow] = useState(() => Date.now());
@@ -108,6 +118,16 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const cap = useMemo(() => capX === undefined || capY === undefined || capZ === undefined || chordSquared === undefined
     ? null : {center:[capX, capY, capZ] as const, chordSquared}, [capX, capY, capZ, chordSquared]);
   const windowData = coverage.windowData;
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => false);
+  const earlyHeadlines = wide && data.phase === "ready";
+  const headlineView = windowData && cap ? {
+    base: windowData.base, entries: windowData.entries, sharedEntryCount: windowData.sharedEntryCount,
+    onCopiesOpen: () => {
+      if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
+    },
+    cap, language, vectorsFor, moving: webgl === "ready" && moving, limited: windowData.limited,
+    areaCodes: webgl === "ready" ? areaCodes : [],
+  } : null;
   const now = useClock(data);
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
@@ -178,11 +198,10 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
           <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
-        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries} sharedEntryCount={windowData.sharedEntryCount}
-          onCopiesOpen={() => {
-            if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
-          }}
-          cap={cap} language={language} vectorsFor={vectorsFor} moving={webgl === "ready" && moving} limited={windowData.limited} areaCodes={webgl === "ready" ? areaCodes : []} /></Suspense></div>}
+        {/* On desktop, initialize the reader while the point window is arriving. */}
+        {(earlyHeadlines || headlineView) && <div className={moving ? styles.frozen : undefined} hidden={!headlineView}>
+          <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>
+        </div>}
         {children}
       </Panel>
     </>
