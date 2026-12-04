@@ -6,7 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import { Attribution } from "../shell/attribution";
-import type { mountMap } from "./interactive-map";
+import type { CameraSample, mountMap } from "./interactive-map";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
 
@@ -21,7 +21,14 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { topicPage, moving, settled, reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest } = useGlobeStage();
+  const { topicPage, moving, settled, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest } = useGlobeStage();
+  // Only the map HUD and its credits need the camera during a drag. The Lens consumes
+  // movement transitions and settled views, so its rows stay in place throughout the turn.
+  const [camera, setCamera] = useState<CameraSample | null>(null);
+  const onCamera = useCallback((next: CameraSample, moving: boolean) => {
+    setCamera(next);
+    publishCamera(next, moving);
+  }, [publishCamera]);
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
@@ -131,7 +138,7 @@ export function GlobeStage() {
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
               {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p></>}
           </details>
-          {!reading && <Attribution />}
+          {!reading && <Attribution zoom={camera?.zoom} />}
         </div>
         {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
           <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview} close={() => runtime?.dismiss()} />
