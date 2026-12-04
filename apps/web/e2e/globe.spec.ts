@@ -5,7 +5,7 @@ import { nowJson, serveNow, warmPixelsAt } from "./support";
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await serveNow(page, { body: nowJson(Date.now()) });
-  await page.goto("/");
+  await page.goto("/?ll=20,30");
   const globe = page.getByRole("region", { name: "Interactive globe" });
   await expect(globe).toBeVisible({ timeout: 15_000 });
   const aperture = page.getByLabel("Lens radius");
@@ -97,7 +97,8 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   const globe = page.getByRole("region", { name: "Interactive globe" });
   await expect(globe).toBeVisible({ timeout: 15_000 });
   const centre = page.getByLabel("Lens centre");
-  await expect(centre).toHaveText("20.00° N 30.00° E");
+  await expect(centre).toHaveText(/50\.4[34]° N\s+30\.5[12]° E/);
+  const opening = await centre.innerText();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 310 }] });
   for (const x of [180, 195, 215, 230]) {
@@ -105,7 +106,7 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: []});
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBeTruthy();
-  await expect(centre).not.toHaveText("20.00° N 30.00° E");
+  await expect(centre).not.toHaveText(opening);
   const settled = await centre.innerText();
   await page.reload();
   await expect(globe).toBeVisible({ timeout: 15_000 });
@@ -160,4 +161,22 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
   });
   expect(dimensions.mapDpr).toBeCloseTo(1.5, 1);
   expect(dimensions.screenDpr).toBe(3);
+});
+
+test("the first paint keeps its timezone globe while the map refines its local opening from published points", async ({page}) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T00:00:00Z"));
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/data/now.json", async route => { await gate; await route.continue(); });
+  try {
+    await page.goto("/");
+    await expect(page.locator("#gl-first-paint")).toHaveAttribute("src","/globe/e030.svg");
+    const centre = page.getByLabel("Lens centre");
+    // The Kyiv timezone fixture has an indexed city at 50.435 N, 30.515 E.
+    await expect(centre).toHaveText(/50\.4[34]° N\s+30\.5[12]° E/,{timeout:15_000});
+    expect(new URL(page.url()).searchParams.has("ll")).toBe(false);
+    release();
+    await expect(centre).toHaveText("20.00° N 30.00° E");
+    await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeAttached();
+  } finally { release(); }
 });

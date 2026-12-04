@@ -31,7 +31,7 @@ export interface TopicPage {
 export interface GlobeStageApi {
   topicPage: TopicPage | null;
   setTopicPage(page: TopicPage | null): void;
-  /** The longitude and latitude the first paint faces; the WebGL camera starts here. */
+  /** Centre for the static Lens until a shared or published location is available. */
   view: { lon: number; lat: number };
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
