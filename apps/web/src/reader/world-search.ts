@@ -1,10 +1,28 @@
 import {boundedBody, readJson} from "../data/point-window-http";
 import {publisherUrl} from "@globalens/ui";
 import {isTitleTemplate} from "../lens/display-title";
+import {articleUrl, syndicatedKey} from "../lens/story-identity";
 
 export interface WorldHit {
   gloss?: {text:string;model:string;rough:boolean};
   title:string; outlet:string; url:string | null; language:number; latitude:number; longitude:number; iv:number; key:number;
+}
+
+/** Keep the index order and every source's own replay identity. */
+export function groupWorldHits(rows: readonly WorldHit[]) {
+  const groups: WorldHit[][] = [];
+  const copies = new Map<string, WorldHit[]>();
+  for (const row of rows) {
+    const url = publisherUrl(row.url);
+    const article = articleUrl(url);
+    const wire = syndicatedKey({title:row.title,outlet:row.outlet,lang:row.language},url);
+    let group = (wire && copies.get(wire)) || (article && copies.get(article));
+    if (!group) {group = []; groups.push(group);}
+    group.push(row);
+    if (wire) copies.set(wire,group);
+    if (article) copies.set(article,group);
+  }
+  return groups;
 }
 function terms(text:string) {
   const words = text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu,"").match(/[\p{L}\p{N}]+/gu) ?? [];

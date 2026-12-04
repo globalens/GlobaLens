@@ -5,14 +5,19 @@ export interface WorldSearchReturn {
   edition:string;
   story:string;
   top:number;
+  open?:string[];
 }
+
+const storyId = /^\d{1,10}\.\d{1,10}$/;
 
 export function worldSearchReturn(state:unknown):WorldSearchReturn | null {
   if (!state || typeof state !== "object" || !("glWorldSearch" in state)) return null;
   const saved = state.glWorldSearch as Partial<WorldSearchReturn> | null;
   return saved && typeof saved.query === "string" && saved.query.length <= 96 &&
     typeof saved.edition === "string" && /^[a-f0-9]{32}$/.test(saved.edition) &&
-    typeof saved.story === "string" && /^\d{1,10}\.\d{1,10}$/.test(saved.story) &&
+    typeof saved.story === "string" && storyId.test(saved.story) &&
+    (saved.open === undefined || (Array.isArray(saved.open) && saved.open.length <= 12 &&
+      saved.open.every(id => typeof id === "string" && storyId.test(id)))) &&
     typeof saved.top === "number" && Number.isFinite(saved.top) ? saved as WorldSearchReturn : null;
 }
 

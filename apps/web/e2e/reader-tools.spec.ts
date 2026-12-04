@@ -48,7 +48,9 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   await page.route("**/rows-0.json",async route => {
     const rows = await (await route.fetch()).json();
     const hit = rows[dispatch];
-    const others = Array.from({length:11},(_,i) => ({...hit,title:"Synthetic comparison " + i,key:hit.key + i + 1}));
+    const others = Array.from({length:11},(_,i) => ({
+      ...hit,title:"Synthetic comparison " + i,key:hit.key + i + 1,url:"https://comparison.example/" + i,
+    }));
     await route.fulfill({json:[...others,hit]});
   });
   await page.goto("/?ll=-35,140");
@@ -60,6 +62,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   const selected = results.getByRole("listitem").filter({hasText:"Synthetic city dispatch"});
   const explore = selected.getByRole("button",{name:/Replay here/});
   await expect(explore.locator("time")).toContainText(/UTC/);
+  await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
   const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
   await explore.scrollIntoViewIfNeeded();
   const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
@@ -91,6 +94,49 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   await page.goForward();
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("worldwide wire copies keep their sources and return focus to the exact replay", async ({page}) => {
+  let dispatch = 0;
+  await page.route("**/terms-*.json",async route => {
+    const terms = await (await route.fetch()).json();
+    dispatch = terms.dispatch[0];
+    await route.fulfill({json:{dispatch:[0,1,2]}});
+  });
+  const core = "Synthetic council approves new winter library opening plan";
+  const path = "/2026/11/30/synthetic-council-approves-new-winter-library-opening-plan/";
+  await page.route("**/rows-0.json",async route => {
+    const rows = await (await route.fetch()).json();
+    const hit = rows[dispatch];
+    await route.fulfill({json:[
+      {...hit,title:core + " – Harbor Daily",url:"https://harbordaily.example"+path,outlet:"harbordaily.example",
+        key:hit.key+1,iv:hit.iv+4,latitude:51.5,longitude:-0.12},
+      {...hit,title:core.replace("approves","rejects") + " – Harbor Daily",key:hit.key+2},
+      {...hit,title:core + " – Valley Register",url:"https://valleyregister.example"+path,outlet:"valleyregister.example"},
+    ]});
+  });
+  await page.goto("/?ll=-35,140");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("dispatch");
+  await page.getByRole("button",{name:"Search worldwide"}).click();
+  const list = page.getByRole("region",{name:"Worldwide headlines"});
+  await expect(list.getByRole("link")).toHaveCount(2);
+  const disclosure = list.locator("details");
+  await expect(disclosure).toHaveCount(1);
+  await expect(list.getByRole("button",{name:/Replay here.*Near London/})).toBeVisible();
+  await disclosure.getByText("1 other copy").click();
+  await expect(list.getByRole("link")).toHaveCount(3);
+  await expect(disclosure.getByRole("link",{name:/Valley Register/})).toHaveAttribute("href","https://valleyregister.example"+path);
+  const replay = disclosure.getByRole("button",{name:/Replay here/});
+  const leadTime = list.getByRole("button",{name:/Replay here.*Near London/}).locator("time");
+  const time = await replay.locator("time").getAttribute("datetime");
+  await expect(leadTime).not.toHaveAttribute("datetime",time ?? "");
+  await replay.click();
+  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("at")).toBe(time?.slice(0,13));
+  await page.goBack();
+  await expect(disclosure).toHaveAttribute("open","");
+  await expect(replay).toBeFocused();
 });
 
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
