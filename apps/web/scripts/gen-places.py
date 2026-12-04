@@ -24,14 +24,16 @@ places.sort(key=lambda row: (-row[0], row[1], row[2]))
 output = Path(__file__).resolve().parents[1] / "src/globe/place-index.json"
 # Cities often share both their country and time zone. Store each pair once.
 regions = {}
-cities = []
+columns = {"name": [], "region": [], "longitude": [], "latitude": [], "capital": []}
 for _, name, country, longitude, latitude, zone, capital in places:
     region = regions.setdefault((country, zone), len(regions))
-    cities.append((name, region, longitude, latitude, capital))
+    columns["name"].append(name)
+    columns["region"].append(region)
+    columns["longitude"].append(round(longitude * 1000))
+    columns["latitude"].append(round(latitude * 1000))
+    columns["capital"].append(capital)
 
-
-def table(rows):
-    return ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
-
-
-output.write_text('{"regions":[\n' + table(regions) + '\n],"cities":[\n' + table(cities) + '\n]}\n')
+# Keep like values together for compression. Coordinates in this pinned catalogue
+# already have three decimal places, so integer thousandths preserve every value.
+catalogue = {"regions": list(regions), **columns}
+output.write_text(json.dumps(catalogue, ensure_ascii=False, indent=1) + "\n")
