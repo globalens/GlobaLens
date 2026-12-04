@@ -89,6 +89,8 @@ export const strings = {
     local: "Nearby news",
     expand: "Show more of the list",
     more: "Show more ↑",
+    moreMap: "More map ↓",
+    expandMap: "Show more map",
     less: "Show less ↓",
     collapse: "Show less of the list",
   },

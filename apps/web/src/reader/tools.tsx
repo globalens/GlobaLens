@@ -4,7 +4,7 @@ import {lazy, Suspense, useCallback, useEffect, useRef, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {withCamera} from "../globe/view-state";
 import {passKey} from "./share";
-import {Timeline} from "./timeline";
+import {Timeline,useDayPlayback} from "./timeline";
 import styles from "./tools.module.css";
 
 const Search = lazy(() => import("./search").then(m => ({default:m.Search})));
@@ -13,6 +13,8 @@ const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} 
 
 export function ReaderTools() {
   const {settled,view,shared,pickedStory,coverage,detent} = useGlobeStage();
+  const playback = useDayPlayback();
+  const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
   const [ready,setReady] = useState(false);
   const pending = useRef<Tool | null>(null);
@@ -23,6 +25,10 @@ export function ReaderTools() {
   const opener = useRef<HTMLElement | null>(null);
   const close = useCallback(() => popup.current?.close(),[]);
   function open(next:Tool, trigger:HTMLElement) {
+    if (playback.playing) {
+      playback.setPlaying(false);
+      if (next === "timeline" && tool !== "timeline") return;
+    }
     if (tool === next) { close(); return; }
     if (next === "share") {
       const link = new URL(location.href);
@@ -63,16 +69,19 @@ export function ReaderTools() {
         event.preventDefault();
         if (!popup.current?.open) {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setPlaying(false);
           setTool("search");
         }
       }
     };
     window.addEventListener("keydown",key);
     return () => window.removeEventListener("keydown",key);
-  },[]);
+  },[setPlaying]);
   return <nav className={styles.tools} aria-label={copy.tools}>
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
-      id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup="dialog" onClick={event => open(name,event.currentTarget)}>{copy[name]}</button>)}
+      id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup={name === "timeline" && playback.playing && !tool ? undefined : "dialog"}
+      aria-label={name === "timeline" && playback.playing && !tool ? copy.pause : undefined}
+      onClick={event => open(name,event.currentTarget)}>{name === "timeline" && playback.playing && !tool ? copy.pauseShort : copy[name]}</button>)}
     <dialog data-tool={tool} onKeyDown={event => {if (event.key === "Escape") close();}} ref={popup} className={styles.dialog} aria-labelledby="reader-tool-title"
       onClick={event => {if (event.target === popup.current) {
         const box = popup.current.getBoundingClientRect();
@@ -87,7 +96,7 @@ export function ReaderTools() {
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
         {tool === "search" && <Suspense fallback={null}><Search done={close}/></Suspense>}
-        {tool === "timeline" && <Timeline/>}
+        {tool === "timeline" && <Timeline playback={playback} onPlay={() => {if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();}}/>}
         {tool === "share" && <><p>{copy.shareHelp}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
           <button type="button" onClick={async () => {
             try {await navigator.clipboard.writeText(url); setCopied(true);}

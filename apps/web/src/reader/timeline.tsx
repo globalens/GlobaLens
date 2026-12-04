@@ -7,7 +7,7 @@ import styles from "./tools.module.css";
 
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
 
-export function Timeline() {
+export function useDayPlayback() {
   const {coverage} = useGlobeStage();
   const {selection, selectEdition, hours, hourlyCounts, shownNow, windowData} = coverage;
   const [playing,setPlaying] = useState(false);
@@ -28,9 +28,26 @@ export function Timeline() {
   }, [playing,windowData,index,hours,selection.span,selectEdition]);
   useEffect(() => {
     const hide = () => { if (document.hidden) setPlaying(false); };
+    const navigated = () => setPlaying(false);
     document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
+    window.addEventListener("popstate",navigated);
+    return () => {
+      document.removeEventListener("visibilitychange",hide);
+      window.removeEventListener("popstate",navigated);
+    };
   }, []);
+  function toggle() {
+    if (playing) setPlaying(false);
+    else {
+      if (index < 0 || index === hours.length-1) choose(0);
+      setPlaying(true);
+    }
+  }
+  return {playing,setPlaying,toggle,choose,index,at,selection,selectEdition,hours,hourlyCounts,shownNow};
+}
+
+export function Timeline({playback, onPlay}: {playback:ReturnType<typeof useDayPlayback>; onPlay:()=>void}) {
+  const {playing,setPlaying,toggle,choose,index,at,selection,selectEdition,hours,hourlyCounts,shownNow} = playback;
   if (!hours.length) return <p role="status">{copy.noHours}</p>;
   const formatted = at === undefined || !shownNow ? copy.outsideDay :
     collectionRange(selection,lastDataTime(shownNow),hours[0]);
@@ -54,8 +71,8 @@ export function Timeline() {
       <button type="button" aria-label={copy.previousHour} disabled={index <= 0}
         onClick={() => {setPlaying(false); choose(index-1);}}>‹</button>
       <button type="button" disabled={hours.length<2} onClick={() => {
-        if (playing) setPlaying(false);
-        else { if (index < 0 || index === hours.length-1) choose(0); setPlaying(true); }
+        toggle();
+        if (!playing) onPlay();
       }}>{playing ? copy.pause : copy.replay}</button>
       <button type="button" aria-label={copy.nextHour} disabled={index >= hours.length-1}
         onClick={() => {setPlaying(false); choose(index+1);}}>›</button>

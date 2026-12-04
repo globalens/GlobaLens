@@ -122,3 +122,29 @@ test("the static reader names a city chosen in Search and restores it from a lin
   await page.reload();
   await expect(city).toBeVisible();
 });
+
+test("phone playback advances after revealing the globe and pauses from the masthead",async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const root = new URL("./fixtures/lens-feed/",import.meta.url);
+  const pointer = JSON.parse(readFileSync(new URL("now.json",root),"utf8"));
+  const manifest = JSON.parse(readFileSync(new URL(pointer.manifest,root),"utf8"));
+  const stamps = ["00","01","02","03"].map(hour => "2026-11-30T"+hour+":00:00Z");
+  manifest.open = stamps.map(stamp => ({...manifest.open[0],stamp}));
+  pointer.streams.english = {stamp:stamps[3],listed_at:stamps[3]};
+  manifest.written_at = pointer.written_at = stamps[3];
+  const body = JSON.stringify(manifest);
+  const {createHash} = await import("node:crypto");
+  pointer.manifest = "live/dt=2026-11-30/manifest/"+createHash("sha256").update(body).digest("hex").slice(0,32)+".json";
+  await page.route("**/data/"+pointer.manifest,route => route.fulfill({contentType:"application/json",body}));
+  await page.route("**/data/now.json",route => route.fulfill({json:pointer}));
+  await page.goto("/?ll=20,30");
+  await page.getByRole("button",{name:"Timeline",exact:true}).click();
+  await page.getByRole("button",{name:"Play the day",exact:true}).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});
+  await page.getByRole("button",{name:"Pause playback",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Timeline",exact:true})).toBeVisible();
+  const paused = page.url();
+  await page.waitForTimeout(2600);
+  expect(page.url()).toBe(paused);
+});

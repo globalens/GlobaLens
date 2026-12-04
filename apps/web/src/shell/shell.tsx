@@ -37,6 +37,7 @@ function useClock(data: { phase: string }): number {
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
   const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, peeking } = useGlobeStage();
+  const drawerHandle = useRef<HTMLButtonElement>(null);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Browser text scaling can grow the two clocks, place name, and credits independently.
@@ -135,6 +136,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
               <button
                 type="button"
                 className={styles.grab}
+                ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
                 aria-label={detent === "full" ? strings.panel.collapse : strings.panel.expand}
                 onClick={() => setDetent(NEXT_DETENT[detent])}
@@ -144,6 +146,8 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                   {detent === "full" ? strings.panel.less : strings.panel.more}
                 </span>
               </button>
+              {detent === "half" && <button type="button" className={styles.backToMap} aria-label={strings.panel.expandMap}
+                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap}</button>}
               <p className={styles.eyebrow}>{strings.panel.eyebrow}
                 {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
               </p>

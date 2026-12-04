@@ -129,4 +129,7 @@ test("opening the newspaper halfway keeps the radius clear of the phone zoom con
   const area = await visibleMap(page);
   const globe = await page.locator("#gl-first-paint").boundingBox();
   expect(globe?.height).toBeLessThanOrEqual(area.height);
+  await page.getByRole("button",{name:"Show more map"}).click();
+  await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","peek");
+  await expect(page.getByRole("button",{name:"Show more of the list"})).toBeFocused();
 });
