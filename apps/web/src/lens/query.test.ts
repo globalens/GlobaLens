@@ -220,6 +220,19 @@ test("only selected-language rows count toward headlines, copies and outlet coun
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+test("a published title template never displaces a real headline or counts as a loaded copy", async () => {
+  const rows = titleTables.decodeCityTitles(data,ref.rows);
+  const decoder = vi.spyOn(titleTables,"decodeCityTitles").mockReturnValue(rows.map(row => row.key === 2
+    ? {...row,title:"%%title%% | Synthetic Guide"} : row));
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  try {
+    const result = await new LensQuery(base,[entry],cap,() => vectors,fetcher,undefined,0).next(new AbortController().signal);
+    expect(result.rows.map(row => [row.title,row.copies,row.outlets])).toEqual([["Synthetic morning report",0,1]]);
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 test("area headers and requests respect language before and after the shared Arrow read", async () => {
   const root = new URL("../../e2e/fixtures/lens-feed/", import.meta.url);
   const pointer = JSON.parse(readFileSync(new URL("now.json", root), "utf-8"));

@@ -7,6 +7,7 @@ import { type LensCap } from "@globalens/lens/cap";
 import { findSelectedRow, selectPointRows, type SpatialSelection } from "@globalens/lens/selection";
 import type { SpatialReader } from "./spatial-reader";
 import { decodeCityTitles, decodeAreaTitles, type CityTitle } from "@globalens/lens/title-table";
+import { isTitleTemplate } from "./display-title";
 
 import { boundedBody, objectKey, readJson } from "../data/point-window-http";
 import { type WindowTitles } from "../data/point-window";
@@ -124,6 +125,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
 
   #add(rows: CityTitle[], selection?: CitySelection): void {
     for (const row of rows) {
+      if (isTitleTemplate(row.title)) continue;
       if (this.#language !== null && row.lang !== this.#language) continue;
       if (!this.#match(row.title,row.gloss?.text)) continue;
       if (selection) {

@@ -35,7 +35,7 @@ interface Selection {
 
 function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>("li a[href]")];
+  const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>(":scope > li > a[href]")];
   const i = links.indexOf(document.activeElement as HTMLAnchorElement);
   if (i < 0) return;
   const next = links[i + (event.key === "ArrowDown" ? 1 : -1)];

@@ -15,6 +15,13 @@ test("search rejects an invalid location or outbound scheme", async () => {
   await expect(searchWorld(root,"market",new AbortController().signal,fetcher)).rejects.toThrow("Invalid topic result");
 });
 
+test("search ignores archived title templates but keeps articles discussing template variables", async () => {
+  const article = {...row,title:"Market editors investigate the %%title%% publishing bug",key:2};
+  const fetcher:typeof fetch = async url => new Response(JSON.stringify(String(url).includes("terms-") ?
+    {market:[0,1]} : [{...row,title:"%%title%% | Synthetic Market"}, article]));
+  expect(await searchWorld(root,"market",new AbortController().signal,fetcher)).toEqual([article]);
+});
+
 test("intersects the entire query before limiting results and accepts a marked English line", async () => {
   const words = "one two three four five six seven eight ninth".split(" ");
   const posts:Record<string,Record<string,number[]>> = {};

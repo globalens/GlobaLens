@@ -1,4 +1,6 @@
 import {boundedBody, readJson} from "../data/point-window-http";
+import {publisherUrl} from "@globalens/ui";
+import {isTitleTemplate} from "../lens/display-title";
 
 export interface WorldHit {
   gloss?: {text:string;model:string;rough:boolean};
@@ -22,7 +24,7 @@ function hit(row:unknown):row is WorldHit {
     typeof gloss.text === 'string' && gloss.text.length > 0 && gloss.text.length <= 600 &&
     typeof gloss.model === 'string' && gloss.model.length > 0 && gloss.model.length <= 180 && typeof gloss.rough === 'boolean');
   return !!validGloss && typeof r.title === "string" && typeof r.outlet === "string" &&
-    (r.url === null || (typeof r.url === "string" && /^https?:\/\//i.test(r.url))) &&
+    (r.url === null || (typeof r.url === "string" && publisherUrl(r.url) !== null)) &&
     typeof r.latitude === "number" && Math.abs(r.latitude) <= 90 &&
     typeof r.longitude === "number" && Math.abs(r.longitude) <= 180 &&
     Number.isSafeInteger(r.language) && Number.isSafeInteger(r.iv) && Number.isSafeInteger(r.key);
@@ -57,7 +59,7 @@ export async function searchWorld(root:string, query:string, signal:AbortSignal,
     const data = await chunks.get(part);
     if (!Array.isArray(data) || !hit(data[id%64])) throw new Error("Invalid topic result");
     const row = data[id%64] as WorldHit;
-    result.push(row);
+    if (!isTitleTemplate(row.title)) result.push(row);
   }
   return result;
 }

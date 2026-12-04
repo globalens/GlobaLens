@@ -1,5 +1,5 @@
 import type { CityTitle } from "@globalens/lens/title-table";
-import { LANGS, type OutletCopies } from "@globalens/ui";
+import { LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
 export interface RankedTitle extends CityTitle {
   proximity: number;
@@ -16,23 +16,19 @@ interface Group {
   proximity: number;
   count: number;
   languages: Set<number>;
-  outlets: Map<string, OutletCopies>;
+  outlets: Map<string, Omit<OutletCopies,"original"> & { linked?: {row: CityTitle; href: string} }>;
   words: string[];
   anchors: Set<string>;
 }
 
-function articleUrl(raw: string | null): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (!["http:", "https:"].includes(url.protocol) || url.pathname === "/") return null;
-    url.hash = "";
-    for (const key of [...url.searchParams.keys()]) {
-      if (/^(utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
-    }
-    url.searchParams.sort();
-    return url.href;
-  } catch { return null; }
+function articleUrl(url: URL | null): string | null {
+  if (!url || url.pathname === "/") return null;
+  url.hash = "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  return url.href;
 }
 
 const english = LANGS.findIndex(language => language.tag === "en");
@@ -77,7 +73,9 @@ export class StoryGroups {
     const id = row.iv + "/" + row.key;
     if (this.#identities.has(id)) return;
     this.#identities.add(id);
-    const url = articleUrl(row.url);
+    const published = publisherUrl(row.url);
+    const href = published?.href;
+    const url = articleUrl(published);
     const urlKey = url && "url:" + url;
     const hashKey = "hash:" + row.hash;
     const englishTitle = row.lang === english ? row.title : row.gloss && !row.gloss.rough ? row.gloss.text : null;
@@ -131,9 +129,13 @@ export class StoryGroups {
     }
     const outlet = row.outlet.trim();
     const previous = group.outlets.get(outlet);
+    // Keep the newest usable original per named source. Counts include its other matching rows.
+    const linked = outlet && href && url && (!previous?.linked || newest(row, previous.linked.row) < 0)
+      ? {row, href} : previous?.linked;
     group.outlets.set(outlet, {
       outlet, count:(previous?.count ?? 0) + 1,
       firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
+      ...(linked && {linked}),
     });
   }
 
@@ -142,7 +144,9 @@ export class StoryGroups {
       ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
-        b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))}),
+        b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))
+        .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
+          lang:langByIndex(linked.row.lang)?.tag ?? "und"}} : copy)}),
     }));
     const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
       (mentionsPlace(row.title) || (row.gloss && !row.gloss.rough && mentionsPlace(row.gloss.text)))) : []);

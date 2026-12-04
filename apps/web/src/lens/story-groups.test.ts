@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { CityTitle } from "@globalens/lens/title-table";
+import { LANGS } from "@globalens/ui";
 import { StoryGroups } from "./story-groups";
 
 function story(key: number, title: string, outlet = "one.example", extra: Partial<CityTitle> = {}): CityTitle {
@@ -38,6 +39,22 @@ test("the same article URL in two languages is one group, but homepage links are
   news.add(story(4, "Next update", "one.example", {url:"https://one.example/"}));
   expect(news.ranked()).toHaveLength(3);
   expect(news.ranked().find(r => r.copies)).toMatchObject({languages:[1,2],copies:1});
+});
+
+test("each named publisher keeps its newest usable original without changing the counts", () => {
+  const news = new StoryGroups();
+  const original = "Bridge reopens after repairs";
+  news.add(story(3,original,"one.example",{hash:"same",lang:0,url:"https://one.example/article?utm_medium=feed#section"}));
+  news.add(story(2,original,"one.example",{hash:"same",url:"https://one.example/older"}));
+  news.add(story(4,original,"one.example",{hash:"same",url:"https://one.example/"}));
+  news.add(story(5,"افتتاح الجسر بعد الإصلاحات","two.example",{hash:"same",lang:LANGS.findIndex(lang => lang.tag === "ar"),url:"http://two.example/story"}));
+  news.add(story(6,original,"bad.example",{hash:"same",url:"https://bad.example@elsewhere.example/story"}));
+  expect(news.ranked()[0]).toMatchObject({outlets:3,copies:4});
+  expect(news.ranked()[0]?.byOutlet).toEqual([
+    {outlet:"one.example",count:3,firstAt:120_000,original:{href:"https://one.example/article?utm_medium=feed#section",title:original,lang:"en"}},
+    {outlet:"two.example",count:1,firstAt:300_000,original:{href:"http://two.example/story",title:"افتتاح الجسر بعد الإصلاحات",lang:"ar"}},
+    {outlet:"bad.example",count:1,firstAt:360_000},
+  ]);
 });
 
 test("a local story leads wider regional coverage, even with more distant outlets", () => {

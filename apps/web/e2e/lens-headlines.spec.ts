@@ -55,6 +55,15 @@ test("settling shows linked city titles and leaves country titles behind their g
   for (const outlet of ["first.example","second.example"]) {
     await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
   }
+  const originals = copies.locator("..").getByRole("link",{name:"Synthetic city dispatch",exact:true});
+  await expect(originals).toHaveCount(2);
+  for (const [index, href] of ["https://first.example/example/1","https://second.example/example/2"].entries()) {
+    const original = originals.nth(index);
+    await expect(original).toBeVisible();
+    await expect(original).toHaveAttribute("href",href);
+    await expect(original).toHaveAttribute("lang","en");
+    await expect(original).toHaveAttribute("dir","ltr");
+  }
   await expect(copies.locator("..").locator("time")).toHaveCount(2);
   const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
   expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);

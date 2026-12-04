@@ -15,3 +15,4 @@ export { dataAgeLabel } from "./strings";
 export { costCopy } from "./cost-strings";
 export { statsCopy } from "./stats-strings";
 export { readerStrings } from "./reader-strings";
+export { publisherUrl } from "./publisher-url";

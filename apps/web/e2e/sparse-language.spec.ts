@@ -43,7 +43,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(region.locator("li a")).toHaveCount(0);
   await region.getByRole("button",{name:"Load older"}).click();
   await expect(region.getByRole("link",{name:"تقرير تجريبي"})).toHaveAttribute("lang","ar");
-  const title = region.getByRole("link", {name:"تقرير تجريبي"});
+  const title = region.getByRole("link", {name:"تقرير تجريبي"}).and(region.locator("li > a"));
   await expect(title).toHaveAttribute("dir", "rtl");
   const copies = region.locator("summary").filter({hasText:"+2 copies · 2 outlets"});
   await copies.click();
@@ -54,6 +54,12 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(firstOutlet).toContainText("× 2 · first");
   await expect(firstOutlet.locator("time")).toHaveAttribute("datetime", "2026-11-29T23:38:00.000Z");
   await expect(title).toHaveCount(1);
+  const originals = copies.locator("..").getByRole("link",{name:"تقرير تجريبي",exact:true});
+  await expect(originals).toHaveCount(2);
+  for (const original of await originals.all()) {
+    await expect(original).toHaveAttribute("lang","ar");
+    await expect(original).toHaveAttribute("dir","rtl");
+  }
   await page.keyboard.press("1");
   await expect(region).toHaveAttribute("data-language", "en");
   await expect(region.getByRole("term")).toHaveCount(0);

@@ -1,6 +1,6 @@
 "use client";
 
-import { directionOf, langByIndex, strings, readerStrings } from "@globalens/ui";
+import { directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useRef, useState } from "react";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
@@ -43,7 +43,7 @@ export function MapStory({base, point, pinned, focusClose, close}: {
   const lang = langByIndex(row?.lang ?? -1)?.tag ?? "und";
   const dir = directionOf(lang);
   const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
-  const link = row?.url && /^https?:\/\//i.test(row.url) ? row.url : null;
+  const link = publisherUrl(row?.url)?.href;
   return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}
     onKeyDown={focusClose ? event => {
       if (event.key === "Escape") {

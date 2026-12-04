@@ -126,7 +126,9 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .breakdown dl { margin: 4px 0 0; }
 .source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-block: 3px; }
 .source dt { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-2); }
-.source dd { margin: 0; }
+.source dd { margin: 0; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.sourceLink { display: block; color: inherit; font: var(--type-caption); text-decoration: underline; padding-block: 2px; }
+.sourceLink:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 
 .lead {display:block; font:var(--type-caption); letter-spacing:.06em; margin-block-end:5px;}
 .gloss {color:inherit; font:var(--type-body); line-height:1.4; margin:5px 0;}
