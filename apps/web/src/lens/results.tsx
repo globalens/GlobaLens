@@ -166,7 +166,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
-  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language), [view.entries, areaCodes, view.language]);
+  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
@@ -181,6 +181,7 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
       {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
+      {!topic && groups.length > 0 && <p className={styles.broader}>{copy.areaScope}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
@@ -191,9 +192,9 @@ export function LensResults<T extends TitleEntry>({areaCodes, ...view}: LensResu
               if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
-              <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count.toLocaleString()}</span>}
+              <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count > 0 ? group.count.toLocaleString() : copy.olderGroup}</span>}
             </button>
-            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
           </div>
         );
       })}

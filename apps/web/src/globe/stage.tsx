@@ -36,7 +36,7 @@ export function GlobeStage() {
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
-    for (const entry of windowData?.entries ?? []) {
+    for (const entry of windowData?.entries.slice(0,windowData.sharedEntryCount) ?? []) {
       const areas = entry.data.areas;
       for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0 && (language === null || areas.lang[i] === language)) count += areas.n[i] as number;
     }

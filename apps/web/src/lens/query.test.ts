@@ -245,6 +245,9 @@ test("area headers and requests respect language before and after the shared Arr
   };
   const e = {data:{ ...entry.data, areas }, titles:{kind:"unit" as const, index}};
   expect(areaGroups([e], [country], 15)).toEqual([{...country,count:5}]);
+  expect(areaGroups([e,e], [country], 15, 1)).toEqual([{...country,count:5}]);
+  // A place present only in the extra desktop intervals remains available on request.
+  expect(areaGroups([e], [country], 15, 0)).toEqual([{...country,count:0}]);
   expect(areaGroups([e], [country], 7)).toEqual([]);
   const fetcher = vi.fn<typeof fetch>(async () =>
     new Response(new Uint8Array(readFileSync(new URL(index.country.key, root)))));
