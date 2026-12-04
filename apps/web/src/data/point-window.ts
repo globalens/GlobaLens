@@ -55,7 +55,7 @@ interface LoadOptions<T> {
   maxPoints: number;
   signal: AbortSignal;
   previous?: PointWindow<T> | null | undefined;
-  decode: (bytes: Uint8Array, ref: WindowPointRef) => T;
+  decode: (bytes: Uint8Array, ref: WindowPointRef) => T | Promise<T>;
   fetcher?: typeof fetch;
 }
 
@@ -299,7 +299,8 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
       else {
         const bytes = await read(ref.key, ref.bytes);
         if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
-        data = decode(bytes, ref);
+        data = await decode(bytes, ref);
+        signal.throwIfAborted();
       }
       const entry = {ref, stamps, titles, data};
       cache.set(ref.key, entry);

@@ -1,3 +1,4 @@
+import {decodeLocally,openPointDecoder} from "../data/point-decoder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 import { decodeUnitVectors } from "@globalens/lens/cap";
@@ -55,15 +56,15 @@ export function useCoverage(now: NowDoc | null) {
       const signal = AbortSignal.any([abort.signal, request.signal]);
       const current = ++version;
       setFailed(false);
+      const decoder = media.matches && !previous.current
+        ? openPointDecoder(signal,(shard,buffer) => vectors.set(shard,buffer)) : null;
       try {
         const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
         if (!base) throw new Error("unconfigured data plane");
-        const [{loadPointWindow, PHONE_POINT_LIMIT}, {decodePointShard}] = await Promise.all([
-          import("../data/point-window"), import("@globalens/lens/point-shard"),
-        ]);
+        const {loadPointWindow, PHONE_POINT_LIMIT} = await import("../data/point-window");
         const next = await loadPointWindow({
           base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
-          maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decodePointShard,
+          maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decoder?.decode ?? decodeLocally,
         });
         if (signal.aborted || current !== version) return;
         // Validate and normalize before publishing a window for queries or rendering.
@@ -72,7 +73,7 @@ export function useCoverage(now: NowDoc | null) {
         setSnapshot({windowData: next, now: pointer});
       } catch {
         if (!signal.aborted && current === version) setFailed(true);
-      }
+      } finally { decoder?.close(); }
     }
 
     void load();
