@@ -174,10 +174,13 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
           } else {
             const ref = reference(group.locator.ref, "index");
             let bytes = this.#cache?.get("index", ref);
+            // The opening shows the same edition and ordering in a fresh tab and after Back.
+            // Warm objects still avoid the request. Their size counts toward the opening page.
+            if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
+            if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
+            if (bytes && !this.#initialRead) remaining -= bytes.length;
             if (!bytes) {
               // Fetch decompresses JSON; the producer declares its decoded body length.
-              if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-              if (ref.bytes > remaining) break;
               const fetcher = this.#fetch;
               const response = await fetcher(new URL(ref.key, this.#base).href, {
                 credentials: "omit", redirect: "error",
@@ -198,10 +201,15 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         }
         // Return immediately usable rows whenever an eligible complete object fits this step.
         const kind = group.selection.kind;
-        const fit = group.refs.findIndex(ref => this.#cache?.has(kind, ref) || ref.bytes - this.#reader(ref).received <= remaining);
+        const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
         const i = Math.max(fit, 0);
         const ref = group.refs[i] as Ref;
-        const bytes = this.#cache?.get(kind, ref) ?? await read(ref);
+        const cached = this.#cache?.get(kind, ref);
+        if (cached && !this.#initialRead) {
+          if (cached.length > remaining) break;
+          remaining -= cached.length;
+        }
+        const bytes = cached ?? await read(ref);
         if (!bytes) break;
         // A complete but corrupt response can be fetched again on Retry. Only validated
         // bytes enter the shared cache; partial reads remain private to this query.

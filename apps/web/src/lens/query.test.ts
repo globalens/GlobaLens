@@ -137,10 +137,15 @@ test("charges the hourly index and a busy title shard to the same step, then res
       status: 206, headers: { "Content-Range": `bytes ${start}-${end}/${data.length}` },
     });
   });
-  const query = new LensQuery(base, [hourly], cap, () => vectors, fetcher);
+  const cache = new TitleCache(base);
+  const revisit = () => new LensQuery(base, [hourly], cap, () => vectors, fetcher, undefined, null, cache);
+  const query = revisit();
   const signal = new AbortController().signal;
   expect(await query.next(signal)).toEqual({ rows: [], more: true });
   expect((await query.next(signal)).rows.map(r => r.key)).toEqual([1, 3]);
+  const warmed = revisit();
+  expect(await warmed.next(signal)).toEqual({ rows: [], more: true });
+  expect((await warmed.next(signal)).rows.map(r => r.key)).toEqual([1, 3]);
   expect(ranges).toEqual(["bytes=0-4", `bytes=5-${data.length - 1}`]);
 });
 
