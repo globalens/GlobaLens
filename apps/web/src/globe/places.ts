@@ -49,7 +49,7 @@ const cityVectors = cities.map(([, , lon, lat]) => [Math.cos(lat*radians)*Math.c
 
 /** Only name a city when a settled point is actually near its published coordinates.
  * Small coastal cities can disappear from the low-zoom polygon tiles. */
-export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): Place | null {
+export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): (Place & {city: string; country: string}) | null {
   const x = Math.cos(latitude*radians)*Math.cos(longitude*radians);
   const y = Math.cos(latitude*radians)*Math.sin(longitude*radians), z = Math.sin(latitude*radians);
   let best = Math.cos(radiusKm / 6371);
@@ -58,5 +58,5 @@ export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): 
     const dot = cx*x + cy*y + cz*z;
     if (dot > best) { best = dot; winner = cities[index]; }
   });
-  return winner ? display(winner) : null;
+  return winner ? {...display(winner), city:winner[0], country:winner[1]} : null;
 }

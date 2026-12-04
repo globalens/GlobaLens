@@ -137,12 +137,16 @@ export class StoryGroups {
     });
   }
 
-  ranked(): RankedTitle[] {
-    return [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
+  ranked(mentionsPlace?: (text: string) => boolean): RankedTitle[] {
+    const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
       ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
         b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))}),
-    })).sort((a,b) => a.proximity - b.proximity || b.outlets - a.outlets || newest(a,b));
+    }));
+    const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
+      (mentionsPlace(row.title) || (row.gloss && !row.gloss.rough && mentionsPlace(row.gloss.text)))) : []);
+    return rows.sort((a,b) => a.proximity - b.proximity || Number(named.has(b)) - Number(named.has(a)) ||
+      b.outlets - a.outlets || newest(a,b));
   }
 }

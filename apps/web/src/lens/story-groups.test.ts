@@ -66,3 +66,15 @@ test("an approved English gloss can match a complete, distinctive English origin
   news.add(story(3,"Otra noticia de prueba","tres.example",{lang:3,gloss:{text:title,model:"test",rough:true,source:"mt"}}));
   expect(news.ranked().map(r => r.languages)).toEqual([[0,2],[3]]);
 });
+
+test("a geographic title or approved gloss leads its band without admitting or changing any groups", () => {
+  const news = new StoryGroups();
+  const gloss = {text:"Road reopens in Tokyo",model:"test",source:"mt" as const,rough:false};
+  news.add(story(1, "First report", "one.example", {gloss}), 0, 3);
+  news.add(story(2, "Second report", "two.example", {gloss:{...gloss,rough:true}}), 0, 0);
+  news.add(story(3, "Third report", "tokyo.example"), 0, 0);
+  news.add(story(4, "Power cut in Tokyo"), 1, 80);
+  const rows = news.ranked(text => text.includes("in Tokyo"));
+  expect(rows.map(r => r.key)).toEqual([1,3,2,4]);
+  expect(rows.map(r => r.hash).sort()).toEqual(news.ranked().map(r => r.hash).sort());
+});
