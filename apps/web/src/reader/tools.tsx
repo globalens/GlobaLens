@@ -13,7 +13,8 @@ type Tool = "search" | "timeline" | "share";
 const names = {search:copy.searchTitle,timeline:copy.time,share:copy.shareView} as const;
 
 export function ReaderTools() {
-  const {settled,view,shared,pickedStory,coverage,detent,setDetent} = useGlobeStage();
+  const {settled,view,shared,pickedStory,coverage,detent,suspendNewspaper} = useGlobeStage();
+  const {selection} = coverage;
   const playback = useDayPlayback(coverage);
   const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
@@ -25,14 +26,24 @@ export function ReaderTools() {
   const popup = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const timelineReturn = useRef<{selection:typeof selection; restore:NonNullable<ReturnType<typeof suspendNewspaper>>} | null>(null);
+  const restoreTimelineDrawer = useCallback(() => {
+    const saved = timelineReturn.current;
+    timelineReturn.current = null;
+    if (saved?.selection === selection) return saved.restore();
+  },[selection]);
+  useEffect(() => {
+    if (timelineReturn.current?.selection !== selection) timelineReturn.current = null;
+  },[selection]);
   const close = useCallback(() => {
     dismissWorldSearch();
     if (!popup.current?.open) return;
+    restoreTimelineDrawer();
     popup.current.close();
     setTool(null);
     // Native close is queued. Restore now so a later click or keyboard focus wins.
     opener.current?.focus({preventScroll:true});
-  },[]);
+  },[restoreTimelineDrawer]);
   function open(next:Tool, trigger:HTMLElement) {
     setResume(null);
     if (playback.playing) {
@@ -40,6 +51,7 @@ export function ReaderTools() {
       if (next === "timeline" && tool !== "timeline") return;
     }
     if (tool === next) { close(); return; }
+    const shareDrawer = tool === "timeline" ? (restoreTimelineDrawer() ?? detent) : detent;
     if (next === "share") {
       const link = new URL(location.href);
       if (settled) withCamera(link,settled);
@@ -52,10 +64,13 @@ export function ReaderTools() {
         const pass = coverage.shownNow && passKey(coverage.shownNow.manifest);
         if (pass) link.searchParams.set("pass",pass);
       }
-      withReaderState(link, detent, pickedStory);
+      withReaderState(link, shareDrawer, pickedStory);
       setUrl(link.href); setCopied(false);
     }
-    if (next === "timeline" && detent !== "peek" && matchMedia("(max-width:767px) and (orientation:portrait)").matches) setDetent("peek");
+    if (next === "timeline" && detent !== "peek" && matchMedia("(max-width:767px) and (orientation:portrait)").matches) {
+      const restore = suspendNewspaper();
+      if (restore) timelineReturn.current = {selection,restore};
+    }
     opener.current = trigger;
     if (popup.current?.open) {
       pending.current = next;
@@ -75,8 +90,8 @@ export function ReaderTools() {
     const key = (event:KeyboardEvent) => {
       const dialog = popup.current;
       if (event.key === "Escape" && !event.defaultPrevented && dialog?.open && dialog.dataset.tool === "timeline") {
-        dialog.close();
-        setTool(null);
+        event.preventDefault();
+        close();
         return;
       }
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.isComposing) {
@@ -90,6 +105,7 @@ export function ReaderTools() {
       }
     };
     const restore = (event:PopStateEvent) => {
+      timelineReturn.current = null;
       const saved = worldSearchReturn(event.state);
       setResume(saved);
       if (saved) {
@@ -110,7 +126,7 @@ export function ReaderTools() {
       window.removeEventListener("popstate",restore);
       window.removeEventListener("keydown",key);
     };
-  },[setPlaying]);
+  },[setPlaying,close]);
   return <nav className={styles.tools} aria-label={copy.tools}>
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
       id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup={name === "timeline" && playback.playing && !tool ? undefined : "dialog"}
@@ -132,7 +148,10 @@ export function ReaderTools() {
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
         {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} done={close}/></Suspense>}
-        {tool === "timeline" && <Timeline playback={playback} onPlay={() => {if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();}}/>}
+        {tool === "timeline" && <Timeline playback={playback} onPlay={() => {
+          timelineReturn.current = null;
+          if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();
+        }}/>}
         {tool === "share" && <><p>{copy.shareHelp}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
           <button type="button" onClick={async () => {
             try {await navigator.clipboard.writeText(url); setCopied(true);}

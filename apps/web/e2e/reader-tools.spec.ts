@@ -218,6 +218,84 @@ test("the static reader names a city chosen in Search and restores it from a lin
   await expect(city).toBeVisible();
 });
 
+test("dismissing phone Timeline restores the previous drawer and reading position", async ({page}, info) => {
+  test.skip(!info.project.name.endsWith("phone"), "uses the portrait newspaper drawer");
+  await page.setViewportSize({width:320,height:568});
+  const pointer = new URL("./fixtures/reader-scripts/now.json",import.meta.url);
+  await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
+  const drawer = page.locator("[data-detent]");
+  const paper = page.getByRole("complementary", {name:"In the Lens"});
+  const list = paper.getByRole("group", {name:"In the Lens", exact:true});
+  const offset = () => list.evaluate(el => el.scrollTop);
+  const timeline = page.getByRole("button", {name:"Timeline", exact:true});
+  const dialog = page.getByRole("dialog");
+
+  for (const [detent, dismiss] of [["full","Close"],["half","Escape"],["full","Timeline"],["half","Share"]] as const) {
+    await page.goto(`/?ll=20,30&drawer=${detent}`);
+    await expect(drawer).toHaveAttribute("data-detent", detent);
+    await expect(list.locator("li a[lang=th]")).toBeAttached();
+    const position = await list.evaluate(el => {el.scrollTop = 180; return el.scrollTop;});
+    expect(position).toBeGreaterThan(0);
+    await timeline.click();
+    await expect(drawer).toHaveAttribute("data-detent","peek");
+    if (dismiss === "Escape") {
+      await timeline.focus();
+      await page.keyboard.press("Escape");
+    } else if (dismiss === "Close") await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    else await page.getByRole("button",{name:dismiss,exact:true}).click();
+
+    if (dismiss === "Share") {
+      await expect(dialog).toHaveAccessibleName("Share this view");
+      const link = new URL(await dialog.getByRole("textbox", {name:"View link"}).inputValue());
+      expect(link.searchParams.get("drawer")).toBe(detent);
+      await page.keyboard.press("Escape");
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(drawer).toHaveAttribute("data-detent",detent);
+    await expect.poll(offset).toBe(position);
+    if (dismiss !== "Share") await expect(timeline).toBeFocused();
+  }
+});
+
+test("Timeline never restores the old drawer over a new edition, drawer choice or history entry", async ({page}, info) => {
+  test.skip(!info.project.name.endsWith("phone"), "uses the portrait newspaper drawer");
+  const drawer = page.locator("[data-detent]");
+  const timeline = page.getByRole("button", {name:"Timeline", exact:true});
+  const dialog = page.getByRole("dialog");
+  const finish = async () => {
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+  };
+
+  await page.goto("/?ll=20,30&drawer=full");
+  await expect(drawer).toHaveAttribute("data-detent","full");
+  await timeline.click();
+  await expect(drawer).toHaveAttribute("data-detent","peek");
+  await dialog.getByRole("combobox", {name:"Coverage window"}).selectOption("6");
+  await finish();
+  await expect(drawer).toHaveAttribute("data-detent","peek");
+  await expect(page).toHaveURL(/span=6/);
+
+  await page.getByRole("button", {name:"Read headlines",exact:true}).click();
+  await expect(drawer).toHaveAttribute("data-detent","full");
+  await timeline.click();
+  await expect(drawer).toHaveAttribute("data-detent","peek");
+  await page.getByRole("button", {name:/Half page.*Show more/}).press("Enter");
+  await finish();
+  await expect(drawer).toHaveAttribute("data-detent","half");
+
+  await timeline.click();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    const next = new URL(location.href);
+    next.searchParams.delete("drawer");
+    history.pushState(history.state,"",next);
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(drawer).toHaveAttribute("data-detent","peek");
+});
+
 test("phone playback advances after revealing the globe and pauses from the masthead",async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   const root = new URL("./fixtures/lens-feed/",import.meta.url);
@@ -247,8 +325,14 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await duration.selectOption("6");
   await expect(page.getByRole("dialog").locator("[data-in-window]")).toHaveCount(2);
   await page.getByRole("button",{name:"Latest edition",exact:true}).click();
+  const drawer = page.locator("[data-detent]");
+  await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+  await page.getByRole("button",{name:"Read headlines",exact:true}).click();
+  await expect(drawer).toHaveAttribute("data-detent","full");
+  await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await page.getByRole("button",{name:"Play the day",exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(drawer).toHaveAttribute("data-detent","peek");
   await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});
   await expect(page.locator("#data-clock-summary").getByText("Archive",{exact:false})).toBeVisible();
   const pause = page.getByRole("button",{name:"Pause replay",exact:true});
