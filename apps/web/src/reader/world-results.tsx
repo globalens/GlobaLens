@@ -2,15 +2,13 @@ import {directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
 import {useEffect,useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {nearbyCity} from "../globe/places";
-import {HOUR} from "./edition";
 import {searchWorld,type WorldHit} from "./world-search";
-import {selectTopic} from "./use-topic";
 import styles from "./tools.module.css";
 
 export function WorldResults({root,query,done}:{root:string;query:string;done:()=>void}) {
   const [rows,setRows] = useState<WorldHit[] | null>(null);
   const [failed,setFailed] = useState(false);
-  const {coverage,goToPlace,selectLanguage} = useGlobeStage();
+  const {goToPlace} = useGlobeStage();
   useEffect(() => {
     const abort = new AbortController();
     setRows(null); setFailed(false);
@@ -33,8 +31,6 @@ export function WorldResults({root,query,done}:{root:string;query:string;done:()
         <span lang={lang} dir={dir}>{title}</span>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? copy.roughMt : copy.mt}</small></p>}
       <div><bdi>{row.outlet}</bdi><button type="button" onClick={() => {
-        selectTopic(""); selectLanguage(null);
-        coverage.selectEdition({at:Math.floor(row.iv/4)*HOUR,span:1});
         goToPlace(row.longitude,row.latitude,{iv:row.iv,key:row.key}); done();
       }}>{copy.locate} · <bdi>{destination}</bdi></button></div>
     </li>;

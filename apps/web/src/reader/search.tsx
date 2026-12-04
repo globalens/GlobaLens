@@ -19,7 +19,7 @@ export function Search({done}: {done:()=>void}) {
   const text = cleanTopic(query);
   const places = useMemo(() => searchPlaces(text), [text]);
   function choosePlace(place: {longitude:number;latitude:number}) {
-    selectTopic(""); goToPlace(place.longitude,place.latitude); done();
+    goToPlace(place.longitude,place.latitude); done();
   }
   function findTopic() {
     if (!text) return;

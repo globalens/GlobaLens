@@ -14,6 +14,8 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
+import {latestEdition, readEdition} from "../reader/edition";
+import {frozenView} from "../reader/share";
 import {useTopic} from "../reader/use-topic";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
@@ -48,10 +50,15 @@ export function GlobeStage() {
     ? topicPage.rows : noEntries;
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   useEffect(() => {
-    if (requestedStory && runtime && webgl === "ready" && windowData && runtime.showStory(requestedStory.id, requestedStory.keepCamera)) {
-      clearStoryRequest();
-    }
-  },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest]);
+    if (!requestedStory || !runtime || webgl !== "ready" || !windowData) return;
+    // History listeners can run in different React commits. Keep the request until the
+    // point window belongs to the destination, even if the old window also contains that ID.
+    const url = new URL(location.href);
+    const target = readEdition(url), shown = windowData.selection ?? latestEdition;
+    if (target.at !== shown.at || target.span !== shown.span ||
+        frozenView(url) !== (coverage.shownNow?.frozen ?? null)) return;
+    if (runtime.showStory(requestedStory.id, requestedStory.keepCamera)) clearStoryRequest();
+  },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest,coverage.shownNow]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);

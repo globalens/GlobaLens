@@ -3,7 +3,7 @@ import {readerStrings as copy} from "@globalens/ui";
 import {lazy, Suspense, useCallback, useEffect, useRef, useState} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {withCamera} from "../globe/view-state";
-import {passKey} from "./share";
+import {passKey, withReaderState} from "./share";
 import {Timeline,useDayPlayback} from "./timeline";
 import styles from "./tools.module.css";
 
@@ -42,10 +42,7 @@ export function ReaderTools() {
         const pass = coverage.shownNow && passKey(coverage.shownNow.manifest);
         if (pass) link.searchParams.set("pass",pass);
       }
-      if (pickedStory) link.searchParams.set("story",pickedStory.iv + "." + pickedStory.key);
-      else link.searchParams.delete("story");
-      if (detent !== "peek") link.searchParams.set("drawer",detent);
-      else link.searchParams.delete("drawer");
+      withReaderState(link, detent, pickedStory);
       setUrl(link.href); setCopied(false);
     }
     if (next === "timeline" && detent !== "peek" && matchMedia("(max-width:767px) and (orientation:portrait)").matches) setDetent("peek");

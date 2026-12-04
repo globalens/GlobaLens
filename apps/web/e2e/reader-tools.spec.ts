@@ -45,8 +45,16 @@ test("worldwide topic search opens a mapped story outside the current ring", asy
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   await results.getByRole("button",{name:"Explore this location"}).click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"})
-    .getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  const pinned = page.getByRole("complementary",{name:"Place tagged by GDELT"})
+    .getByRole("link",{name:"Synthetic city dispatch"});
+  await expect(pinned).toBeVisible();
+  const destination = page.url();
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBe("-35,140");
+  await expect(pinned).toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL(destination);
+  await expect(pinned).toBeVisible();
 });
 
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
@@ -120,6 +128,10 @@ test("the static reader names a city chosen in Search and restores it from a lin
   const city = page.getByRole("heading",{name:"Paris, France",exact:true});
   await expect(city).toBeVisible();
   await expect(page.locator("#gl-first-paint")).toHaveAttribute("src",/e000\.svg$/);
+  await page.goBack();
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toHaveCount(1);
+  await page.goForward();
+  await expect(city).toBeVisible();
   await page.reload();
   await expect(city).toBeVisible();
 });
@@ -174,4 +186,55 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
       expect(paper && controls.y + controls.height <= paper.y + 1).toBe(true);
     }
   }
+});
+
+test("a place search leaves the opening newspaper behind it and Forward restores the destination", async ({page}) => {
+  await page.goto("/");
+  const original = page.getByRole("link",{name:"Synthetic city dispatch"});
+  await expect(original).toHaveCount(1);
+  const openingLength = await page.evaluate(() => history.length);
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("Tokyo");
+  await page.getByRole("button",{name:"Tokyo, Japan"}).click();
+  await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
+  await expect(original).toHaveCount(0);
+  expect(await page.evaluate(() => history.length)).toBe(openingLength + 1);
+  const destination = page.url();
+  await page.goBack();
+  await expect(original).toHaveCount(1);
+  await page.goForward();
+  await expect(page).toHaveURL(destination);
+  await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
+  await expect(original).toHaveCount(0);
+  // Selecting the current place again is a no-op for history.
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("Tokyo");
+  await page.getByRole("button",{name:"Tokyo, Japan"}).click();
+  expect(await page.evaluate(() => history.length)).toBe(openingLength + 1);
+  await page.getByRole("region",{name:"Interactive globe"}).press("ArrowLeft");
+  await expect(page).not.toHaveURL(destination);
+  expect(await page.evaluate(() => history.length)).toBe(openingLength + 1);
+});
+
+test("place history keeps the preceding language, topic, drawer and shared aperture", async ({page}) => {
+  await page.goto("/?ll=20,30&r=35&lang=es&q=dispatch&drawer=half#reader");
+  const region = page.getByRole("region",{name:"Headlines in the Lens"});
+  await expect(region).toHaveAttribute("data-language","es");
+  const before = page.url();
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("Tokyo");
+  await page.getByRole("button",{name:"Tokyo, Japan"}).click();
+  await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.has("q")).toBe(false);
+  await page.keyboard.press("1");
+  await expect(region).toHaveAttribute("data-language","en");
+  await page.goBack();
+  await expect(page).toHaveURL(before);
+  await expect(region).toHaveAttribute("data-language","es");
+  await expect(page.getByRole("button",{name:"Clear topic"})).toBeVisible();
+  await expect(page.locator("[data-detent=half]")).toHaveCount(1);
+  await page.goForward();
+  await expect(page.getByRole("heading",{name:"Tokyo, Japan"})).toBeVisible();
+  await expect(region).toHaveAttribute("data-language","en");
+  await expect(page.getByRole("button",{name:"Clear topic"})).toHaveCount(0);
 });

@@ -23,3 +23,14 @@ export function passKey(manifest:string): string | null {
 export function frozenView(url:URL) {
   return editionKey(url) ?? sharedPass(url);
 }
+
+/** Store the visible newspaper and map selection using the public share-link fields. */
+export function withReaderState(url:URL, drawer:"peek"|"half"|"full", story:{iv:number;key:number} | null) {
+  const fields = {story:story ? story.iv + "." + story.key : null, drawer:drawer === "peek" ? null : drawer};
+  for (const [key, value] of Object.entries(fields)) {
+    // Avoid re-encoding unrelated parameters of the entry being left.
+    if (url.searchParams.get(key) === value) continue;
+    if (value === null) url.searchParams.delete(key);
+    else url.searchParams.set(key, value);
+  }
+}

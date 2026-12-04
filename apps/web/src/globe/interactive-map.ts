@@ -297,7 +297,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     inspect(null, false);
     restore();
   };
-  window.addEventListener("popstate", restoreHistory);
   const resize = new ResizeObserver(align);
   resize.observe(viewport);
   if (stage) resize.observe(stage);
@@ -394,6 +393,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   };
   map.getCanvas().addEventListener("keydown", keyboard);
   return {
+    restoreHistory,
     setTopicRows,
     setOpening(longitude: number, latitude: number) {
       if (navigationStarted || readView(new URL(location.href)).center) return;
@@ -447,7 +447,6 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   }, destroy() {
     resize.disconnect();
     compact.removeEventListener("change", align);
-    window.removeEventListener("popstate", restoreHistory);
     window.clearTimeout(hoverTimer);
     marker?.remove();
     map.getCanvas().removeEventListener("mouseleave",clearHover);
