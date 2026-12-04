@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { nowJson, serveNow, visibleMap, warmPixelsAt } from "./support";
 
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
@@ -113,6 +113,50 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   const headlines = page.getByRole("region",{name:"Headlines in the Lens"});
   await expect(headlines.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
+
+for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], [390, 844, 20, "above"]] as const) {
+  test(`the low-detail notice leaves the ${placement}-marker phone card reachable at ${width}px`, async ({page}, info) => {
+    test.skip(info.project.name !== "phone", "the phone card has a compact layout");
+    await page.setViewportSize({width, height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.route("https://tiles.openfreemap.org/**", route => route.abort());
+    await page.goto(`/?ll=${latitude},30&r=32`);
+    const warning = "Showing the low-detail map.";
+    await expect(page.getByText(warning, {exact:true})).toBeVisible({timeout:15_000});
+    await page.getByRole("button", {name:"Read headlines", exact:true}).tap();
+    await page.getByRole("button", {name:/Show on map/}).first().tap();
+
+    const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    await expect(card).toBeVisible();
+    await expect(card.locator("..")).toHaveAttribute("data-pin-card", placement);
+    const hit = (target: Locator) => target.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    const close = card.getByRole("button", {name:"Close map headline"});
+    const title = card.getByRole("link", {name:"Synthetic city dispatch"});
+    const notice = card.getByText(warning, {exact:true});
+    await expect(notice).toBeAttached();
+    for (const target of [title, notice, close]) {
+      await target.scrollIntoViewIfNeeded();
+      await expect.poll(() => hit(target)).toBe(true);
+    }
+    await expect(page.getByText(warning, {exact:true}).filter({visible:true})).toHaveCount(1);
+
+    const marker = page.locator(".maplibregl-marker");
+    const credit = page.getByRole("link", {name:"Protomaps", exact:true});
+    const onScreen = await marker.boundingBox();
+    const cardBox = await card.boundingBox();
+    if (!onScreen || !cardBox) throw new Error("Missing selected point or story card");
+    expect(onScreen.y).toBeGreaterThan(0);
+    expect(onScreen.y + onScreen.height).toBeLessThan(height);
+    if (placement === "above") expect(cardBox.y + cardBox.height).toBeLessThan(onScreen.y);
+    else expect(onScreen.y + onScreen.height).toBeLessThan(cardBox.y);
+    await expect.poll(() => hit(credit)).toBe(true);
+    await close.tap();
+    await expect(card).toBeHidden();
+  });
+}
 
 test("the phone preview fits the duplicate badge and exposes the drawer action", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "the preview is a phone detent");

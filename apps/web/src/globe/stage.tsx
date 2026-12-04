@@ -158,10 +158,12 @@ export function GlobeStage() {
         </div>
         {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
           <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview}
-            focusClose={newspaperPinOpen} close={() => runtime?.dismiss(!returnToNewspaper())} />
+            focusClose={newspaperPinOpen} lowDetail={mapMode === "own-only"}
+            close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
-        {webgl === "ready" && mapMode === "own-only" && <p className={styles.notice}>{strings.globe.coarse}</p>}
+        {webgl === "ready" && mapMode === "own-only" &&
+          <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
       </div>
     </div>
   );

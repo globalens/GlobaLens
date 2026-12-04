@@ -226,6 +226,7 @@
 .storyLabel button { min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
 .storyBody > bdi { color: var(--color-text-2); font: var(--type-ui); }
+.storyNotice { display: none; }
 
 .zoom {
   pointer-events: auto;
@@ -303,6 +304,9 @@
     max-height: max(0px, calc(100% - var(--gl-pin-y) - 84px));
   }
   .viewport[data-pin-card="below"]:has(.story[data-pinned="true"]) .legend:not([open]) { align-self: start; }
+  /* A compact pinned card already occupies the floating notice's corner. */
+  .viewport:has(.story[data-pinned="true"]) .lowDetailNotice { display: none; }
+  .storyNotice { display: block; margin-block-start: 6px; color: var(--color-text-2); font: var(--type-caption); }
   .story[data-pinned="true"] .storyLabel { flex: none; }
   .story[data-pinned="true"] .storyBody {
     min-height: 0;

@@ -9,8 +9,8 @@ import styles from "./stage.module.css";
 
 let lastCache: TitleCache | null = null;
 
-export function MapStory({base, point, pinned, focusClose, close}: {
-  base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; close:()=>void;
+export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
+  base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; lowDetail:boolean; close:()=>void;
 }) {
   const [row, setRow] = useState<CityTitle | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "ready">("loading");
@@ -63,6 +63,8 @@ export function MapStory({base, point, pinned, focusClose, close}: {
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
-    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}</div>
+    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}
+      {pinned && lowDetail && <small className={styles.storyNotice}>{strings.globe.coarse}</small>}
+    </div>
   </aside>;
 }
