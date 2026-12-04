@@ -30,6 +30,7 @@ test("a place search moves the camera and the timeline updates the shared URL", 
   await page.getByRole("button",{name:/Tokyo, Japan/}).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toMatch(/^35\./);
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
+  await expect(page.getByText("Mapped reports per hour worldwide", {exact:false})).toBeVisible();
   await page.getByRole("combobox",{name:"Coverage window"}).selectOption("6");
   await expect(page).toHaveURL(/span=6/);
   await page.getByRole("dialog",{name:"Explore the day"}).getByRole("button",{name:"Latest edition",exact:true}).click();
