@@ -6,17 +6,16 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   const globe = page.getByRole("region", {name:"Interactive globe"});
   const headline = page.getByRole("link", {name:"Synthetic city dispatch"});
   await expect(headline).toBeAttached();
-  const centre = async () => {
+  const centrePixels = async () => {
     const box = await globe.boundingBox();
     if (!box) throw new Error("Missing globe bounds");
-    return {x:box.x + box.width / 2, y:box.y + box.height / 2};
+    return warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2);
   };
-  let {x,y} = await centre();
   const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
-  await expect.poll(() => warmPixelsAt(page,x,y)).toBeGreaterThan(60);
-  await page.mouse.move(x,y);
+  await expect.poll(centrePixels).toBeGreaterThan(60);
+  await globe.hover();
   await expect(card).toContainText("Synthetic city dispatch");
-  await page.mouse.click(x,y);
+  await globe.click();
   await expect(card.getByRole("link")).toHaveAttribute("href", await headline.first().getAttribute("href") ?? "");
   await expect(page.getByRole("button", {name:"Close map headline"})).toBeAttached();
 
@@ -26,16 +25,16 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   await field.press("Enter");
   await expect(page.getByText("No matching headlines in this area.")).toBeAttached();
   await expect(card).toHaveCount(0);
-  ({x,y} = await centre()); // The search sheet can change the phone drawer detent.
-  await expect.poll(() => warmPixelsAt(page,x,y)).toBeLessThan(20);
-  await page.mouse.move(x,y);
-  await page.mouse.click(x,y);
+  await expect.poll(centrePixels).toBe(0);
+  await globe.hover();
+  await globe.click();
   await expect(card).toHaveCount(0);
 
   await page.getByRole("button",{name:"Clear topic"}).click();
   await expect(headline).toBeAttached();
-  ({x,y} = await centre());
-  await page.mouse.click(x,y);
+  // The newspaper can finish before the smaller unfiltered disc reaches the canvas.
+  await expect.poll(centrePixels).toBeGreaterThan(0);
+  await globe.click();
   await expect(card.getByRole("link")).toBeAttached();
 });
 
