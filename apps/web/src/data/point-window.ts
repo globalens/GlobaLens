@@ -38,6 +38,8 @@ export interface PointWindow<T> {
   hourlyCounts?: readonly number[];
   maxPoints: number;
   entries: readonly PointWindowEntry<T>[];
+  /** Entries available to the common first headline pages on all viewports. */
+  sharedEntryCount?: number;
   pointRows: number;
   /** Includes now.json and the metadata and shard bodies read for this pass. */
   bytesFetched: number;
@@ -58,6 +60,7 @@ interface LoadOptions<T> {
 }
 
 const QUARTER = 15 * 60_000;
+export const PHONE_POINT_LIMIT = 100_000;
 
 const STREAMS = ["english", "translated"] as const;
 function record(value: unknown): Record<string, unknown> {
@@ -273,32 +276,42 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   const entries: PointWindowEntry<T>[] = [];
   let pointRows = 0;
   let limited = false;
+  const eligible: Candidate[] = [];
   for (const candidate of candidates) {
-    const { stamps, ref, titles } = candidate;
     const newest = candidate.latestMs;
     if (newest > latest) throw new Error("point stamp is newer than the feed");
     if (newest <= cutoff || newest > end) continue;
-    const cached = cache.get(ref.key);
-    if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
-    if (
-      candidate.earliestMs <= cutoff ||
-      pointRows + ref.rows > maxPoints ||
-      (!cached && ref.bytes > budget - bytesFetched)
-    ) {
-      limited = true;
-      continue;
-    }
-    let data: T;
-    if (cached) data = cached.data;
-    else {
-      const bytes = await read(ref.key, ref.bytes);
-      if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
-      data = decode(bytes, ref);
-    }
-    const entry = { ref, stamps, titles, data };
-    cache.set(ref.key, entry);
-    entries.push(entry);
-    pointRows += ref.rows;
+    if (candidate.earliestMs <= cutoff) limited = true;
+    else eligible.push(candidate);
   }
-  return { base, seq: now.seq, selection, hours, hourlyCounts, maxPoints, entries, pointRows, bytesFetched, limited, hour };
+  async function admit(available: readonly Candidate[], maxRows: number) {
+    const skipped: Candidate[] = [];
+    for (const candidate of available) {
+      const {stamps, ref, titles} = candidate;
+      const cached = cache.get(ref.key);
+      if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
+      if (pointRows + ref.rows > maxRows || (!cached && ref.bytes > budget - bytesFetched)) {
+        skipped.push(candidate);
+        continue;
+      }
+      let data: T;
+      if (cached) data = cached.data;
+      else {
+        const bytes = await read(ref.key, ref.bytes);
+        if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
+        data = decode(bytes, ref);
+      }
+      const entry = {ref, stamps, titles, data};
+      cache.set(ref.key, entry);
+      entries.push(entry);
+      pointRows += ref.rows;
+    }
+    return skipped;
+  }
+  // A desktop loads the same first window, then uses any remaining budget for older material.
+  const skipped = await admit(eligible, Math.min(maxPoints, PHONE_POINT_LIMIT));
+  const sharedEntryCount = entries.length;
+  const omitted = maxPoints > PHONE_POINT_LIMIT ? await admit(skipped, maxPoints) : skipped;
+  return { base, seq: now.seq, selection, hours, hourlyCounts, maxPoints, entries, sharedEntryCount,
+    pointRows, bytesFetched, limited: limited || omitted.length > 0, hour };
 }

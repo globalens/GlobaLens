@@ -22,6 +22,7 @@ export interface LensResultsProps<T extends TitleEntry> {
   moving: boolean;
   language?: number | null;
   limited: boolean;
+  sharedEntryCount?: number | undefined;
   onCopiesOpen?: (() => void) | undefined;
   areaCodes: readonly AreaCode[];
 }
@@ -44,7 +45,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen}:
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
   const {setTopicPage,settled,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
   const topic = useTopic();
@@ -100,7 +101,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic, spatial), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -111,7 +112,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       active.current = null;
       if (topic && !area) setTopicPage(null);
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
   const copy = strings.headlines;
   return (

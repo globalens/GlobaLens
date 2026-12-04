@@ -64,6 +64,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #language: number | null;
   readonly #fetch: typeof fetch;
   readonly #match: ReturnType<typeof topicMatcher>;
+  #sharedGroupCount = 0;
+  #initialRead = false;
   #cityCap: LensCap | null;
   #mentionsPlace?: ((text: string) => boolean) | undefined;
   #group = 0;
@@ -72,7 +74,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   #busy = false;
 
   constructor(base: string, entries: readonly T[], cap: LensCap,
-    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader) {
+    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader, sharedEntryCount = entries.length) {
     this.#cityCap = area ? null : cap;
     this.#match = topicMatcher(topic);
     this.#base = base;
@@ -80,9 +82,11 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     this.#language = language;
     this.#fetch = fetcher;
     if (area) {
-      for (const entry of entries) {
-        if (areaCount(entry.data.areas, area, language)) this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
-      }
+      entries.forEach((entry, index) => {
+        if (!areaCount(entry.data.areas, area, language)) return;
+        this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
+      });
       return;
     }
     const columns = entries.map(entry => {
@@ -95,6 +99,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         const entry = entries[index] as T;
         const {iv, key} = entry.data.points;
         this.#groups.push({locator:entry.titles, selection:{kind:"city", cap, vectors:vectorsFor(entry), iv, key, ...selection}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
       });
     };
     if (spatial) {
@@ -139,7 +144,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     }
   }
 
-  /** One settle or explicit continuation, including title-index bytes. Entries arrive newest first. */
+  /** One settle or explicit continuation. Common entries and desktop extras each arrive newest first. */
   async next(signal: AbortSignal): Promise<LensPage> {
     if (this.#busy) throw new Error("Headline query already running");
     this.#busy = true;
@@ -160,7 +165,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         await this.#prepare(signal);
         this.#prepare = null;
       }
-      while (remaining > 0 && this.#group < this.#groups.length && this.#hits.size < target) {
+      const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
+      while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
         const group = this.#groups[this.#group] as Group;
         if (!group.refs) {
           if (group.locator.kind === "unit") {
@@ -219,6 +225,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       }
       const ranked = this.#hits.ranked(this.#mentionsPlace);
       const rows = ranked.slice(0, target);
+      this.#initialRead = true;
       this.#visible = rows.length;
       return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
     } finally {

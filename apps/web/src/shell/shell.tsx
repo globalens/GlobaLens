@@ -171,7 +171,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
           <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
-        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries}
+        {windowData && cap && <div className={moving ? styles.frozen : undefined}><Suspense fallback={null}><Headlines base={windowData.base} entries={windowData.entries} sharedEntryCount={windowData.sharedEntryCount}
           onCopiesOpen={() => {
             if (detent === "peek" && window.matchMedia("(max-width: 767px)").matches) setDetent("half");
           }}

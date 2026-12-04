@@ -88,6 +88,33 @@ test("does not fetch a cell or a country shard for an empty cap", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("extra desktop shards cannot change the initial order but remain available on continuation", async () => {
+  const extraKey = key.replace("c".repeat(32), "e".repeat(32));
+  const extra = {
+    data:{points:{iv:Uint32Array.of(123456),key:Uint32Array.of(10),lang:Uint8Array.of(0),cell:Uint8Array.of(15)}},
+    titles:{kind:"unit" as const,index:{cells:{15:{...ref,key:extraKey}},country:null}},
+  };
+  const decoder = vi.spyOn(titleTables,"decodeCityTitles");
+  const original = titleTables.decodeCityTitles(data,ref.rows);
+  decoder.mockReturnValueOnce(original).mockReturnValueOnce(original).mockReturnValueOnce([{
+    key:10, iv:123456, t:1000, outlet:"extra.example", hash:"desktop-supplement", title:"Synthetic older coverage", url:null, lang:0,
+  }]);
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(data)));
+  const signal = new AbortController().signal;
+  try {
+    const phone = new LensQuery(base,[entry],cap,() => vectors,fetcher);
+    const desktop = new LensQuery(base,[entry,extra],cap,candidate => vectors.subarray(0, candidate.data.points.iv.length * 3),
+      fetcher,undefined,null,undefined,"",undefined,1);
+    const first = await phone.next(signal);
+    expect(await desktop.next(signal)).toEqual({...first,more:true});
+    expect(fetcher.mock.calls.map(([input])=>input)).toEqual([base+key,base+key]);
+    expect((await desktop.next(signal)).rows.map(row=>row.title)).toContain("Synthetic older coverage");
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe(base+extraKey);
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 test("charges the hourly index and a busy title shard to the same step, then resumes", async () => {
   const trueKey = key.replace("/titles/", "/hour/");
   const indexKey = trueKey.replace(".arrow", ".json");

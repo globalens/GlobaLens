@@ -58,12 +58,12 @@ export function useCoverage(now: NowDoc | null) {
       try {
         const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
         if (!base) throw new Error("unconfigured data plane");
-        const [{loadPointWindow}, {decodePointShard}] = await Promise.all([
+        const [{loadPointWindow, PHONE_POINT_LIMIT}, {decodePointShard}] = await Promise.all([
           import("../data/point-window"), import("@globalens/lens/point-shard"),
         ]);
         const next = await loadPointWindow({
           base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
-          maxPoints: media.matches ? 100_000 : 300_000, decode: decodePointShard,
+          maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decodePointShard,
         });
         if (signal.aborted || current !== version) return;
         // Validate and normalize before publishing a window for queries or rendering.
