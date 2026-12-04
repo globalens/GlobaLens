@@ -47,6 +47,7 @@ export function MapStory({base, point, pinned, close}: {base:string; point:Story
         : <p lang={lang} dir={dir}>{title}</p>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       {row.outlet && <bdi>{row.outlet}</bdi>}
+      <small className={styles.tagExplanation}>{strings.globe.tagExplanation}</small>
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}

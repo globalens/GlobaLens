@@ -14,7 +14,7 @@ export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["covera
   const at = hours[index];
   function choose(next: number) {
     const hour = hours[next];
-    if (hour !== undefined) selectEdition({at:hour,span:selection.at === null && selection.span === 24 ? 1 : selection.span});
+    if (hour !== undefined) selectEdition({...selection,at:hour});
   }
   useEffect(() => {
     if (!playing || !windowData) return;

@@ -45,21 +45,21 @@ test("worldwide topic search opens a mapped story outside the current ring", asy
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   await results.getByRole("button",{name:"Explore this location"}).click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
-  await expect(page.getByRole("complementary",{name:"Headline at this point"})
+  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"})
     .getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  await expect(page.getByRole("complementary",{name:"Headline at this point"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"})).toBeVisible();
   await page.getByRole("button",{name:"Share",exact:true}).click();
   const url = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
   expect(url.searchParams.get("edition")).toMatch(/^[a-f0-9]{32}$/);
   expect(url.searchParams.get("story")).toMatch(/^\d+\.\d+$/);
   await page.route("**/data/now.json",route => route.abort());
   await page.goto(url.href);
-  await expect(page.getByRole("complementary",{name:"Headline at this point"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("a newly selected city never inherits headlines from the previous location", async ({page}) => {
@@ -140,6 +140,12 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await page.route("**/data/now.json",route => route.fulfill({json:pointer}));
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
+  const duration = page.getByRole("combobox",{name:"Coverage window"});
+  await expect(duration).toHaveValue("24");
+  await page.getByRole("button",{name:"Previous hour",exact:true}).click();
+  await expect(duration).toHaveValue("24");
+  await expect(page).toHaveURL(/at=2026-11-30T02/);
+  await page.getByRole("button",{name:"Latest edition",exact:true}).click();
   await page.getByRole("button",{name:"Play the day",exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});

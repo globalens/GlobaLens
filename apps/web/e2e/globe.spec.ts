@@ -123,7 +123,7 @@ test("a dot previews its own headline, opens its source and can be dismissed wit
   if (!box) throw new Error("map canvas has no dimensions");
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x,y);
-  const card = page.getByRole("complementary", {name:"Headline at this point"});
+  const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
   await expect(card).toContainText("Synthetic city dispatch");
   await page.mouse.click(x,y);
   await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toHaveAttribute("href", /^https?:/);
@@ -197,7 +197,7 @@ test("a pinned phone story keeps the zoom controls reachable",async ({page}) => 
   await page.setViewportSize({width:320,height:680});
   await page.goto("/?ll=20,30&z=4");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  const card = await page.getByRole("complementary",{name:"Headline at this point"}).boundingBox();
+  const card = await page.getByRole("complementary",{name:"Place tagged by GDELT"}).boundingBox();
   const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
   const button = await zoom.boundingBox();
   if (!card || !button) throw new Error("Missing map control or pinned story");

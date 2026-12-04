@@ -291,3 +291,5 @@
   .viewport:has(.story) .zoom button + button {border-block-start:1px solid var(--color-border-subtle);border-inline-start:0;}
   .story {inset-inline:8px 64px;inset-block-start:8px;width:auto;max-width:19rem;}
 }
+
+.tagExplanation {display:block;margin-block-start:6px;color:var(--color-text-2);font:var(--type-caption);}
