@@ -241,6 +241,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
       camera.longitude = lastSettled.longitude;
       camera.latitude = lastSettled.latitude;
     }
+    const sameAperture = sameCenter && lastSettled?.radiusKm === camera.radiusKm;
     lastMovingSample = -Infinity;
     drawLights(camera);
     // Tile completion can settle the same view repeatedly. Still refresh geographic
@@ -257,7 +258,7 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
     if (washes) {
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
-      if (view.place !== null || !sameCenter) onAreas(view.codes);
+      if (view.place !== null || !sameAperture) onAreas(view.codes);
       if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
         lastCity = {longitude:camera.longitude, latitude:camera.latitude, place:nearbyCity(camera.longitude, camera.latitude)};
       }

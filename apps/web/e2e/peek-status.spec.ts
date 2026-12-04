@@ -129,3 +129,20 @@ for (const scenario of cases) {
     }
   });
 }
+
+test("an archive identifies its edition while its first points are loading", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.clock.setFixedTime(new Date("2026-12-03T16:30:00Z"));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/shards/*.arrow", async route => { await hold; await route.continue(); });
+  try {
+    await page.goto("/?ll=20,30");
+    const clock = page.locator("#data-clock-summary");
+    await expect(clock.getByText("Archive",{exact:false})).toBeVisible();
+    await expect(clock).toHaveAccessibleName(/Updates paused/);
+    const paper = page.getByRole("complementary",{name:"In the Lens"});
+    await expect(paper.getByText(/Live updates paused/)).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
