@@ -22,6 +22,7 @@
 
   .app[data-detent="half"] {
     --gl-inset-bottom: 50%;
+    --gl-ring: min(20vw, calc((50dvh - var(--gl-inset-top)) * .207), 104px);
   }
 
   .app[data-detent="full"] {
@@ -178,6 +179,7 @@
 @media (max-width: 767px) {
   .mapControls { inset-inline: 8px; inset-block-end: 8px; }
   .legend { padding-inline: 8px; }
+  .hud { left: 50%; right: auto; translate: -50% 0; white-space: nowrap; }
   .notice { font-size: 11px; }
 }
 

@@ -114,3 +114,19 @@ for (const size of [{width:844,height:390},{width:640,height:320}]) {
     expect(globe.x+globe.width).toBeLessThanOrEqual(reader.x+1);
   });
 }
+
+test("opening the newspaper halfway keeps the radius clear of the phone zoom controls", async ({page}) => {
+  await page.setViewportSize({width:390,height:664});
+  await page.goto("/?ll=20,30");
+  const radius = page.getByLabel("Lens radius", {exact:true});
+  await expect(radius).toBeVisible();
+  await page.getByRole("button",{name:"Show more of the list"}).click();
+  const zoom = await page.getByRole("button",{name:"Zoom out"}).boundingBox();
+  const badge = await radius.locator("..").boundingBox();
+  if (!zoom || !badge) throw new Error("Missing zoom control or radius");
+  expect(badge.x+badge.width <= zoom.x || badge.y >= zoom.y+zoom.height ||
+    badge.y+badge.height <= zoom.y || badge.x >= zoom.x+zoom.width).toBe(true);
+  const area = await visibleMap(page);
+  const globe = await page.locator("#gl-first-paint").boundingBox();
+  expect(globe?.height).toBeLessThanOrEqual(area.height);
+});

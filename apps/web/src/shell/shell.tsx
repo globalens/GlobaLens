@@ -82,6 +82,19 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   }, [reading]);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
+  const latitude = shared?.[1] ?? view.lat, longitude = shared?.[0] ?? view.lon;
+  const [staticPlace, setStaticPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  useEffect(() => {
+    if (!staticLens) return;
+    let active = true;
+    void import("../globe/places").then(({nearbyCity}) => {
+      const city = nearbyCity(longitude, latitude);
+      if (active) setStaticPlace(city ? {latitude, longitude, name:city.name} : null);
+    });
+    return () => { active = false; };
+  }, [staticLens, latitude, longitude]);
+  const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
+    ? staticPlace.name : webgl === "ready" ? place : null;
   const cap = useMemo(() => {
     if (staticLens) return createLensCap(shared?.[0] ?? view.lon, shared?.[1] ?? view.lat, MAX_APERTURE_KM / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
@@ -135,7 +148,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
               </p>
               <h2 className={styles.place}>
-                {webgl === "ready" && place ? <bdi lang="en" dir="ltr">{place}</bdi> : strings.panel.local}
+                {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
               {(settled || staticLens) && <p className={styles.radius}>
                 {strings.panel.radius.replace("{radius}", Math.round(staticLens ? MAX_APERTURE_KM : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}

@@ -250,8 +250,11 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
 
   function align() {
     if (!loaded || adjusting) return;
+    // When the newspaper changes height, preserve a whole-planet view inside its new aperture.
+    const wholePlanet = lastCamera && lastCamera.radiusKm >= MAX_APERTURE_KM - 1;
     adjusting = true;
     map.resize();
+    if (wholePlanet && viewport.clientHeight > 0) fitAperture(MAX_APERTURE_KM);
     adjusting = false;
     settle();
   }

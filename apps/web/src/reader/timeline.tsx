@@ -40,6 +40,9 @@ export function Timeline() {
       <button type="button" disabled={selection.at === null && selection.span === 24} onClick={() => {
         setPlaying(false); selectEdition({at:null,span:24});
       }}>{copy.latest}</button></div>
+    <div className={styles.chartCaption}>{copy.reportsPerHour}
+      {index >= 0 && <span>{(hourlyCounts[index] ?? 0).toLocaleString()} {copy.selectedHour}</span>}
+    </div>
     <div className={styles.histogram} aria-hidden="true">
       {hourlyCounts.map((count,i) => <i key={hours[i]} style={{height:Math.max(4,Math.round(100*count/peak)) + "%"}}
         data-in-window={i <= index && i > index - selection.span || undefined} />)}

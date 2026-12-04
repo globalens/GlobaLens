@@ -36,9 +36,8 @@ export function Search({done}: {done:()=>void}) {
       }}
       value={query} onChange={event => {setQuery(event.target.value);setWorld("");}} placeholder={copy.placeholder} />
     {!text ? <p>{copy.searchHint}</p> : <>
-      <h3>{copy.places}</h3>
-      {places.length ? <ul className={styles.places}>{places.map((place) =>
-        <li key={place.name + place.longitude}><button type="button" onClick={() => choosePlace(place)}><bdi>{place.name}</bdi><span aria-hidden="true">↗</span></button></li>)}</ul> : <p>{copy.noPlaces}</p>}
+      {places.length > 0 && <><h3>{copy.places}</h3><ul className={styles.places}>{places.map((place) =>
+        <li key={place.name + place.longitude}><button type="button" onClick={() => choosePlace(place)}><bdi>{place.name}</bdi><span aria-hidden="true">↗</span></button></li>)}</ul></>}
       <h3>{copy.topic}</h3>
       <button type="submit" className={styles.findTopic}>{copy.topicHere} · <bdi>{text}</bdi></button>
       {searchRoot && <><button type="button" onClick={() => setWorld(text)}>{copy.searchWorld}</button>

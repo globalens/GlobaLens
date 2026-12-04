@@ -109,3 +109,20 @@ test("history switches immutable editions with the same sequence without retaini
   await expect(english).toBeVisible();
   await expect(arabic).toHaveCount(0);
 });
+
+test("the static reader names a city chosen in Search and restores it from a link", async ({page}) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type:string, ...options:unknown[]) {
+      return type === "webgl2" ? null : Reflect.apply(original,this,[type,...options]);
+    } as typeof original;
+  });
+  await page.goto("/?ll=20,30");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("searchbox").fill("Paris");
+  await page.getByRole("button",{name:"Paris, France"}).first().click();
+  const city = page.getByRole("heading",{name:"Paris, France",exact:true});
+  await expect(city).toBeVisible();
+  await page.reload();
+  await expect(city).toBeVisible();
+});
