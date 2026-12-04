@@ -1,3 +1,4 @@
+import {execFileSync} from "node:child_process";
 import {expect, test} from "@playwright/test";
 
 // This suite runs only against the locally generated synthetic day in serve-map.ts.
@@ -19,7 +20,12 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
   }
   await page.evaluate(() => document.fonts.ready);
   // Linux renders native fonts and controls differently from macOS.
-  const platformSuffix = process.platform === "linux" ? "-linux" : "";
+  let platformSuffix = process.platform === "linux" ? "-linux" : "";
+  // Japanese titles use the system face. Minimal Linux runners have no Japanese font.
+  if (process.platform === "linux" && info.project.name === "phone" &&
+      !execFileSync("fc-list", [":lang=ja", "family"], {encoding:"utf8"}).trim()) {
+    platformSuffix = "-linux-no-ja";
+  }
   await expect(plate).toHaveScreenshot(`synthetic-reader-${info.project.name}${platformSuffix}.png`, {
     scale: "css", animations: "disabled", threshold: 0.22, maxDiffPixelRatio: 0.013,
   });

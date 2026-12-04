@@ -104,6 +104,12 @@ export function ReaderTools() {
         }
       }
     };
+    window.addEventListener("keydown",key);
+    return () => window.removeEventListener("keydown",key);
+  },[setPlaying,close]);
+  // A history traversal can change the selection synchronously in another listener.
+  // Keep this subscription in place while the timeline's close handler changes.
+  useEffect(() => {
     const restore = (event:PopStateEvent) => {
       timelineReturn.current = null;
       const saved = worldSearchReturn(event.state);
@@ -121,12 +127,8 @@ export function ReaderTools() {
       }
     };
     window.addEventListener("popstate",restore);
-    window.addEventListener("keydown",key);
-    return () => {
-      window.removeEventListener("popstate",restore);
-      window.removeEventListener("keydown",key);
-    };
-  },[setPlaying,close]);
+    return () => window.removeEventListener("popstate",restore);
+  },[setPlaying]);
   return <nav className={styles.tools} aria-label={copy.tools}>
     {(["search","timeline","share"] as const).map(name => <button type="button" key={name}
       id={name === "search" ? "reader-search" : undefined} disabled={!ready} aria-haspopup={name === "timeline" && playback.playing && !tool ? undefined : "dialog"}
