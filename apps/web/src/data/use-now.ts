@@ -47,7 +47,8 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
       }
       if (edition && doc.search !== "reader-search/v1/" + edition + "/") throw new Error("Different shared edition");
       if (inFlight.current !== request) return;
-      lastGood.current = newer(lastGood.current, doc);
+      const frozen = frozenView(url);
+      lastGood.current = newer(lastGood.current, frozen ? {...doc, frozen} : doc);
       setData({ phase: "ready", now: lastGood.current });
     } catch {
       if (inFlight.current === request) setData({ phase: "failed", lastGood: lastGood.current });

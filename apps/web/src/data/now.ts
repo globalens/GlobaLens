@@ -20,6 +20,8 @@ export interface NowDoc {
   bytes?: number;
   /** Optional display index tied to this exact immutable publication. */
   search?: string;
+  /** Per-tab identity for history navigation between live and frozen editions. */
+  frozen?: string;
   /** Already verified metadata fetched to reopen a shared immutable pass. */
   metadata?: ReadonlyMap<string,Record<string,unknown>>;
   seq: number;

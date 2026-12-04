@@ -39,7 +39,7 @@ export function useCoverage(now: NowDoc | null) {
   const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const previous = useRef<Coverage | null>(null);
+  const previous = useRef<{data:Coverage; frozen:string | undefined} | null>(null);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
   useEffect(() => {
     if (!now || !restored) return;
@@ -62,13 +62,13 @@ export function useCoverage(now: NowDoc | null) {
           import("../data/point-window"), import("@globalens/lens/point-shard"),
         ]);
         const next = await loadPointWindow({
-          base, now: pointer, selection, signal, previous: previous.current,
+          base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
           maxPoints: media.matches ? 100_000 : 300_000, decode: decodePointShard,
         });
         if (signal.aborted || current !== version) return;
         // Validate and normalize before publishing a window for queries or rendering.
         for (const entry of next.entries) vectorsFor(entry);
-        previous.current = next;
+        previous.current = {data:next, frozen:pointer.frozen};
         setSnapshot({windowData: next, now: pointer});
       } catch {
         if (!signal.aborted && current === version) setFailed(true);
@@ -82,9 +82,10 @@ export function useCoverage(now: NowDoc | null) {
       media.removeEventListener("change", load);
     };
   }, [now, attempt, selection, restored]);
-  const matches = snapshot?.windowData.selection?.at === selection.at &&
+  const sameEdition = !!snapshot && !!now && snapshot.now.frozen === now.frozen;
+  const matches = sameEdition && snapshot.windowData.selection?.at === selection.at &&
     snapshot.windowData.selection.span === selection.span;
-  return { selection, selectEdition, hours:snapshot?.windowData.hours ?? [],
-    hourlyCounts:snapshot?.windowData.hourlyCounts ?? [],
-    windowData:matches ? snapshot.windowData : null, shownNow: snapshot?.now ?? null, failed, retry };
+  return { selection, selectEdition, hours:(sameEdition && snapshot.windowData.hours) || [],
+    hourlyCounts:(sameEdition && snapshot.windowData.hourlyCounts) || [],
+    windowData:matches ? snapshot.windowData : null, shownNow: sameEdition ? snapshot.now : null, failed, retry };
 }

@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import {expect,test} from "@playwright/test";
 
 test("a reader can search, clear a topic, share the view and restore keyboard focus", async ({page}) => {
@@ -30,7 +31,7 @@ test("a place search moves the camera and the timeline updates the shared URL", 
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await page.getByRole("combobox",{name:"Coverage window"}).selectOption("6");
   await expect(page).toHaveURL(/span=6/);
-  await page.getByRole("button",{name:"Latest edition"}).click();
+  await page.getByRole("dialog",{name:"Explore the day"}).getByRole("button",{name:"Latest edition",exact:true}).click();
   await expect.poll(() => new URL(page.url()).searchParams.has("span")).toBe(false);
 });
 
@@ -86,4 +87,25 @@ test("a live feed without a search index shares its immutable published pass", a
   await page.route("**/data/now.json",route => route.abort());
   await page.goto(url.href);
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
+
+test("history switches immutable editions with the same sequence without retaining prior rows", async ({page}) => {
+  await page.goto("/?ll=20,30");
+  const english = page.getByRole("link",{name:"Synthetic city dispatch"});
+  const arabic = page.locator("li a[lang=ar]");
+  await expect(english).toBeVisible();
+  const fixture = new URL("./fixtures/reader-scripts/now.json",import.meta.url);
+  const manifest = JSON.parse(readFileSync(fixture,"utf8")).manifest as string;
+  const key = manifest.split("/").at(-1)?.replace(".json","");
+  await page.evaluate(key => {
+    const url = new URL(location.href);
+    url.searchParams.set("pass","2026-11-30."+key);
+    history.pushState({}, "",url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  },key);
+  await expect(arabic).toBeVisible();
+  await expect(english).toHaveCount(0);
+  await page.goBack();
+  await expect(english).toBeVisible();
+  await expect(arabic).toHaveCount(0);
 });
