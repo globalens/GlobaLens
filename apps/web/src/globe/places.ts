@@ -3,13 +3,18 @@ import index from "./place-index.json";
 export interface Place { name: string; latitude: number; longitude: number }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
 const regions = index.regions as [country:string, zone:string][];
+const origins = new Map<number, readonly [number, number]>();
 const cities: City[] = index.name.map((name, i) => {
   const region = index.region[i], longitude = index.longitude[i], latitude = index.latitude[i], capital = index.capital[i];
   const location = region === undefined ? undefined : regions[region];
-  if (!location || longitude === undefined || latitude === undefined || capital === undefined) {
+  if (region === undefined || !location || longitude === undefined || latitude === undefined || capital === undefined) {
     throw new Error("Incomplete city in the place catalogue");
   }
-  return [name, location[0], longitude / 1000, latitude / 1000, location[1], capital];
+  const origin = origins.get(region);
+  if (!origin) origins.set(region, [Math.floor(longitude / 1000) * 1000, Math.floor(latitude / 1000) * 1000]);
+  const lon = longitude + (origin?.[0] ?? 0);
+  const lat = latitude + (origin?.[1] ?? 0);
+  return [name, location[0], lon / 1000, lat / 1000, location[1], capital];
 });
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
 function display([city, country, longitude, latitude]: City): Place {

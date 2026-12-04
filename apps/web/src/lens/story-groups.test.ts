@@ -149,3 +149,18 @@ test("a geographic edition qualifier can match its domain without identifying a 
   groups.add(editionCopy(2,"eastvalley.example","East Valley"));
   expect(groups.size).toBe(2);
 });
+
+test("readable originals and English lines lead, with the best story from each outlet first", () => {
+  const groups = new StoryGroups();
+  const ar = LANGS.findIndex(lang => lang.tag === "ar");
+  const en = LANGS.findIndex(lang => lang.tag === "en");
+  for (const [key, outlet, lang] of [
+    [5,"river.example",ar], [4,"river.example",en], [3,"river.example",en],
+    [2,"bay.example",ar], [1,"bay.example",ar],
+  ] as const) {
+    const gloss = key === 2 ? {text:"Synthetic English line", source:"mt" as const, model:"fixture", rough:false} : undefined;
+    groups.add(story(key, "Dispatch " + key, outlet, {lang, ...(gloss && {gloss})}));
+  }
+  expect(groups.ranked(undefined, ["en-GB"]).map(r => r.key)).toEqual([4,2,3,5,1]);
+  expect(groups.ranked(undefined, ["ar"]).map(r => r.key)).toEqual([5,2,1,4,3]);
+});

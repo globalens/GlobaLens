@@ -1,3 +1,5 @@
+import { containsRow, type LensCap } from "@globalens/lens/cap";
+
 type Coordinates = { latitude: number; longitude: number };
 type Batch = { vectors: Float32Array; languages: Uint8Array };
 
@@ -12,7 +14,7 @@ export function coordinatesAt(vectors: Float32Array, row: number): Coordinates {
 
 /** Inputs are validated, normalized vectors already used for the dots and the Lens.
  * Maximizing the dot product finds the nearest spherical point in a single pass. */
-export function nearestNewsPoint(batches: readonly Batch[], anchor: Coordinates, language: number | null): Coordinates | null {
+export function nearestNewsPoint(batches: readonly Batch[], anchor: Coordinates, language: number | null, outside?: LensCap): Coordinates | null {
   const lat = anchor.latitude * Math.PI / 180, lon = anchor.longitude * Math.PI / 180;
   const x = Math.cos(lat)*Math.cos(lon), y = Math.cos(lat)*Math.sin(lon), z = Math.sin(lat);
   let best = -Infinity;
@@ -21,6 +23,7 @@ export function nearestNewsPoint(batches: readonly Batch[], anchor: Coordinates,
     const {vectors, languages} = batch;
     for (let row = 0; row < languages.length; row++) {
       if (language !== null && language !== languages[row]) continue;
+      if (outside && containsRow(outside, vectors, row)) continue;
       const i = 3 * row;
       const score = (vectors[i] as number) * x + (vectors[i+1] as number) * y + (vectors[i+2] as number) * z;
       if (score > best) { best = score; winner = {batch, row}; }

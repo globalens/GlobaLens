@@ -12,6 +12,8 @@ Start with the five draft PRs below. All target main. Use **Create a merge commi
 4. [#94 · Spatial selection kernel](https://github.com/globalens/GlobaLens/pull/94)
 5. [#93 · Integrated reader](https://github.com/globalens/GlobaLens/pull/93)
 
+The follow-up based on #93 mixes outlets and puts readable originals and reviewed English lines first. An empty ring offers the nearest mapped report in the loaded coverage outside the ring. The report’s language and collection window follow the current selection.
+
 ## What needs the owner
 
 - Review #94 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line, then merge the series. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
