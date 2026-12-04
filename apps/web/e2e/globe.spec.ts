@@ -192,3 +192,18 @@ test("the first paint keeps its timezone globe while the map refines its local o
     await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeAttached();
   } finally { release(); }
 });
+
+test("a pinned phone story keeps the zoom controls reachable",async ({page}) => {
+  await page.setViewportSize({width:320,height:680});
+  await page.goto("/?ll=20,30&z=4");
+  await page.getByRole("button",{name:/Show on map/}).first().click();
+  const card = await page.getByRole("complementary",{name:"Headline at this point"}).boundingBox();
+  const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
+  const button = await zoom.boundingBox();
+  if (!card || !button) throw new Error("Missing map control or pinned story");
+  expect(card.x+card.width).toBeLessThanOrEqual(button.x);
+  expect(await zoom.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })).toBe(true);
+});
