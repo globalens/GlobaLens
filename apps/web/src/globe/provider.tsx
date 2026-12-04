@@ -37,7 +37,7 @@ function newspaperPin(id: StoryId, detent: Detent, button: HTMLButtonElement): N
     panel.scrollTop = panelTop;
     list.scrollTop = listTop;
     if (button.isConnected) button.focus({preventScroll:true});
-    else panel.querySelector<HTMLButtonElement>("header button")?.focus({preventScroll:true});
+    else panel.querySelector<HTMLElement>(isPhone() ? "header button" : "header select")?.focus({preventScroll:true});
   }};
 }
 
@@ -220,10 +220,10 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [webglContainer, setWebglContainer] = useState<HTMLDivElement | null>(null);
   const showStoryOnMap = useCallback((id: StoryId, button: HTMLButtonElement) => {
     // This headline is already inside the Lens, so pin it in the current view.
-    const origin = isPhone() ? newspaperPin(id, detent, button) : null;
+    const origin = newspaperPin(id, detent, button);
     if (!map.current?.showStory(id, true)) return;
     setPinOrigin(origin);
-    if (origin) setDetent("peek");
+    if (origin && isPhone()) setDetent("peek");
   }, [detent]);
   const returnToNewspaper = useCallback(() => {
     if (!pinOrigin) return false;

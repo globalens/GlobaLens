@@ -41,3 +41,18 @@ test("the content and controls fit the viewport", async ({page}) => {
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("closing a newspaper pin returns keyboard focus to its Map button", async ({page}) => {
+  await page.goto("/?ll=20,30");
+  const paper = page.getByRole("region",{name:"Headlines in the Lens"});
+  const source = paper.getByRole("button",{name:/Show on map/}).first();
+  await source.focus();
+  await page.keyboard.press("Enter");
+  const close = page.getByRole("button",{name:"Close map headline"});
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(close).toHaveCount(0);
+  await expect(source).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button",{name:"Zoom in"})).not.toBeFocused();
+});
