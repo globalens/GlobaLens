@@ -95,3 +95,57 @@ test("a geographic title or approved gloss leads its band without admitting or c
   expect(rows.map(r => r.key)).toEqual([1,3,2,4]);
   expect(rows.map(r => r.hash).sort()).toEqual(news.ranked().map(r => r.hash).sort());
 });
+
+const bulletin = "Harbour gardeners restore six beds beside lighthouse";
+const bulletinPath = "/2026/04/09/harbour-gardeners-restore-six-beds-beside-lighthouse/";
+function editionCopy(key:number, host:string, masthead:string, extra:Partial<CityTitle> = {}) {
+  return story(key,bulletin + " – " + masthead,host,{lang:0,t:325,iv:90,url:"https://" + host + bulletinPath,...extra});
+}
+
+test("identical syndicated headlines with publisher mastheads share one row and preserve each original", () => {
+  const groups = new StoryGroups();
+  groups.add(editionCopy(3,"rbpost.example","River Bend Post"),1,81);
+  groups.add(editionCopy(1,"hazelweekly.example","Hazel Weekly"),0,0);
+  groups.add(editionCopy(4,"ember-herald.example","Ember Herald"),0,1);
+  const [row] = groups.ranked();
+  expect(groups.size).toBe(1);
+  expect(row).toMatchObject({key:4,copies:2,outlets:3,languages:[0],distanceKm:1});
+  expect(row?.byOutlet?.map(x => x.original?.href).sort()).toEqual(
+    ["ember-herald.example","hazelweekly.example","rbpost.example"].map(host => "https://" + host + bulletinPath));
+});
+
+test.each([
+  ["another article path", {url:"https://hazelweekly.example/archive" + bulletinPath}],
+  ["another article query", {url:"https://hazelweekly.example" + bulletinPath + "?edition=evening"}],
+  ["another reported minute", {t:326}],
+  ["a different language", {lang:2}],
+  ["a mismatched outlet", {outlet:"other.example"}],
+  ["a qualifier in the suffix", {title:bulletin + " – Hazel Weekly denies report"}],
+  ["a geographic suffix", {title:bulletin + " – Bracken Valley"}],
+  ["negation", {title:bulletin.replace("restore","cannot restore") + " – Hazel Weekly"}],
+  ["a different quantity", {title:bulletin.replace("six","seven") + " – Hazel Weekly"}],
+  ["a different time", {title:bulletin + " tomorrow – Hazel Weekly"}],
+  ["a different event", {title:bulletin.replace("restore","inspect") + " – Hazel Weekly"}],
+] as const)("syndication preserves %s",(_,change) => {
+  const groups = new StoryGroups();
+  groups.add(editionCopy(1,"rbpost.example","River Bend Post"));
+  groups.add(editionCopy(2,"hazelweekly.example","Hazel Weekly",change));
+  expect(groups.size).toBe(2);
+});
+
+test("a shared generic archive or date path cannot corroborate a headline", () => {
+  for (const path of ["/","/2026/04/09/update"]) {
+    const groups = new StoryGroups();
+    groups.add(editionCopy(1,"rbpost.example","River Bend Post",{url:"https://rbpost.example" + path}));
+    groups.add(editionCopy(2,"hazelweekly.example","Hazel Weekly",{url:"https://hazelweekly.example" + path}));
+    expect(groups.size).toBe(2);
+  }
+});
+
+
+test("a geographic edition qualifier can match its domain without identifying a masthead", () => {
+  const groups = new StoryGroups();
+  groups.add(editionCopy(1,"northshore.example","North Shore"));
+  groups.add(editionCopy(2,"eastvalley.example","East Valley"));
+  expect(groups.size).toBe(2);
+});

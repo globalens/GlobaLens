@@ -33,9 +33,35 @@ function articleUrl(url: URL | null): string | null {
 
 const english = LANGS.findIndex(language => language.tag === "en");
 
+function headlineWords(text: string) {
+  return text.slice(0, 768).normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+/** Some syndicated editions append their own masthead to an otherwise identical title.
+ * Require independent agreement from the outlet hostname, article slug and reported minute. */
+function syndicatedKey(row:CityTitle, url:URL | null) {
+  if (!url || row.title.length > 768) return null;
+  const parts = /^(.+) [-–—|] ([A-Za-z]+(?:[ -][A-Za-z]+){1,5})$/u.exec(row.title);
+  if (!parts) return null;
+  const host = url.hostname.replace(/^www\./,"");
+  if (row.outlet.toLowerCase().replace(/^www\./,"") !== host) return null;
+  const label = host.split(".")[0]?.replaceAll("-","");
+  const masthead = (parts[2] as string).toLowerCase().split(/[ -]/);
+  // A matching geographic suffix alone can distinguish regional editions.
+  if (!masthead.some(word => /^(news|daily|weekly|press|post|tribune|sun|telegram|gazette|chronicle|journal|herald)$/.test(word))) return null;
+  const last = masthead.at(-1) ?? "";
+  // Masthead in full, or its leading initials followed by a whole word.
+  if (last.length < 3 || (label !== masthead.join("") &&
+      label !== masthead.slice(0,-1).map(word => word[0]).join("") + last)) return null;
+  const headline = parts[1] as string;
+  const words = headlineWords(headline);
+  const slug = url.pathname.replace(/\/$/,"").split("/").at(-1) ?? "";
+  if (words.length < 7 || slug !== words.join("-")) return null;
+  return "syndicated:" + JSON.stringify([row.lang,row.t,url.pathname,url.search,headline]);
+}
+
 function signature(text: string) {
-  // Bound the cost of untrusted input. Retain numbers and word order.
-  const words = text.slice(0, 768).normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const words = headlineWords(text);
   const anchors = new Set(words.slice(2).map((word, i) => words[i] + " " + words[i+1] + " " + word));
   return {words, anchors};
 }
@@ -78,11 +104,12 @@ export class StoryGroups {
     const url = articleUrl(published);
     const urlKey = url && "url:" + url;
     const hashKey = "hash:" + row.hash;
+    const syndicated = syndicatedKey(row,published);
     const englishTitle = row.lang === english ? row.title : row.gloss && !row.gloss.rough ? row.gloss.text : null;
     const wordsInEnglish = englishTitle && signature(englishTitle).words;
     const glossKey = wordsInEnglish && wordsInEnglish.length >= 8 ? "en:" + wordsInEnglish.join(" ") : null;
     let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined) ??
-      (glossKey ? this.#exact.get(glossKey) : undefined);
+      (glossKey ? this.#exact.get(glossKey) : undefined) ?? (syndicated ? this.#exact.get(syndicated) : undefined);
     if (!group) {
       const {words, anchors} = signature(row.title);
       if (words.length >= 7) {
@@ -120,6 +147,7 @@ export class StoryGroups {
     this.#exact.set(hashKey, group);
     if (urlKey) this.#exact.set(urlKey, group);
     if (glossKey) this.#exact.set(glossKey, group);
+    if (syndicated) this.#exact.set(syndicated, group);
     group.count++;
     group.languages.add(row.lang);
     if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {
