@@ -353,7 +353,7 @@
     max-height: max(0px, calc(var(--gl-pin-y) - 19px));
   }
   .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > span {
-    max-inline-size: calc(100% - 110px);
+    max-inline-size: calc(100% - 126px);
     font: var(--type-caption);
   }
   .app:has(dialog[open][data-tool="timeline"]) .storyCue {
