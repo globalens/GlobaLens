@@ -31,6 +31,13 @@
   }
 }
 
+/* Leave room for a wrapped place and coverage label above the first headline. */
+@media (max-width: 359px) and (orientation: portrait) {
+  .app[data-detent="peek"] {
+    --gl-inset-bottom: round(nearest, max(31dvh, 12rem), 2px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app {
     --gl-crossfade: 0ms;
