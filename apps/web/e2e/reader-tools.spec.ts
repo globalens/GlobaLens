@@ -129,7 +129,7 @@ test("phone playback advances after revealing the globe and pauses from the mast
   const root = new URL("./fixtures/lens-feed/",import.meta.url);
   const pointer = JSON.parse(readFileSync(new URL("now.json",root),"utf8"));
   const manifest = JSON.parse(readFileSync(new URL(pointer.manifest,root),"utf8"));
-  const stamps = ["00","01","02","03"].map(hour => "2026-11-30T"+hour+":00:00Z");
+  const stamps = ["00","01","06","07"].map(hour => "2026-11-30T"+hour+":00:00Z");
   manifest.open = stamps.map(stamp => ({...manifest.open[0],stamp}));
   pointer.streams.english = {stamp:stamps[3],listed_at:stamps[3]};
   manifest.written_at = pointer.written_at = stamps[3];
@@ -144,7 +144,9 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await expect(duration).toHaveValue("24");
   await page.getByRole("button",{name:"Previous hour",exact:true}).click();
   await expect(duration).toHaveValue("24");
-  await expect(page).toHaveURL(/at=2026-11-30T02/);
+  await expect(page).toHaveURL(/at=2026-11-30T06/);
+  await duration.selectOption("6");
+  await expect(page.getByRole("dialog").locator("[data-in-window]")).toHaveCount(2);
   await page.getByRole("button",{name:"Latest edition",exact:true}).click();
   await page.getByRole("button",{name:"Play the day",exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

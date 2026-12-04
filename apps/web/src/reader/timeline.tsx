@@ -2,7 +2,7 @@ import {readerStrings as copy} from "@globalens/ui";
 import {useEffect, useState} from "react";
 import type {useGlobeStage} from "../globe/provider";
 import {lastDataTime} from "../data/now";
-import {collectionRange, type WindowSpan} from "./edition";
+import {collectionRange, HOUR, type WindowSpan} from "./edition";
 import styles from "./tools.module.css";
 
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
@@ -60,8 +60,8 @@ export function Timeline({playback, onPlay}: {playback:ReturnType<typeof useDayP
       {index >= 0 && <span>{(hourlyCounts[index] ?? 0).toLocaleString()} {copy.selectedHour}</span>}
     </div>
     <div className={styles.histogram} aria-hidden="true">
-      {hourlyCounts.map((count,i) => <i key={hours[i]} style={{height:Math.max(4,Math.round(100*count/peak)) + "%"}}
-        data-in-window={i <= index && i > index - selection.span || undefined} />)}
+      {hours.map((hour,i) => <i key={hour} style={{height:Math.max(4,Math.round(100*(hourlyCounts[i] ?? 0)/peak)) + "%"}}
+        data-in-window={at !== undefined && hour <= at && hour > at-selection.span*HOUR || undefined} />)}
     </div>
     <input type="range" min={0} max={Math.max(0,hours.length-1)} value={Math.max(0,index)}
       aria-label={copy.replayHour} aria-valuetext={formatted} disabled={hours.length<2}
