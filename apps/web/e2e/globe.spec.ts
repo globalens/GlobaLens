@@ -222,7 +222,7 @@ test("the phone preview fits the duplicate badge and exposes the drawer action",
   const viewport = page.viewportSize();
   if (!box || !viewport) throw new Error("missing preview geometry");
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  await expect(handle).toContainText("Show more");
+  await expect(handle).toContainText("Half page");
   await handle.click();
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
   await expect(badge).toBeVisible();
