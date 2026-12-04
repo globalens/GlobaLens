@@ -165,6 +165,14 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
   expect(dimensions.pixels / dimensions.height).toBeCloseTo(1.5, 1);
   expect(dimensions.mapDpr).toBeCloseTo(1.5, 1);
   expect(dimensions.screenDpr).toBe(3);
+  const mapDpr = () => globe.evaluate(element => {
+    const canvas = element as HTMLCanvasElement;
+    return canvas.width / canvas.clientWidth;
+  });
+  await page.setViewportSize({width:844, height:390});
+  await expect.poll(mapDpr).toBeCloseTo(3, 1);
+  await page.setViewportSize({width:390, height:844});
+  await expect.poll(mapDpr).toBeCloseTo(1.5, 1);
 });
 
 test("the first paint keeps its timezone globe while the map refines its local opening from published points", async ({page}) => {

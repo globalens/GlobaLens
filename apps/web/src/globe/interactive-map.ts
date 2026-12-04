@@ -76,18 +76,28 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   const stage = container.parentElement;
   const halfFovTangent = Math.tan(map.getVerticalFieldOfView() * Math.PI / 360);
-  function resizeMap() {
+  let width = container.clientWidth;
+  let height = container.clientHeight;
+  function alignFieldOfView() {
     const fullHeight = stage?.clientHeight ?? 0;
-    const visibleHeight = container.clientHeight;
-    if (fullHeight === 0 || visibleHeight === 0) return;
-    const pixelRatio = mapDpr();
-    if (map.getPixelRatio() === pixelRatio) map.resize();
-    else map.setPixelRatio(pixelRatio);
+    if (fullHeight === 0 || height === 0) return;
     // Keep the original focal length in CSS pixels after clipping the canvas.
     // MapLibre computes it as height / (2 * tan(vertical field of view / 2)).
-    map.setVerticalFieldOfView(Math.atan(halfFovTangent * visibleHeight / fullHeight) * 360 / Math.PI);
+    map.setVerticalFieldOfView(Math.atan(halfFovTangent * height / fullHeight) * 360 / Math.PI);
   }
-  resizeMap();
+  function resizeMap() {
+    const nextWidth = container.clientWidth;
+    const nextHeight = container.clientHeight;
+    if (nextWidth === 0 || nextHeight === 0) return;
+    const pixelRatio = mapDpr();
+    if (map.getPixelRatio() !== pixelRatio) map.setPixelRatio(pixelRatio);
+    else if (width !== nextWidth || height !== nextHeight) map.resize();
+    width = nextWidth;
+    height = nextHeight;
+    alignFieldOfView();
+  }
+  // The constructor sized the canvas. Only its projection needs to change before the style loads.
+  alignFieldOfView();
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.getCanvas().setAttribute("aria-label", strings.globe.interactive);
