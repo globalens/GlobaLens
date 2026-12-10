@@ -89,10 +89,12 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     {timing && <section className={styles.timing} aria-label={copy.timing}
       data-p95={stats?.p95} data-samples={stats?.count ?? 0}>
       <b>{copy.timing}</b>
-      {topic ? <span>{copy.topicTiming}</span> : stats ? <>
+      {topic && <span>{copy.topicTiming}</span>}
+      {!topic && stats && <>
         <strong>{stats.p95.toFixed(1)} {copy.milliseconds} <small>{copy.p95}</small></strong>
         <span>{label(stats.count,copy.sample,copy.samples)}</span>
-      </> : <span>{copy.turn}</span>}
+      </>}
+      {!topic && !stats && <span>{copy.turn}</span>}
     </section>}
   </div>;
 }
