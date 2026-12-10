@@ -76,7 +76,7 @@ from gdelt import BLOCKLISTED_CENTROIDS, LANG_TABLE_VERSION, LANGS, Stream
 from worker import lake
 from worker.cells import base_cell
 from worker.stamps import format_stamp, on_grid
-from worker.translation import Catalogue, gloss_columns
+from worker.translation import Catalogue, Gloss, gloss_columns
 
 __all__ = [
     "LANG_TABLE_VERSION",
@@ -567,6 +567,7 @@ class TitleRow(NamedTuple):
     title_hash: bytes
     kind: int | None  # the country-level shard only
     code: str | None
+    gloss: Gloss | None = None
 
 
 def _rows(table: Any, names: list[str]) -> list[list[Any]]:
@@ -589,7 +590,23 @@ def read_areas(data: bytes, segment: tuple[int, int]) -> list[AreaRow]:
 def read_titles(data: bytes) -> list[TitleRow]:
     """A title shard, row by row. `kind` and `code` are None in a cell shard."""
     table = _read(data)
-    names = list(TitleRow._fields)
+    names = list(TitleRow._fields[:-1])
     country = "kind" in table.schema.names
     rows = _rows(table, names if country else names[:-2])
-    return [TitleRow._make(row if country else [*row, None, None]) for row in rows]
+    marks = ["gloss", "gloss_model", "gloss_mark"]
+    translated = _rows(table, marks) if all(name in table.schema.names for name in marks) else []
+    result: list[TitleRow] = []
+    for i, row in enumerate(rows):
+        gloss = None
+        if translated:
+            text, model, mark = translated[i]
+            if (
+                isinstance(text, str)
+                and 0 < len(text) <= 600
+                and isinstance(model, str)
+                and 0 < len(model) <= 180
+                and mark in ("mt", "mt-rough")
+            ):
+                gloss = Gloss(text, model, mark == "mt-rough")
+        result.append(TitleRow._make([*row, *([] if country else [None, None]), gloss]))
+    return result

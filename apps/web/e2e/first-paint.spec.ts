@@ -2,7 +2,7 @@
 // guessed from the time-zone offset, painted before React loads.
 import { expect, test } from "@playwright/test";
 
-import { serveNow, nowJson, withoutWebGL2 } from "./support";
+import { visibleMap, serveNow, nowJson, withoutWebGL2 } from "./support";
 
 for (const [zone, file, lon] of [
   ["Europe/Kyiv", "e030.svg", "30"],
@@ -59,23 +59,18 @@ test("the SVG globe paints in under a second on a throttled phone-like connectio
   expect(painted).toBeLessThan(1000);
 });
 
-test("the globe is centred in the area the panel or drawer leaves", async ({ page }, info) => {
+test("the globe is centred in the area the panel or drawer leaves", async ({ page }) => {
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   const box = await page.locator("#gl-first-paint").boundingBox();
   if (!box) throw new Error("the globe image has no box");
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  if (info.project.name === "desktop") {
-    // Frame 1: top bar 44 px, panel 360 px; ring 160 px at 3,000 km gives a 353 px radius.
-    expect(centre.x).toBeCloseTo(360 + (1440 - 360) / 2, 0);
-    expect(centre.y).toBeCloseTo(44 + (900 - 44) / 2, 0);
-    expect(box.width).toBeCloseTo(2.16 * 352.68, 0);
-  } else {
-    // Frame 3, detent 1: top bar 48 px, drawer 120 px; ring 104 px gives a 229 px radius.
-    expect(centre.x).toBeCloseTo(195, 0);
-    expect(centre.y).toBeCloseTo(48 + (844 - 48 - 120) / 2, 0);
-    expect(box.width).toBeCloseTo(2.16 * 229.24, 0);
-  }
+  const visible = await visibleMap(page);
+  expect(Math.abs(centre.x - visible.x)).toBeLessThan(1);
+  expect(Math.abs(centre.y - visible.y)).toBeLessThan(1);
+  // Include the SVG atmosphere so the initial whole planet fits above the newspaper.
+  expect(box.height).toBeLessThanOrEqual(visible.height);
+  expect(box.width).toBeLessThanOrEqual(visible.width);
 });
 
 // The hook task 13 crossfades into: when its first WebGL frame is drawn it calls setWebGL("ready"),
@@ -97,3 +92,48 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(globe).toHaveCSS("opacity", "1");
   });
 }
+
+for (const size of [{width:844,height:390},{width:640,height:320}]) {
+  test(`short landscape keeps the globe and its zoom buttons clear at ${size.width}×${size.height}`, async ({page}) => {
+    await page.setViewportSize(size);
+    await page.goto("/?ll=20,30");
+    const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
+    await expect(zoom).toBeVisible();
+    for (const button of [zoom,page.getByRole("button",{name:"Zoom out",exact:true})]) {
+      expect(await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })).toBe(true);
+    }
+    const globe = await page.locator("#gl-first-paint").boundingBox();
+    const canvas = await page.getByRole("region",{name:"Interactive globe"}).boundingBox();
+    const reader = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
+    const masthead = await page.locator("header").first().boundingBox();
+    if (!globe || !canvas || !reader || !masthead) throw new Error("missing landscape layout");
+    expect(globe.y).toBeGreaterThanOrEqual(masthead.y+masthead.height-1);
+    expect(globe.y+globe.height).toBeLessThanOrEqual(size.height+1);
+    expect(globe.x+globe.width).toBeLessThanOrEqual(reader.x+1);
+    expect(canvas.y).toBeCloseTo(masthead.y+masthead.height,0);
+    expect(canvas.x+canvas.width).toBeCloseTo(reader.x,0);
+  });
+}
+
+test("opening the newspaper halfway keeps the radius clear of the phone zoom controls", async ({page}) => {
+  await page.setViewportSize({width:390,height:664});
+  await page.goto("/?ll=20,30");
+  const radius = page.getByLabel("Lens radius", {exact:true});
+  await expect(radius).toBeVisible();
+  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await expect(radius).toContainText(/3,?000 km/);
+  const zoom = await page.getByRole("button",{name:"Zoom out"}).boundingBox();
+  const badge = await radius.locator("..").boundingBox();
+  if (!zoom || !badge) throw new Error("Missing zoom control or radius");
+  expect(badge.x+badge.width <= zoom.x || badge.y >= zoom.y+zoom.height ||
+    badge.y+badge.height <= zoom.y || badge.x >= zoom.x+zoom.width).toBe(true);
+  const area = await visibleMap(page);
+  const globe = await page.locator("#gl-first-paint").boundingBox();
+  expect(globe?.height).toBeLessThanOrEqual(area.height);
+  await page.getByRole("button",{name:"Show more map"}).click();
+  await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","peek");
+  await expect(page.getByRole("button",{name:"Show more of the list"})).toBeFocused();
+});

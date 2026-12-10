@@ -1,3 +1,4 @@
+import {decodeLocally,openPointDecoder} from "../data/point-decoder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 import { decodeUnitVectors } from "@globalens/lens/cap";
@@ -39,7 +40,7 @@ export function useCoverage(now: NowDoc | null) {
   const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const previous = useRef<Coverage | null>(null);
+  const previous = useRef<{data:Coverage; frozen:string | undefined} | null>(null);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
   useEffect(() => {
     if (!now || !restored) return;
@@ -55,24 +56,24 @@ export function useCoverage(now: NowDoc | null) {
       const signal = AbortSignal.any([abort.signal, request.signal]);
       const current = ++version;
       setFailed(false);
+      const decoder = media.matches && !previous.current
+        ? openPointDecoder(signal,(shard,buffer) => vectors.set(shard,buffer)) : null;
       try {
         const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
         if (!base) throw new Error("unconfigured data plane");
-        const [{loadPointWindow}, {decodePointShard}] = await Promise.all([
-          import("../data/point-window"), import("@globalens/lens/point-shard"),
-        ]);
+        const {loadPointWindow, PHONE_POINT_LIMIT} = await import("../data/point-window");
         const next = await loadPointWindow({
-          base, now: pointer, selection, signal, previous: previous.current,
-          maxPoints: media.matches ? 100_000 : 300_000, decode: decodePointShard,
+          base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
+          maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decoder?.decode ?? decodeLocally,
         });
         if (signal.aborted || current !== version) return;
         // Validate and normalize before publishing a window for queries or rendering.
         for (const entry of next.entries) vectorsFor(entry);
-        previous.current = next;
+        previous.current = {data:next, frozen:pointer.frozen};
         setSnapshot({windowData: next, now: pointer});
       } catch {
         if (!signal.aborted && current === version) setFailed(true);
-      }
+      } finally { decoder?.close(); }
     }
 
     void load();
@@ -82,8 +83,10 @@ export function useCoverage(now: NowDoc | null) {
       media.removeEventListener("change", load);
     };
   }, [now, attempt, selection, restored]);
-  const matches = snapshot?.windowData.selection?.at === selection.at &&
+  const sameEdition = !!snapshot && !!now && snapshot.now.frozen === now.frozen;
+  const matches = sameEdition && snapshot.windowData.selection?.at === selection.at &&
     snapshot.windowData.selection.span === selection.span;
-  return { selection, selectEdition, hours:snapshot?.windowData.hours ?? [],
-    windowData:matches ? snapshot.windowData : null, shownNow: snapshot?.now ?? null, failed, retry };
+  return { selection, selectEdition, hours:(sameEdition && snapshot.windowData.hours) || [],
+    hourlyCounts:(sameEdition && snapshot.windowData.hourlyCounts) || [],
+    windowData:matches ? snapshot.windowData : null, shownNow: sameEdition ? snapshot.now : null, failed, retry };
 }

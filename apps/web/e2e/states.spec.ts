@@ -8,7 +8,7 @@ const panel = (page: import("@playwright/test").Page) => page.getByRole("complem
 test("an empty healthy manifest shows no city headlines", async ({ page }) => {
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
-  await expect(panel(page).getByRole("heading", { name: "In the Lens" })).toBeVisible();
+  await expect(panel(page).getByRole("heading", {level:2})).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(panel(page).getByText("No city headlines in this view.")).toBeVisible();
 });
@@ -101,11 +101,15 @@ test("on a phone the drawer steps through its three detents", async ({ page }, i
   const drawer = panel(page);
   const handle = drawer.getByRole("button", { name: "Show more of the list" });
   const height = async () => (await drawer.boundingBox())?.height ?? 0;
-  await expect.poll(height).toBeCloseTo(120, 0);
+  await expect.poll(height).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
   await handle.click();
   await expect.poll(height).toBeCloseTo(844 * 0.5, 0);
   await drawer.getByRole("button", { name: "Show more of the list" }).click();
-  await expect.poll(height).toBeCloseTo(844 * 0.92, 0);
+  await expect.poll(async () => {
+    const masthead = await page.getByRole("banner").boundingBox();
+    const viewport = await page.evaluate(() => window.innerHeight);
+    return masthead ? viewport - masthead.y - masthead.height - await height() : Infinity;
+  }).toBeCloseTo(0, 0);
   await drawer.getByRole("button", { name: "Show less of the list" }).click();
-  await expect.poll(height).toBeCloseTo(120, 0);
+  await expect.poll(height).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
 });

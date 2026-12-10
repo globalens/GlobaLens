@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 const pointer = JSON.parse(readFileSync(new URL("./fixtures/lens-feed/now.json", import.meta.url), "utf8"));
 const current = "2026-11-30T03:00:00Z";
@@ -65,7 +65,7 @@ for (const scenario of cases) {
       await expect(page.getByText("Couldn’t update coverage. Showing the previous window.")).toBeAttached();
     }
     const drawer = page.getByRole("complementary", {name: "In the Lens"});
-    expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBe(120);
+    expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
     // Locator.tap scrolls its target into view. Check the visible text and the 32px
     // pointer target first, then use screen coordinates as a reader would.
     const target = await original.evaluate(el => {
@@ -129,3 +129,74 @@ for (const scenario of cases) {
     }
   });
 }
+
+test("an archive identifies its edition while its first points are loading", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.clock.setFixedTime(new Date("2026-12-03T16:30:00Z"));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/shards/*.arrow", async route => { await hold; await route.continue(); });
+  try {
+    await page.goto("/?ll=20,30");
+    const clock = page.locator("#data-clock-summary");
+    await expect(clock.getByText("Archive",{exact:false})).toBeVisible();
+    await expect(clock).toHaveAccessibleName(/Updates paused/);
+    const paper = page.getByRole("complementary",{name:"In the Lens"});
+    await expect(paper.getByText(/Live updates paused/)).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
+
+test("a restored archive fits its masthead and first headline in the phone peek", async ({page, context, isMobile}) => {
+  test.skip(!isMobile, "the peek is a phone detent");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.clock.setFixedTime(new Date("2026-12-03T16:30:00Z"));
+  await page.goto("/?ll=20,30&z=2&lang=en&q=dispatch&at=2026-11-30T00&span=6");
+
+  const clock = page.locator("#data-clock-summary");
+  const nav = page.getByRole("navigation", {name: "Explore coverage"});
+  const drawer = page.getByRole("complementary", {name: "In the Lens"});
+  const topic = drawer.getByRole("button", {name: "Clear topic"});
+  const replay = drawer.getByRole("button", {name: /Clear replay and return to the latest edition/});
+  const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
+  await expect(clock.getByText(/Archive/)).toBeVisible();
+  await expect(drawer.getByRole("heading", {name: "Fixture region, Fixture country"})).toBeVisible();
+  await expect(drawer.getByText("Map dots follow the city headlines listed here.")).toBeAttached();
+  await expect(original).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+
+  const bounds = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("Expected a visible phone control");
+    return box;
+  };
+  const statusBox = await bounds(clock);
+  const navBox = await bounds(nav);
+  expect(statusBox.y + statusBox.height / 2).toBeCloseTo(navBox.y + navBox.height / 2, 0);
+  for (const name of ["Search", "Timeline", "Share"]) {
+    const target = await bounds(nav.getByRole("button", {name, exact: true}));
+    expect(target.width).toBeGreaterThanOrEqual(32);
+    expect(target.height).toBeGreaterThanOrEqual(32);
+  }
+
+  await expect(topic).toContainText("Topic · dispatch");
+  await expect(replay).toContainText("Replay ·");
+  const topicBox = await bounds(topic);
+  const replayBox = await bounds(replay);
+  expect(replayBox.y).toBeCloseTo(topicBox.y, 0);
+  await expect(drawer.getByRole("combobox", {name: "Source language"})).toHaveValue("en");
+
+  let opened = false;
+  await context.route("https://*.example/example/*", route => {opened = true; return route.abort();});
+  const point = await original.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const {left, top, width, height, bottom} = text.getBoundingClientRect();
+    const x = left + width / 2, y = top + height / 2;
+    return {x, y, visible: bottom <= innerHeight && el.contains(document.elementFromPoint(x, y))};
+  });
+  expect(point.visible).toBe(true);
+  await page.touchscreen.tap(point.x, point.y);
+  await expect.poll(() => opened).toBe(true);
+  await expect(page.locator("[data-detent=peek]")).toBeVisible();
+});

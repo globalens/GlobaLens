@@ -50,7 +50,7 @@ for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
     await expect(credits.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
     const summary = page.getByText("Map key", {exact: true});
     const key = summary.locator("..");
-    if (phone) await summary.click();
+    await summary.click();
     await expect(key).toHaveAttribute("open", "");
     const coordinates = page.getByLabel("Lens centre", {exact: true});
     const radius = page.getByLabel("Lens radius", {exact: true}).locator("..");
@@ -70,7 +70,7 @@ for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
     expect.soft(overlaps(keyBox, coordinatesBox)).toBe(false);
     expect.soft(overlaps(coordinatesBox, creditBox)).toBe(false);
     expect.soft(overlaps(radiusBox, creditBox)).toBe(false);
-    const mapStart = phone ? 0 : await page.getByRole("complementary").evaluate(panel => panel.getBoundingClientRect().right);
+    const mapStart = 0;
     for (const box of [keyBox, creditBox, coordinatesBox, radiusBox]) {
       expect.soft(box.x).toBeGreaterThanOrEqual(mapStart);
       expect.soft(box.x + box.width).toBeLessThanOrEqual(viewport.width);

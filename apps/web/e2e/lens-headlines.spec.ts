@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import {visibleMap} from "./support";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
@@ -38,6 +39,8 @@ test("settling shows linked city titles and leaves country titles behind their g
   } else {
     await title.focus();
     await page.keyboard.press("Tab");
+    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(copies).toBeFocused();
     await page.keyboard.press("Enter");
   }
@@ -52,6 +55,15 @@ test("settling shows linked city titles and leaves country titles behind their g
   for (const outlet of ["first.example","second.example"]) {
     await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
   }
+  const originals = copies.locator("..").getByRole("link",{name:"Synthetic city dispatch",exact:true});
+  await expect(originals).toHaveCount(2);
+  for (const [index, href] of ["https://first.example/example/1","https://second.example/example/2"].entries()) {
+    const original = originals.nth(index);
+    await expect(original).toBeVisible();
+    await expect(original).toHaveAttribute("href",href);
+    await expect(original).toHaveAttribute("lang","en");
+    await expect(original).toHaveAttribute("dir","ltr");
+  }
   await expect(copies.locator("..").locator("time")).toHaveCount(2);
   const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
   expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
@@ -63,8 +75,18 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(opened).toBe(false);
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
+  const countScope = list.getByText(/Sampled GDELT collection times/);
+  await expect(countScope).toContainText(/30 Nov.*02:00/);
+  const readCount = reads.length;
+  const key = page.getByText("Map key",{exact:true});
+  await key.click();
+  const legend = key.locator("..");
+  await expect(legend.getByText(/Reports worldwide without a mapped location/)).toBeVisible();
+  await expect(legend.getByText(/Sampled GDELT collection times/)).toHaveText(await countScope.innerText());
+  expect(reads).toHaveLength(readCount);
+  await key.click();
   const before = reads.filter(p=>p.includes("/titles/")).length;
-  await list.getByRole("button",{name:/Country-level coverage.*XX/}).click();
+  await list.getByRole("button",{name:/Country-level coverage.*Fixture country/}).click();
   await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();
   expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
   await title.click();
@@ -73,7 +95,8 @@ test("settling shows linked city titles and leaves country titles behind their g
 
 test("a retained headline keeps its disclosure on settle and starts closed on a new page", async ({page}) => {
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/");
+  // Anchor on the synthetic duplicate, so the subsequent move stays inside its aperture.
+  await page.goto("/?ll=20,30");
   const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
   await summary.click();
   const region = page.getByRole("region", {name:"Headlines in the Lens"});
@@ -81,7 +104,10 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   const retained = await details.elementHandle();
   if (!retained) throw new Error("missing copy disclosure");
   const initial = new URL(page.url()).searchParams.get("ll");
-  await page.getByRole("region", {name:"Interactive globe"}).press("ArrowRight");
+  // Move a short distance within the aperture. A full arrow-key step can move
+  // beyond the entire ring on a narrow phone.
+  const centre = await visibleMap(page);
+  await page.mouse.click(centre.x + 28, centre.y);
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).not.toBe(initial);
   await expect(region.locator("[aria-busy]").first()).toHaveAttribute("aria-busy", "false");
   await expect(region.getByRole("term")).toHaveCount(2);

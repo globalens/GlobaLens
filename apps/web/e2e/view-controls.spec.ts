@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { warmPixelsAt, withoutWebGL2 } from "./support";
 
-test("number keys filter city lights and area headlines without rereading the point shard", async ({page}, info) => {
+test("number keys filter city lights and area headlines without rereading the point shard", async ({page}) => {
   await page.clock.setFixedTime(new Date("2026-11-30T00:09:00Z"));
   const pointReads: string[] = [];
   const titleReads: string[] = [];
@@ -21,12 +21,12 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect(details).not.toHaveAttribute("open", "");
   const reads = pointReads.length, titles = titleReads.length;
   expect(reads).toBeGreaterThan(0);
-  const size = page.viewportSize();
-  if (!size) throw new Error("missing viewport");
-  const mobile = info.project.name === "phone";
-  const x = mobile ? size.width/2 : (size.width+360)/2;
-  const y = mobile ? (size.height+48-120)/2 : (size.height+44)/2;
-  const hasLight = async () => (await warmPixelsAt(page,x,y)) > 2;
+  const hasLight = async () => {
+    // The masthead can change height when the selected feed has no interval.
+    const ring = await page.locator("[data-lens-ring]").boundingBox();
+    if (!ring) throw new Error("expected a visible Lens ring");
+    return (await warmPixelsAt(page,ring.x + ring.width/2,ring.y + ring.height/2)) > 2;
+  };
   await expect.poll(hasLight).toBe(true);
   await page.keyboard.press("2");
   await expect(city).toHaveCount(0);
@@ -50,6 +50,7 @@ test("number keys filter city lights and area headlines without rereading the po
   expect(titleReads.length).toBe(titles);
   await expect(page.getByRole("button",{name:/Country-level coverage/})).toHaveCount(1);
   await expect.poll(hasLight).toBe(true);
+  await details.locator("summary").click();
   await expect(page.getByText("Typical crawl lag ≈ 2 h")).toBeVisible();
   await page.keyboard.press("0");
   await expect(page.getByText("Typical crawl lag ≈ 1–2 h")).toBeVisible();
@@ -66,7 +67,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   const center = page.getByLabel("Lens centre");
   const radius = page.getByLabel("Lens radius");
   await expect(center).toHaveText("50.45° N 30.52° E");
-  await expect(page.getByRole("combobox",{name:"More languages"})).toHaveValue("uk");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("uk");
   const initialRadius = await radius.innerText();
   const length = await page.evaluate(() => history.length);
   await globe.press("[");
@@ -82,7 +83,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   await expect(globe).toBeVisible({timeout:15_000});
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(radius).toHaveText(afterZoom);
-  await expect(page.getByRole("button",{name:"5 RU"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("ru");
   // An existing history entry belongs to the router. Back/forward must restore each view.
   await page.evaluate(() => {
     const u = new URL(location.href); u.searchParams.set("ll","-5,20"); u.searchParams.set("lang","fr");
@@ -92,7 +93,7 @@ test("shared coordinates, zoom and language restore after reload and browser his
   await expect(center).toHaveText("50.45° N 30.52° E");
   await page.goForward();
   await expect(center).toHaveText("5.00° S 20.00° E");
-  await expect(page.getByRole("button",{name:"3 FR"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("fr");
   await page.keyboard.press("4");
   expect(await page.evaluate(() => history.state.report)).toBe("preserved");
 });
@@ -101,7 +102,7 @@ test("a shared view without WebGL keeps its longitude and queries the stated fal
   await withoutWebGL2(page);
   await page.goto("/?ll=-30,-150&z=7");
   await expect(page.locator("#gl-first-paint")).toHaveAttribute("src", "/globe/w150.svg");
-  await expect(page.getByText("Showing headlines within 3,000 km of the shared coordinates.")).toBeVisible();
+  await expect(page.getByText("Showing reports that mention places within 3,000 km of the shared coordinates.")).toBeVisible();
   await expect(page.getByText("No city headlines in this view.")).toBeVisible();
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toHaveCount(0);
 });

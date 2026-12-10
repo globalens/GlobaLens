@@ -1,6 +1,10 @@
 type Coordinates = { latitude: number; longitude: number };
 type Batch = { vectors: Float32Array; languages: Uint8Array };
 
+export function formatCoordinates(latitude: number, longitude: number): string {
+  return `${Math.abs(latitude).toFixed(2)}° ${latitude < 0 ? "S" : "N"} ${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? "W" : "E"}`;
+}
+
 export function coordinatesAt(vectors: Float32Array, row: number): Coordinates {
   const x = (vectors[row * 3] as number), y = (vectors[row * 3 + 1] as number), z = (vectors[row * 3 + 2] as number);
   return {longitude: Math.atan2(y, x) * 180 / Math.PI, latitude: Math.atan2(z, Math.hypot(x,y)) * 180 / Math.PI};

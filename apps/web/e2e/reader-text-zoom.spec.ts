@@ -82,7 +82,7 @@ for (const height of [480, 568]) {
     });
     await expect.poll(() => firstWordWidth(title)).toBeGreaterThan(original * 1.95);
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(320);
-    const clock = page.locator("header summary").filter({hasText:"Typical crawl lag"});
+    const clock = page.locator("#data-clock-summary");
     await expect.poll(() => clock.evaluate(el => {
       const r = el.getBoundingClientRect(), bar = el.closest("header")?.getBoundingClientRect();
       return !!bar && r.top >= 0 && r.left >= 0 && r.bottom <= bar.bottom && r.right <= innerWidth;

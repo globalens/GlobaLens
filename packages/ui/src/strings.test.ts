@@ -3,11 +3,11 @@ import { describe, expect, test } from "vitest";
 import { copiesLabel, interpolate, staleCopy, strings } from "./strings";
 
 describe("the UI strings module", () => {
-  test("the plain P1 states use the plan's own copy (frame 2, column C)", () => {
+  test("the reader explains empty, retry, static and late states", () => {
     expect(strings.states.empty).toBe("No located coverage here in 24 h.");
     expect(strings.states.failed).toBe("Couldn’t load the latest data.");
     expect(strings.states.retry).toBe("Retry");
-    expect(strings.states.noWebgl).toBe("The SVG globe stays, with this list.");
+    expect(strings.states.noWebgl).toBe("This browser can show the globe as a still image.");
     expect(staleCopy({ streams: ["english", "translated"], sinceUtc: "14:00" })).toBe(
       "GDELT hasn’t published since 14:00 UTC; showing the last good data",
     );

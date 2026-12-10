@@ -40,3 +40,6 @@ a {
   white-space: nowrap;
   border: 0;
 }
+.reader-skips a { position:fixed; inset:8px auto auto 8px; z-index:20; transform:translateY(-180%);
+  background:var(--color-surface-1); color:var(--color-text-1); padding:10px 16px; }
+.reader-skips a:focus-visible {transform:none;}

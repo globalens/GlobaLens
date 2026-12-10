@@ -1,3 +1,4 @@
+import {localityForCap} from "./locality";
 import { topicMatcher } from "../reader/topic";
 import { StoryGroups, type RankedTitle } from "./story-groups";
 export type { RankedTitle } from "./story-groups";
@@ -6,6 +7,7 @@ import { type LensCap } from "@globalens/lens/cap";
 import { findSelectedRow, selectPointRows, type SpatialSelection } from "@globalens/lens/selection";
 import type { SpatialReader } from "./spatial-reader";
 import { decodeCityTitles, decodeAreaTitles, type CityTitle } from "@globalens/lens/title-table";
+import { isTitleTemplate } from "./display-title";
 
 import { boundedBody, objectKey, readJson } from "../data/point-window-http";
 import { type WindowTitles } from "../data/point-window";
@@ -18,7 +20,7 @@ export interface TitleEntry {
   data: { points: Pick<DecodedPointShard["points"], "iv" | "key" | "cell" | "lang">; areas?: DecodedPointShard["areas"] };
   titles: WindowTitles;
 }
-type CitySelection = SpatialSelection & { kind: "city"; iv: Uint32Array; key: Uint32Array };
+type CitySelection = SpatialSelection & { kind: "city"; cap: LensCap; vectors:Float32Array; iv: Uint32Array; key: Uint32Array };
 type Selection = CitySelection | { kind: "area"; area: AreaCode };
 interface Group { locator: WindowTitles; selection: Selection; refs?: Ref[] }
 export interface LensPage { rows: RankedTitle[]; more: boolean }
@@ -63,22 +65,29 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #language: number | null;
   readonly #fetch: typeof fetch;
   readonly #match: ReturnType<typeof topicMatcher>;
+  #sharedGroupCount = 0;
+  #initialRead = false;
+  #cityCap: LensCap | null;
+  #mentionsPlace?: ((text: string) => boolean) | undefined;
   #group = 0;
   #prepare: ((signal: AbortSignal) => Promise<void>) | null = null;
   #visible = 0;
   #busy = false;
 
   constructor(base: string, entries: readonly T[], cap: LensCap,
-    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader) {
+    vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader, sharedEntryCount = entries.length) {
+    this.#cityCap = area ? null : cap;
     this.#match = topicMatcher(topic);
     this.#base = base;
     this.#cache = cache?.base === base ? cache : undefined;
     this.#language = language;
     this.#fetch = fetcher;
     if (area) {
-      for (const entry of entries) {
-        if (areaCount(entry.data.areas, area, language)) this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
-      }
+      entries.forEach((entry, index) => {
+        if (!areaCount(entry.data.areas, area, language)) return;
+        this.#groups.push({locator:entry.titles, selection:{kind:"area",area}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
+      });
       return;
     }
     const columns = entries.map(entry => {
@@ -90,7 +99,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         if (!selection.cells.length) return;
         const entry = entries[index] as T;
         const {iv, key} = entry.data.points;
-        this.#groups.push({locator:entry.titles, selection:{kind:"city", iv, key, ...selection}});
+        this.#groups.push({locator:entry.titles, selection:{kind:"city", cap, vectors:vectorsFor(entry), iv, key, ...selection}});
+        if (index < sharedEntryCount) this.#sharedGroupCount++;
       });
     };
     if (spatial) {
@@ -115,19 +125,28 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
 
   #add(rows: CityTitle[], selection?: CitySelection): void {
     for (const row of rows) {
+      if (isTitleTemplate(row.title)) continue;
       if (this.#language !== null && row.lang !== this.#language) continue;
-      if (!this.#match(row.title)) continue;
+      if (!this.#match(row.title,row.gloss?.text)) continue;
       if (selection) {
         const index = findSelectedRow(selection.iv, selection.key, selection.bands, row.iv, row.key);
         if (index < 0) continue;
-        this.#hits.add(row, (selection.bands[index] as number) - 1);
+        const offset = 3 * index;
+        const {center} = selection.cap;
+        const chord = Math.hypot(
+          (selection.vectors[offset] as number) - center[0],
+          (selection.vectors[offset+1] as number) - center[1],
+          (selection.vectors[offset+2] as number) - center[2],
+        );
+        const distanceKm = 2 * 6371 * Math.asin(Math.min(1,chord/2));
+        this.#hits.add(row, (selection.bands[index] as number) - 1, Math.round(distanceKm));
       } else {
         this.#hits.add(row);
       }
     }
   }
 
-  /** One settle or explicit continuation, including title-index bytes. Entries arrive newest first. */
+  /** One settle or explicit continuation. Common entries and desktop extras each arrive newest first. */
   async next(signal: AbortSignal): Promise<LensPage> {
     if (this.#busy) throw new Error("Headline query already running");
     this.#busy = true;
@@ -148,7 +167,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         await this.#prepare(signal);
         this.#prepare = null;
       }
-      while (remaining > 0 && this.#group < this.#groups.length && this.#hits.size < target) {
+      const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
+      while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
         const group = this.#groups[this.#group] as Group;
         if (!group.refs) {
           if (group.locator.kind === "unit") {
@@ -156,10 +176,13 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
           } else {
             const ref = reference(group.locator.ref, "index");
             let bytes = this.#cache?.get("index", ref);
+            // The opening shows the same edition and ordering in a fresh tab and after Back.
+            // Warm objects still avoid the request. Their size counts toward the opening page.
+            if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
+            if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
+            if (bytes && !this.#initialRead) remaining -= bytes.length;
             if (!bytes) {
               // Fetch decompresses JSON; the producer declares its decoded body length.
-              if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-              if (ref.bytes > remaining) break;
               const fetcher = this.#fetch;
               const response = await fetcher(new URL(ref.key, this.#base).href, {
                 credentials: "omit", redirect: "error",
@@ -180,10 +203,15 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         }
         // Return immediately usable rows whenever an eligible complete object fits this step.
         const kind = group.selection.kind;
-        const fit = group.refs.findIndex(ref => this.#cache?.has(kind, ref) || ref.bytes - this.#reader(ref).received <= remaining);
+        const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
         const i = Math.max(fit, 0);
         const ref = group.refs[i] as Ref;
-        const bytes = this.#cache?.get(kind, ref) ?? await read(ref);
+        const cached = this.#cache?.get(kind, ref);
+        if (cached && !this.#initialRead) {
+          if (cached.length > remaining) break;
+          remaining -= cached.length;
+        }
+        const bytes = cached ?? await read(ref);
         if (!bytes) break;
         // A complete but corrupt response can be fetched again on Retry. Only validated
         // bytes enter the shared cache; partial reads remain private to this query.
@@ -200,8 +228,14 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         group.refs.splice(i, 1);
         if (!group.refs.length) this.#group++;
       }
-      const ranked = this.#hits.ranked();
+      if (this.#cityCap && this.#hits.size > 1) {
+        this.#mentionsPlace = await localityForCap(this.#cityCap);
+        signal.throwIfAborted();
+        this.#cityCap = null;
+      }
+      const ranked = this.#hits.ranked(this.#mentionsPlace);
       const rows = ranked.slice(0, target);
+      this.#initialRead = true;
       this.#visible = rows.length;
       return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
     } finally {

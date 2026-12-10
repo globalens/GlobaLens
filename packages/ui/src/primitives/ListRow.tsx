@@ -1,5 +1,7 @@
 import { directionOf } from "../lang";
 import { copiesLabel, strings } from "../strings";
+import { readerStrings } from "../reader-strings";
+import { publisherUrl } from "../publisher-url";
 import { Time } from "./Time";
 import styles from "./list-row.module.css";
 
@@ -8,6 +10,7 @@ export interface OutletCopies {
   count: number;
   /** Earliest publication or interval time among the matching loaded identities, in milliseconds. */
   firstAt: number;
+  original?: { href: string; title: string; lang: string };
 }
 
 export interface ListRowProps {
@@ -20,27 +23,31 @@ export interface ListRowProps {
   at: number;
   now: number;
   timeZone?: string | undefined;
+  lead?: boolean;
+  selected?: boolean;
+  distanceKm?: number | undefined;
+  languages?: readonly string[] | undefined;
+  gloss?: {text:string; rough:boolean} | undefined;
+  onHighlight?: ((active:boolean) => void) | undefined;
+  onMap?: ((button: HTMLButtonElement) => void) | undefined;
   onCopiesOpen?: (() => void) | undefined;
   copies?: { copies: number; outlets: number; byOutlet?: readonly OutletCopies[] | undefined } | undefined;
 }
 
-function httpUrl(href: string): string | null {
-  try {
-    const url = new URL(href);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
   const dir = directionOf(lang);
-  const link = httpUrl(href);
+  const distance = distanceKm === undefined ? undefined : distanceKm === 0 ? "<1 km" : "≈" + distanceKm.toLocaleString() + " km";
+  const link = publisherUrl(href)?.href;
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" ? <bdi>{title}</bdi> : title;
   return (
-    <li className={styles.row}>
+    <li className={styles.row} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
+      onPointerEnter={event => {if (event.pointerType === "mouse") onHighlight?.(true);}}
+      onPointerLeave={() => onHighlight?.(false)}
+      onFocus={() => onHighlight?.(true)}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlight?.(false); }}>
+      {lead && <span className={styles.lead}>{readerStrings.lead}</span>}
       {link ? (
         <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
           {original}
@@ -50,12 +57,17 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           {original}
         </span>
       )}
+      {gloss && <p className={styles.gloss} lang="en" dir="ltr">{gloss.text}
+        <small>{gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       <div className={styles.meta}>
         <span className={styles.lang}>{lang}</span>
         <bdi>{outlet}</bdi>
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
         </bdi>
+        {onMap && <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
+          <span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}
+        </button>}
         {link && (
           <span className={styles.out} aria-hidden="true">
             ↗
@@ -69,15 +81,23 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           <summary className={styles.copies}><span>{label}</span></summary>
           <div className={styles.breakdown}>
             <div>{strings.headlines.loadedCopies}</div>
+            {languages && languages.length > 1 && <p>{languages.length} {readerStrings.inLanguages} · <bdi>{languages.join(", ")}</bdi></p>}
             <dl>
-              {copies.byOutlet.map(source => (
-                <div key={source.outlet} className={styles.source}>
+              {copies.byOutlet.map(source => {
+                const original = source.original;
+                const href = publisherUrl(original?.href)?.href;
+                const dir = directionOf(original?.lang ?? "und");
+                return <div key={source.outlet} className={styles.source}>
                   <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
-                  <dd>× {source.count} · {strings.headlines.first} <bdi>
+                  <dd>{source.count > 1 && <>{strings.headlines.matches.replace("{count}", source.count.toLocaleString())} · </>}
+                    {source.count > 1 ? strings.headlines.earliest : strings.headlines.time} <bdi>
                     <Time at={source.firstAt} now={now} timeZone={timeZone} />
-                  </bdi></dd>
-                </div>
-              ))}
+                  </bdi>
+                    {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
+                      target="_blank" rel="noopener noreferrer">{dir === "auto" ? <bdi>{original.title}</bdi> : original.title}</a>}
+                  </dd>
+                </div>;
+              })}
             </dl>
           </div>
         </details>

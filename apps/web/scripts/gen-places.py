@@ -22,5 +22,18 @@ for feature in json.loads(source)["features"]:
 # Population order gives ambiguous searches their most likely first match.
 places.sort(key=lambda row: (-row[0], row[1], row[2]))
 output = Path(__file__).resolve().parents[1] / "src/globe/place-index.json"
-rows = [json.dumps(row[1:], ensure_ascii=False, separators=(",", ":")) for row in places]
-output.write_text("[\n" + ",\n".join(rows) + "\n]\n")
+# Cities often share both their country and time zone. Store each pair once.
+regions = {}
+columns = {"name": [], "region": [], "longitude": [], "latitude": [], "capital": []}
+for _, name, country, longitude, latitude, zone, capital in places:
+    region = regions.setdefault((country, zone), len(regions))
+    columns["name"].append(name)
+    columns["region"].append(region)
+    columns["longitude"].append(round(longitude * 1000))
+    columns["latitude"].append(round(latitude * 1000))
+    columns["capital"].append(capital)
+
+# Keep like values together for compression. Coordinates in this pinned catalogue
+# already have three decimal places, so integer thousandths preserve every value.
+catalogue = {"regions": list(regions), **columns}
+output.write_text(json.dumps(catalogue, ensure_ascii=False, indent=1) + "\n")

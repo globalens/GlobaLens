@@ -1,8 +1,11 @@
 import type { CityTitle } from "@globalens/lens/title-table";
-import type { OutletCopies } from "@globalens/ui";
+import { LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
+
+import {articleUrl, headlineWords, syndicatedKey} from "./story-identity";
 
 export interface RankedTitle extends CityTitle {
   proximity: number;
+  distanceKm?: number;
   copies: number;
   outlets: number;
   languages: readonly number[];
@@ -11,37 +14,36 @@ export interface RankedTitle extends CityTitle {
 
 interface Group {
   representative: CityTitle;
+  distanceKm: number | undefined;
   proximity: number;
   count: number;
   languages: Set<number>;
-  outlets: Map<string, OutletCopies>;
+  outlets: Map<string, Omit<OutletCopies,"original"> & { linked?: {row: CityTitle; href: string} }>;
   words: string[];
   anchors: Set<string>;
 }
 
-function articleUrl(raw: string | null): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (!["http:", "https:"].includes(url.protocol) || url.pathname === "/") return null;
-    url.hash = "";
-    for (const key of [...url.searchParams.keys()]) {
-      if (/^(utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
-    }
-    url.searchParams.sort();
-    return url.href;
-  } catch { return null; }
-}
+const english = LANGS.findIndex(language => language.tag === "en");
 
 function signature(text: string) {
-  // Bound the cost of untrusted input. Retain numbers and word order.
-  const words = text.slice(0, 768).normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const words = headlineWords(text);
   const anchors = new Set(words.slice(2).map((word, i) => words[i] + " " + words[i+1] + " " + word));
   return {words, anchors};
 }
 
 function qualifiers(words: string[]): string {
-  return words.filter(w => /\p{N}/u.test(w) || /^(?:not|no|never|denies|denied|sans|pas|nicht|kein|sin|não|не)$/u.test(w)).join(" ");
+  return words.filter(w => /\p{N}/u.test(w) || /^(?:not|no|never|denies|denied|may|might|could|allegedly|alleged|reportedly|unlikely|formerly|sans|pas|nicht|kein|sin|não|не)$/u.test(w)).join(" ");
+}
+
+/** A short appositive can break several trigrams in an otherwise verbatim headline. */
+function oneInsertion(a: string[], b: string[]) {
+  const shorter = a.length < b.length ? a : b;
+  const longer = shorter === a ? b : a;
+  const extra = longer.length - shorter.length;
+  if (shorter.length < 9 || extra < 1 || extra > Math.min(5, shorter.length / 2)) return false;
+  let prefix = 0;
+  while (prefix < shorter.length && shorter[prefix] === longer[prefix]) prefix++;
+  return shorter.slice(prefix).every((word,i) => word === longer[prefix+i+extra]);
 }
 
 function newest(a: CityTitle, b: CityTitle) {
@@ -58,14 +60,21 @@ export class StoryGroups {
 
   get size() { return this.#groups.size; }
 
-  add(row: CityTitle, proximity = 0) {
+  add(row: CityTitle, proximity = 0, distanceKm?: number) {
     const id = row.iv + "/" + row.key;
     if (this.#identities.has(id)) return;
     this.#identities.add(id);
-    const url = articleUrl(row.url);
+    const published = publisherUrl(row.url);
+    const href = published?.href;
+    const url = articleUrl(published);
     const urlKey = url && "url:" + url;
     const hashKey = "hash:" + row.hash;
-    let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined);
+    const syndicated = syndicatedKey(row,published);
+    const englishTitle = row.lang === english ? row.title : row.gloss && !row.gloss.rough ? row.gloss.text : null;
+    const wordsInEnglish = englishTitle && signature(englishTitle).words;
+    const glossKey = wordsInEnglish && wordsInEnglish.length >= 8 ? "en:" + wordsInEnglish.join(" ") : null;
+    let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined) ??
+      (glossKey ? this.#exact.get(glossKey) : undefined) ?? (syndicated ? this.#exact.get(syndicated) : undefined);
     if (!group) {
       const {words, anchors} = signature(row.title);
       if (words.length >= 7) {
@@ -77,8 +86,9 @@ export class StoryGroups {
         }
         for (const [candidate, shared] of candidates) {
           // Require near-complete overlap on the shorter title as well as comparable lengths.
-          if (shared >= .82 * Math.min(anchors.size, candidate.anchors.size) &&
-              shared >= .68 * Math.max(anchors.size, candidate.anchors.size) &&
+          const similar = shared >= .82 * Math.min(anchors.size, candidate.anchors.size) &&
+            shared >= .68 * Math.max(anchors.size, candidate.anchors.size);
+          if ((similar || oneInsertion(words,candidate.words)) &&
               qualifiers(words) === qualifiers(candidate.words)) {
             group = candidate;
             break;
@@ -86,7 +96,7 @@ export class StoryGroups {
         }
       }
       if (!group) {
-        group = {representative:row, proximity, count:0, outlets:new Map(), languages:new Set(), words, anchors};
+        group = {representative:row, proximity, distanceKm, count:0, outlets:new Map(), languages:new Set(), words, anchors};
         this.#groups.add(group);
         if (words.length >= 7) {
           for (const anchor of anchors) {
@@ -101,26 +111,39 @@ export class StoryGroups {
     }
     this.#exact.set(hashKey, group);
     if (urlKey) this.#exact.set(urlKey, group);
+    if (glossKey) this.#exact.set(glossKey, group);
+    if (syndicated) this.#exact.set(syndicated, group);
     group.count++;
     group.languages.add(row.lang);
     if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {
       group.representative = row;
       group.proximity = proximity;
+      group.distanceKm = distanceKm;
     }
     const outlet = row.outlet.trim();
     const previous = group.outlets.get(outlet);
+    // Keep the newest usable original per named source. Counts include its other matching rows.
+    const linked = outlet && href && url && (!previous?.linked || newest(row, previous.linked.row) < 0)
+      ? {row, href} : previous?.linked;
     group.outlets.set(outlet, {
       outlet, count:(previous?.count ?? 0) + 1,
       firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
+      ...(linked && {linked}),
     });
   }
 
-  ranked(): RankedTitle[] {
-    return [...this.#groups].map(({representative, proximity, count, languages, outlets}) => ({
-      ...representative, proximity, copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
+  ranked(mentionsPlace?: (text: string) => boolean): RankedTitle[] {
+    const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
+      ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
-        b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))}),
-    })).sort((a,b) => a.proximity - b.proximity || b.outlets - a.outlets || newest(a,b));
+        b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))
+        .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
+          lang:langByIndex(linked.row.lang)?.tag ?? "und"}} : copy)}),
+    }));
+    const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
+      (mentionsPlace(row.title) || (row.gloss && !row.gloss.rough && mentionsPlace(row.gloss.text)))) : []);
+    return rows.sort((a,b) => a.proximity - b.proximity || Number(named.has(b)) - Number(named.has(a)) ||
+      b.outlets - a.outlets || newest(a,b));
   }
 }

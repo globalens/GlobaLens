@@ -1,41 +1,69 @@
 "use client";
 
 // The globe: the SVG first paint and, from task 13, the WebGL canvas above it.
-import { strings } from "@globalens/ui";
+import { readerStrings, strings } from "@globalens/ui";
+import { createLensCap } from "@globalens/lens/cap";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import { Attribution } from "../shell/attribution";
-import type { mountMap } from "./interactive-map";
+import type { CameraSample, mountMap } from "./interactive-map";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
+import { EARTH_RADIUS_KM } from "./geometry";
+import { formatCoordinates } from "./news-point";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
+import {countCollectionRange, latestEdition, readEdition} from "../reader/edition";
+import {frozenView} from "../reader/share";
+import {useTopic} from "../reader/use-topic";
 import type { StoryPoint } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
 
+const noEntries = [] as const;
+
 export function GlobeStage() {
-  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
+  const { topicPage, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
+  // Only the map HUD and its credits need the camera during a drag. The Lens consumes
+  // movement transitions and settled views, so its rows stay in place throughout the turn.
+  const [camera, setCamera] = useState<CameraSample | null>(null);
+  const onCamera = useCallback((next: CameraSample, moving: boolean) => {
+    setCamera(next);
+    publishCamera(next, moving);
+  }, [publishCamera]);
   const windowData = coverage.windowData;
-  const unlocated = useMemo(() => {
+  const [unlocated, countRange] = useMemo(() => {
     let count = 0;
-    for (const entry of windowData?.entries ?? []) {
+    for (const entry of windowData?.entries.slice(0,windowData.sharedEntryCount) ?? []) {
       const areas = entry.data.areas;
       for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0 && (language === null || areas.lang[i] === language)) count += areas.n[i] as number;
     }
-    return count;
+    return [count, windowData ? countCollectionRange(windowData.entries,windowData.sharedEntryCount) : ""] as const;
   }, [windowData, language]);
-  const legend = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (legend.current) legend.current.open = matchMedia("(min-width: 768px)").matches;
-  }, []);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
-    if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
+    runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
+  const topic = useTopic();
+  const topicCap = topic && settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
+  const topicRows = !topic ? null : !moving && !coverage.failed && topicPage?.topic === topic &&
+    topicPage.language === language && topicPage.entries === windowData?.entries && topicCap &&
+    topicPage.cap.chordSquared === topicCap.chordSquared && topicPage.cap.center.every((value, i) => value === topicCap.center[i])
+    ? topicPage.rows : noEntries;
+  useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
+  useEffect(() => {
+    if (!requestedStory || !runtime || webgl !== "ready" || !windowData) return;
+    // History listeners can run in different React commits. Keep the request until the
+    // point window belongs to the destination, even if the old window also contains that ID.
+    const url = new URL(location.href);
+    const target = readEdition(url), shown = windowData.selection ?? latestEdition;
+    if (target.at !== shown.at || target.span !== shown.span ||
+        frozenView(url) !== (coverage.shownNow?.frozen ?? null)) return;
+    if (runtime.showStory(requestedStory.id, requestedStory.keepCamera)) clearStoryRequest();
+  },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest,coverage.shownNow]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
@@ -49,6 +77,11 @@ export function GlobeStage() {
     const img = document.getElementById(FIRST_PAINT_IMG_ID);
     if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe, sharedCenter(new URLSearchParams(location.search).get("ll")));
   }, []);
+  useEffect(() => {
+    if (webgl !== "unavailable" && webgl !== "lost") return;
+    const centre = shared ?? (opening ? [opening.longitude,opening.latitude] as [number,number] : null);
+    firstPaint(document,new Date().getTimezoneOffset(),GLOBE_BASE,pickGlobe,centre);
+  }, [webgl,shared,opening]);
   useEffect(() => {
     const container = webglContainer, visible = viewport.current, reticle = ring.current;
     if (!container || !visible || !reticle) return;
@@ -112,22 +145,27 @@ export function GlobeStage() {
         </div>}
         <div className={styles.mapControls}>
           {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
-            {`${Math.abs(camera.latitude).toFixed(2)}° ${camera.latitude < 0 ? "S" : "N"}  ${Math.abs(camera.longitude).toFixed(2)}° ${camera.longitude < 0 ? "W" : "E"}`}
+            {formatCoordinates(camera.latitude, camera.longitude)}
           </div>}
-          <details ref={legend} className={styles.legend} hidden={webgl !== "ready"}>
+          <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
+            {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
               {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>
+              {countRange && <p>{strings.countScope} · {countRange}</p>}</>}
           </details>
-          {!reading && <Attribution />}
+          {!reading && <Attribution zoom={camera?.zoom} />}
         </div>
         {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
-          <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview} close={() => runtime?.dismiss()} />
+          <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview}
+            focusClose={newspaperPinOpen} lowDetail={mapMode === "own-only"}
+            close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
-        {webgl === "ready" && mapMode === "own-only" && <p className={styles.notice}>{strings.globe.coarse}</p>}
+        {webgl === "ready" && mapMode === "own-only" &&
+          <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
       </div>
     </div>
   );

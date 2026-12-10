@@ -8,3 +8,35 @@
 .group > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-top: 1px solid var(--color-divider); color: var(--color-text-2); background: var(--color-surface-2); font: var(--type-micro); text-align: start; cursor: pointer; }
 .group > button span:last-child { margin-inline-start: auto; }
 .group > button:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: -2px; }
+
+.topic {font:inherit;background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:4px 8px;cursor:pointer;}
+/* Source and tab order follow the newspaper from left to right, then down. */
+@media (min-width: 768px) {
+  .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rows > li { border-block-start: 0; border-block-end: 1px solid var(--color-divider); border-inline-end: 1px solid var(--color-divider); }
+}
+@media (min-width: 1200px) {
+  .rows { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .rows > li:first-child { grid-row: span 2; }
+}
+.broader { margin:0; padding:12px 16px 6px; font:var(--type-caption); color:var(--color-text-2); }
+
+.topicScope { display:inline; margin-inline:8px; font:var(--type-caption); color:var(--color-text-2); }
+@media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
+  .rows {display:block;}
+}
+.filters {display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px;border-block-end:1px solid var(--color-divider);}
+.filters .topic {font:var(--type-caption);border-color:var(--color-border-control);background:var(--color-surface-2);}
+.topicScope {margin:0;padding:6px 14px;font:var(--type-caption);color:var(--color-text-2);}
+
+@media (max-width:480px) and (orientation:portrait) {
+  .filters { gap: 4px; padding: 5px 10px; }
+  .filters .topic {
+    font-size: .75rem;
+    line-height: 1.25;
+    min-height: var(--layout-target-min);
+    max-width: 100%;
+    padding-inline: 4px;
+    overflow-wrap: anywhere;
+  }
+}

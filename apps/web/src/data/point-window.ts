@@ -2,7 +2,7 @@
 // Arrow object per entry. A combined object holds point and area tables; area counts represent
 // the entire unit/hour, so an hour crossing the window boundary cannot be partially included.
 import { editionEnd, HOUR, latestEdition, type Edition } from "../reader/edition";
-import { lastDataTime, type NowDoc, type StreamName } from "./now";
+import { lastDataTime, parseUtcTimestamp, type NowDoc, type StreamName } from "./now";
 import { FIRST_LOAD_BYTES, UPDATE_BYTES, boundedBody, objectKey, readJson } from "./point-window-http";
 
 export interface WindowPointRef {
@@ -35,8 +35,11 @@ export interface PointWindow<T> {
   selection?: Edition;
   /** UTC hours present in the published day, independent of the render cap. */
   hours?: readonly number[];
+  hourlyCounts?: readonly number[];
   maxPoints: number;
   entries: readonly PointWindowEntry<T>[];
+  /** Entries available to the common first headline pages on all viewports. */
+  sharedEntryCount?: number;
   pointRows: number;
   /** Includes now.json and the metadata and shard bodies read for this pass. */
   bytesFetched: number;
@@ -52,11 +55,12 @@ interface LoadOptions<T> {
   maxPoints: number;
   signal: AbortSignal;
   previous?: PointWindow<T> | null | undefined;
-  decode: (bytes: Uint8Array, ref: WindowPointRef) => T;
+  decode: (bytes: Uint8Array, ref: WindowPointRef) => T | Promise<T>;
   fetcher?: typeof fetch;
 }
 
 const QUARTER = 15 * 60_000;
+export const PHONE_POINT_LIMIT = 100_000;
 
 const STREAMS = ["english", "translated"] as const;
 function record(value: unknown): Record<string, unknown> {
@@ -159,6 +163,44 @@ function sameRef(a: WindowPointRef, b: WindowPointRef): boolean {
   return a.bytes === b.bytes && a.rows === b.rows && a.segments.points[1] === b.segments.points[1];
 }
 
+/** Restore a published window from the same immutable pass and hour manifests the live
+ * reader uses. Feed listing times exist only in now.json and stay unknown here. */
+export async function readSharedPass(base:string, key:string, signal:AbortSignal): Promise<NowDoc> {
+  const metadata = new Map<string,Record<string,unknown>>();
+  let bytes = 0;
+  async function read(path:string) {
+    const safe = objectKey(path,"manifest");
+    const response = await fetch(new URL(safe,base),{credentials:"omit",redirect:"error",signal});
+    const body = await boundedBody(response,FIRST_LOAD_BYTES - bytes);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(body)));
+    const prefix = Array.from(hash.subarray(0,16),b => b.toString(16).padStart(2,"0")).join("");
+    if (!safe.endsWith("/"+prefix+".json")) throw new Error("Shared metadata digest mismatch");
+    bytes += body.byteLength;
+    const doc = record(readJson(body));
+    if (doc.v !== 1) throw new Error("Unsupported shared metadata");
+    metadata.set(path,doc);
+    return doc;
+  }
+  const pass = await read(key);
+  const writtenAt = parseUtcTimestamp(pass.written_at);
+  if (writtenAt === null) throw new Error("Invalid shared edition timestamp");
+  const candidates = list(pass.open).map(openUnit);
+  if (pass.hour !== null) {
+    const hour = await read(objectKey(pass.hour,"manifest"));
+    candidates.push(...list(hour.hours).map(closedHour));
+  }
+  const streams:NowDoc["streams"] = {english:null, translated:null};
+  for (const candidate of candidates) {
+    for (const identity of candidate.coverage) {
+      const [at,name] = identity.split("/");
+      const stream = name as StreamName;
+      const stampMs = Date.parse(at as string);
+      if (!streams[stream] || stampMs > streams[stream].stamp) streams[stream] = {stamp:stampMs,listedAt:null};
+    }
+  }
+  return {seq:count(pass.seq), writtenAt, manifest:key, streams, bytes, metadata};
+}
+
 export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<PointWindow<T>> {
   const { base, now, signal, maxPoints, decode, fetcher = fetch } = options;
   signal.throwIfAborted();
@@ -188,6 +230,8 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     return bytes;
   }
   async function metadata(objectKey: string): Promise<Record<string, unknown>> {
+    const restored = now.metadata?.get(objectKey);
+    if (restored) return restored;
     const doc = record(readJson(await read(objectKey, budget)));
     if (doc.v !== 1) throw new Error("unsupported point manifest version");
     return doc;
@@ -220,38 +264,55 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   const latest = lastDataTime(now);
   const end = editionEnd(latest, selection.at);
   const cutoff = end - selection.span * HOUR;
-  const hours = [...new Set(candidates.filter(c => c.latestMs > latest - 24 * HOUR)
-    .map(c => Math.floor(c.latestMs / HOUR) * HOUR))].sort((a,b) => a-b);
+  const counts = new Map<number,number>();
+  for (const candidate of candidates) {
+    if (candidate.latestMs <= latest - 24 * HOUR) continue;
+    const hourStart = Math.floor(candidate.latestMs / HOUR) * HOUR;
+    counts.set(hourStart,(counts.get(hourStart) ?? 0) + candidate.ref.rows);
+  }
+  const hours = [...counts.keys()].sort((a,b) => a-b);
+  const hourlyCounts = hours.map(hour => counts.get(hour) ?? 0);
   const cache = new Map((previous?.entries ?? []).map((entry) => [entry.ref.key, entry]));
   const entries: PointWindowEntry<T>[] = [];
   let pointRows = 0;
   let limited = false;
+  const eligible: Candidate[] = [];
   for (const candidate of candidates) {
-    const { stamps, ref, titles } = candidate;
     const newest = candidate.latestMs;
     if (newest > latest) throw new Error("point stamp is newer than the feed");
     if (newest <= cutoff || newest > end) continue;
-    const cached = cache.get(ref.key);
-    if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
-    if (
-      candidate.earliestMs <= cutoff ||
-      pointRows + ref.rows > maxPoints ||
-      (!cached && ref.bytes > budget - bytesFetched)
-    ) {
-      limited = true;
-      continue;
-    }
-    let data: T;
-    if (cached) data = cached.data;
-    else {
-      const bytes = await read(ref.key, ref.bytes);
-      if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
-      data = decode(bytes, ref);
-    }
-    const entry = { ref, stamps, titles, data };
-    cache.set(ref.key, entry);
-    entries.push(entry);
-    pointRows += ref.rows;
+    if (candidate.earliestMs <= cutoff) limited = true;
+    else eligible.push(candidate);
   }
-  return { base, seq: now.seq, selection, hours, maxPoints, entries, pointRows, bytesFetched, limited, hour };
+  async function admit(available: readonly Candidate[], maxRows: number) {
+    const skipped: Candidate[] = [];
+    for (const candidate of available) {
+      const {stamps, ref, titles} = candidate;
+      const cached = cache.get(ref.key);
+      if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
+      if (pointRows + ref.rows > maxRows || (!cached && ref.bytes > budget - bytesFetched)) {
+        skipped.push(candidate);
+        continue;
+      }
+      let data: T;
+      if (cached) data = cached.data;
+      else {
+        const bytes = await read(ref.key, ref.bytes);
+        if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
+        data = await decode(bytes, ref);
+        signal.throwIfAborted();
+      }
+      const entry = {ref, stamps, titles, data};
+      cache.set(ref.key, entry);
+      entries.push(entry);
+      pointRows += ref.rows;
+    }
+    return skipped;
+  }
+  // A desktop loads the same first window, then uses any remaining budget for older material.
+  const skipped = await admit(eligible, Math.min(maxPoints, PHONE_POINT_LIMIT));
+  const sharedEntryCount = entries.length;
+  const omitted = maxPoints > PHONE_POINT_LIMIT ? await admit(skipped, maxPoints) : skipped;
+  return { base, seq: now.seq, selection, hours, hourlyCounts, maxPoints, entries, sharedEntryCount,
+    pointRows, bytesFetched, limited: limited || omitted.length > 0, hour };
 }
