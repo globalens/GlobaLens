@@ -1,6 +1,6 @@
 "use client";
 
-import { directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
+import { HeadlineTranslation, directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
@@ -97,6 +97,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
         : <p lang={lang} dir={dir}>{title}</p>}
       {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       {row.outlet && <bdi>{row.outlet}</bdi>}
+      {pinned && !row.gloss && <HeadlineTranslation title={row.title} lang={lang}/>}
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}

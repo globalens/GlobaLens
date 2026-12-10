@@ -1,0 +1,15 @@
+export const translationStrings = {
+  translate: "Translate",
+  heading: "Translate headline",
+  close: "Close",
+  local: "Your browser translates this headline on your device.",
+  pack: "Your browser may download a language pack to translate this headline on your device.",
+  working: "Preparing the English translation…",
+  toEnglish: "Translate to English",
+  manual: "Select the headline and choose Translate in your device’s text menu if available, or copy it into your translation app.",
+  device: "Translated on this device",
+  copy: "Copy headline",
+  select: "Select headline",
+  copied: "Headline copied",
+  selected: "Headline selected",
+} as const;

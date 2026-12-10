@@ -26,6 +26,12 @@ The reader uses the cartography it already credits. When the rendered map has no
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
 - Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
 
+## Reading a headline in English
+
+The reader translation change on `codex/reader-device-translation` keeps the published English line and its source where available. Other headlines offer Translate in the newspaper, its source breakdown, pinned map cards and worldwide search. The visitor can request the browser’s on-device translator after checking whether a language pack is needed. Unsupported browsers and unknown source languages offer text selection and copying. The browser handles both paths. No translation service, model key or new dependency is needed. The Playwright translation suite checks the controls offline, keyboard return, nested search and axe.
+
+To widen reviewed English lines, start with the existing offline CPU drafts for publishers with current permission. Prioritize headlines shown on the opening pages, draft adequacy labels privately, and ask the owner to spot-check the originals and labelled translations in languages they read. Admit individually checked outputs by their exact review keys. Use a full language study before broadening approval. This uses existing local models with zero additional API or hosting cost and requires reviewer time. [Translation workflow](apps/jobs/translation/README.md)
+
 ## How to verify
 
 Run `mise run check` and `mise run web:check`. The Playwright reader-tools, topic-map, globe and front-page suites exercise history, search, compact cards and newspaper layout against synthetic headlines. The Linux phone reference accounts for whether the system has a Japanese font. Search uses Unicode letter, mark and number boundaries for spaced scripts and preserves literal queries in scripts commonly written without spaces. The history fix keeps the browser’s existing listener subscribed across collection-hour changes. Both fixes use the existing toolchain.

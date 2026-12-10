@@ -63,6 +63,18 @@ describe("ListRow: a headline in its own script and direction", () => {
       />,
     );
 
+  test("offers translation on an uncovered or unknown original even without a publisher link", () => {
+    const props = { title: "예시 제목", href: "", outlet: "", at: t, now: t };
+    for (const lang of ["ko", "und", "und-Hang"]) {
+      expect(html(<ListRow {...props} lang={lang}/>)).toContain(">Translate</button>");
+    }
+    expect(html(<ListRow {...props} lang="en"/>)).not.toContain(">Translate</button>");
+    const approved = html(<ListRow {...props} lang="ko" gloss={{text:"Example title", rough:false}}/>);
+    expect(approved).toContain("Example title");
+    expect(approved).toContain("Machine translation");
+    expect(approved).not.toContain(">Translate</button>");
+  });
+
   test("the title is the link out, with lang and dir from the language", () => {
     const out = row("ar");
     expect(out).toMatch(/<a[^>]* lang="ar"[^>]* dir="rtl"[^>]* href="https:\/\/akhbar-alnil\.example\/a\/1"/);
@@ -104,7 +116,7 @@ describe("ListRow: a headline in its own script and direction", () => {
   test("expanded sources link to their own original with direction and fall back to the outlet label", () => {
     const out = html(<ListRow title="Synthetic headline" lang="en" href="" outlet="first.example" at={t} now={t}
       copies={{copies:2,outlets:3,byOutlet:[
-        {outlet:"أخبار.example",count:1,firstAt:t,original:{href:"https://source.example/arabic",title:"عنوان تجريبي",lang:"ar"}},
+        {outlet:"أخبار.example",count:1,firstAt:t,original:{href:"https://source.example/arabic",title:"عنوان تجريبي",lang:"ar",gloss:{text:"Reviewed example",rough:false}}},
         {outlet:"second.example",count:1,firstAt:t,original:{href:"https://source.example/other",title:"Synthetic أصل",lang:"und"}},
         {outlet:"third.example",count:1,firstAt:t,original:{href:"javascript:alert(1)",title:"Unsafe",lang:"en"}},
       ]}} />);
@@ -112,6 +124,9 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain('lang="und" dir="auto" target="_blank" rel="noopener noreferrer"><bdi>Synthetic أصل</bdi>');
     expect(out).toContain('<dt><bdi>third.example</bdi></dt>');
     expect(out).not.toContain("javascript:");
+    expect(out).toContain("Reviewed example");
+    expect(out).toContain("Machine translation");
+    expect(out.match(/>Translate<\/button>/g)).toHaveLength(1);
   });
 
   test("an unknown language falls back to dir=auto", () => {

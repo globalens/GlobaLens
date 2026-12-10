@@ -1,4 +1,4 @@
-import {directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
+import {HeadlineTranslation,directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
 import {useEffect,useRef,useState,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {nearbyCity} from "../globe/places";
@@ -30,7 +30,7 @@ function WorldResult({row, focus, replay}: {
     {row.url ? <a href={row.url} lang={lang} dir={dir} target="_blank" rel="noopener noreferrer">{title}</a> :
       <span lang={lang} dir={dir}>{title}</span>}
     {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? copy.roughMt : copy.mt}</small></p>}
-    <small><bdi>{row.outlet}</bdi></small>
+    <small><bdi>{row.outlet}</bdi> {!row.gloss && <HeadlineTranslation title={row.title} lang={lang}/>}</small>
     <button type="button" ref={focus} onClick={event => replay(row,event.currentTarget)}>
       {copy.locate} · <bdi>{destination}</bdi>
       <time dateTime={iso} title={utc}>{localHour.format(hour)}<span className="visually-hidden"> · {utc}</span></time>

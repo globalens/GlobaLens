@@ -2,6 +2,7 @@ import { directionOf } from "../lang";
 import { copiesLabel, strings } from "../strings";
 import { readerStrings } from "../reader-strings";
 import { publisherUrl } from "../publisher-url";
+import { HeadlineTranslation } from "./HeadlineTranslation";
 import { Time } from "./Time";
 import styles from "./list-row.module.css";
 
@@ -10,7 +11,7 @@ export interface OutletCopies {
   count: number;
   /** Earliest publication or interval time among the matching loaded identities, in milliseconds. */
   firstAt: number;
-  original?: { href: string; title: string; lang: string };
+  original?: { href: string; title: string; lang: string; gloss?: { text: string; rough: boolean } };
 }
 
 export interface ListRowProps {
@@ -68,6 +69,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         {onMap && <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
           <span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}
         </button>}
+        {!gloss && <HeadlineTranslation title={title} lang={lang}/>}
         {link && (
           <span className={styles.out} aria-hidden="true">
             ↗
@@ -95,6 +97,9 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
                   </bdi>
                     {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
                       target="_blank" rel="noopener noreferrer">{dir === "auto" ? <bdi>{original.title}</bdi> : original.title}</a>}
+                    {href && original && (original.gloss ? <p className={styles.gloss} lang="en" dir="ltr">{original.gloss.text}
+                      <small>{original.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>
+                      : <HeadlineTranslation title={original.title} lang={original.lang}/>)}
                   </dd>
                 </div>;
               })}

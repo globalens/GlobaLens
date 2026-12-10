@@ -138,7 +138,7 @@ export class StoryGroups {
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
         b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))
-        .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
+        .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title, ...(linked.row.gloss && {gloss:linked.row.gloss}),
           lang:langByIndex(linked.row.lang)?.tag ?? "und"}} : copy)}),
     }));
     const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
