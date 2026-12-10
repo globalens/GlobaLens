@@ -43,7 +43,9 @@ test("source and attribution links expose the 32px reader target", async ({page,
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/?ll=20,30&z=2");
   const more = page.getByRole("button", {name:"Show more of the list"});
+  await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached({timeout:15_000});
   await more.press("Enter");
+  await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","half");
   await more.press("Space");
   const title = page.getByRole("link", {name:"Synthetic city dispatch"});
   const credit = page.getByRole("link", {name:"GDELT",exact:true});

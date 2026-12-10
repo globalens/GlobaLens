@@ -402,3 +402,39 @@ def test_split_units_and_compactions_reserve_room_for_retries() -> None:
     assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 57
     assert kinds.count("hour-titles") <= dataplane.HOURLY_TITLE_SHARDS
     assert len(cut.puts) + 1 + 2 <= 65  # pointer, plus two extra attempts
+
+
+def test_new_and_revoked_translation_catalogues_rebuild_the_reader_without_model_work() -> None:
+    from worker.translation import Catalogue, Gloss, row_key
+
+    ledger = Ledger()
+    plane = plane_for(ledger)
+    interval = ledger.load(Stream.TRANSLATED, HOUR, 2)
+    first = run(ledger, plane, [interval], 1, HOUR)
+    titles = first.hours[0].titles
+    _, index = manifest.read_title_index(ledger.store.get("cdn/" + titles.key) or b"")
+    original = next(iter(index.cells.values()))
+    data = ledger.store.get("cdn/" + original.key)
+    assert data
+    article = shards.read_titles(data)[0]
+    assert article.url
+    cache = Catalogue(
+        "approved",
+        frozenset({article.outlet}),
+        {
+            row_key("fr", article.title, article.url): (
+                article.outlet,
+                Gloss("Synthetic approved English", "synthetic-v1", False),
+            )
+        },
+    )
+    plane.set_translations(cache)
+    assert plane.due(HOUR, [], ledger.published())
+    second = run(ledger, plane, [], 2, HOUR)
+    assert first.hours[0].points == second.hours[0].points
+    assert first.hours[0].titles != second.hours[0].titles
+    assert not plane.due(HOUR, [], ledger.published())
+    plane.set_translations(Catalogue())
+    assert plane.due(HOUR, [], ledger.published())
+    third = run(ledger, plane, [], 3, HOUR)
+    assert third.hours[0].titles == first.hours[0].titles

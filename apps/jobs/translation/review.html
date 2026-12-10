@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_DIGEST'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Private translation review</title><style>
+:root{color-scheme:light dark;font:100%/1.5 system-ui,sans-serif}
+body{max-width:54rem;margin:clamp(1rem,5vw,4rem) auto;padding:0 1.25rem}
+h1{font:2.2rem Georgia,serif;margin:0}.metadata{font-size:.86rem;color:GrayText}
+article{border-block:1px solid GrayText;margin:1.4rem 0;padding:.65rem 0}article p{font-size:1.25rem}
+button,select{font:inherit;padding:.55rem .75rem}nav,fieldset{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}
+fieldset{margin:1rem 0;border:0;padding:0}legend{margin-bottom:.4rem}
+button[aria-pressed=true]{outline:3px solid Highlight}button:focus-visible,select:focus-visible{outline:3px solid Highlight}
+footer{margin-top:2rem}.metadata{overflow-wrap:anywhere}label{display:block;margin:1.2rem 0}
+</style></head><body><main><h1>English translation review</h1>
+<p>Does the English preserve who did what and where? Mark ambiguous names, changed numbers, reversed meaning and missing details as misleading. Mark a language you cannot assess as unsure.</p>
+<label>Language <select id="language"></select></label>
+<p id="count" aria-live="polite"></p><article><h2>Original</h2><p id="source"></p><h2>Machine translation</h2><p id="target" lang="en" dir="ltr"></p>
+<p class="metadata" id="model"></p></article>
+<fieldset><legend>Judgment</legend><button data-grade="adequate">Adequate</button><button data-grade="misleading">Misleading</button><button data-grade="unsure">Unsure</button></fieldset>
+<nav aria-label="Review navigation"><button id="prev">Previous</button><button id="next">Next</button><button id="save">Export judgments</button></nav>
+<footer>Private review. Export before closing the file. The export contains input/output fingerprints and judgments. It never grants language-wide approval.</footer></main>
+<script id="data" type="application/json">PRIVATE_SAMPLE</script><script>SCRIPT_CONTENT</script></body></html>

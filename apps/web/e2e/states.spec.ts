@@ -95,6 +95,7 @@ test("no WebGL2: the SVG globe stays, and the panel says so", async ({ page }) =
 
 test("on a phone the drawer steps through its three detents", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "the drawer is the phone layout");
+  await page.emulateMedia({reducedMotion:"reduce"});
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   const drawer = panel(page);
