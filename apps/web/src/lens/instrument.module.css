@@ -27,6 +27,6 @@
   .reading { display:flex; flex-wrap:wrap; gap:0 8px; }
   .reading b { flex-basis:100%; }
   .reading, .timing { padding:3px 6px; font-size:11px; }
-  .area { display:none; }
+  .area { flex-basis:100%; }
   .instrument[data-compact] .reading { display:none; }
 }

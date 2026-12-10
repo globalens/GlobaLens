@@ -4,7 +4,7 @@ test("the ring counts the selected reports and times actual camera turns", async
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   const fixture = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
   await page.route("**/data/now.json", route => route.fulfill({path:fixture.pathname}));
-  await page.goto("/?ll=20,30");
+  await page.goto("/?ll=20,30&r=150");
   const meter = page.getByRole("region", {name:"Lens readout"});
   await expect(meter).toContainText("6 city-tagged reports");
   await expect(meter).toContainText("6 outlets");

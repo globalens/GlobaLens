@@ -8,6 +8,8 @@ The six reader PRs (#90–#95) are merged on main through `d81b674`.
 
 Review the live ring counter on `codex/lens-instrument-kernel` and its [walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line. The kernel counts city-tagged reports and distinct outlet IDs and known languages across the loaded shards. The reader integration follows separately. Run the Playwright `lens-readout.spec.ts` gate for desktop and sixfold-throttled phone budgets, or `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` for the private edition.
 
+The reader on `codex/lens-instrument` displays mapped reports, outlets, languages, loaded story groups and reports tagged only to surrounding regions. Map key explains the scope. With the map focused, Shift+P shows the p95 time from each changed camera sample to the numeric DOM update. The timed path excludes the headline fetch and browser paint. For large windows a worker prepares outlet IDs once. The browser reuses the index on each turn. This avoided the queue behind MapLibre observed with a worker message on every camera change. Run the instrument and topic-map Playwright suites. Local before/after timings and private milestone captures begin with `instrument-` under `.local/review/phase2-reader/`.
+
 The existing typed-array positions serve both the cap and the map. Dense byte arrays count distinct outlet IDs and languages across the whole window. This adds no runtime dependency. The proposal to compare Rust/WASM on a reference Android remains open pending the handset choice.
 
 ## What needs the owner

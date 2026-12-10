@@ -85,7 +85,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         if (signal.aborted) return;
         motion.current = positions ? {positions, signal} : null;
         setPage(next);
-        if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows});
+        if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
         setClock(Date.now());
         setStatus("ready");
       }

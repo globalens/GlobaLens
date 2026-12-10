@@ -169,6 +169,16 @@
   font: 450 12px/1.35 var(--font-ui);
   pointer-events: auto;
 }
+.legend button {
+  display: block;
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  color: var(--color-text-1);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: 4px;
+  cursor: pointer;
+}
 .legend summary {
   min-height: 38px;
   align-content: center;

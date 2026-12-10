@@ -57,8 +57,8 @@ export function GlobeStage() {
   const currentPage = !moving && !coverage.failed && topicPage?.topic === topic &&
     topicPage.language === language && topicPage.entries === windowData?.entries && topicCap &&
     topicPage.cap.chordSquared === topicCap.chordSquared && topicPage.cap.center.every((value, i) => value === topicCap.center[i])
-    ? topicPage.rows : null;
-  const topicRows = topic ? currentPage ?? noEntries : null;
+    ? topicPage : null;
+  const topicRows = topic ? currentPage?.rows ?? noEntries : null;
   const areaReports = useMemo(() => !windowData || topic ? null : areaGroups(windowData.entries, areaCodes, language)
     .reduce((sum, group) => sum + group.count, 0), [windowData, areaCodes, language, topic]);
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
@@ -141,7 +141,7 @@ export function GlobeStage() {
       <div ref={viewport} className={styles.viewport}>
         {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
         {webgl === "ready" && camera && windowData && <Instrument ref={instrument} entries={windowData.entries}
-          camera={camera} language={language} stories={currentPage?.length ?? null} topic={topic}
+          camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic} matches={topicRows}
           areaReports={moving ? null : areaReports} compact={!!preview} />}
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
@@ -160,6 +160,7 @@ export function GlobeStage() {
           </div>}
           <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
+            {windowData && <p>{strings.instrument.scope}</p>}
             {windowData && <button type="button" onClick={toggleTiming}>{strings.instrument.toggleTiming}</button>}
             {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>

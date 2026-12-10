@@ -1,9 +1,10 @@
 "use client";
 
 import {strings} from "@globalens/ui";
-import {useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref} from "react";
+import {useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref} from "react";
 import {vectorsFor, type CoverageEntry} from "../globe/coverage";
 import type {CameraSample} from "../globe/interactive-map";
+import type {RankedTitle} from "./query";
 import {LiveMeter} from "./live-meter";
 import {ReadoutTiming} from "./readout-timing";
 import styles from "./instrument.module.css";
@@ -26,10 +27,11 @@ interface Props {
   areaReports:number | null;
   topic:string;
   compact:boolean;
+  matches:readonly RankedTitle[] | null;
 }
 
 /** Numeric text updates on the map's camera callback, independently of headline I/O and motion. */
-export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact}:Props) {
+export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact, matches}:Props) {
   const city = useRef<HTMLSpanElement>(null), sources = useRef<HTMLSpanElement>(null);
   const elapsed = useRef(new ReadoutTiming());
   const [timing, setTiming] = useState(false);
@@ -62,21 +64,32 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
       setTiming(open => !open);
     },
   }), []);
-  const storiesLabel = stories === null ? copy.findingStories : label(stories,copy.story,copy.stories);
+  const matchCounts = useMemo(() => {
+    if (!matches) return null;
+    const outlets = new Set<string>();
+    const languages = new Set<number>();
+    for (const story of matches) {
+      if (story.outlet) outlets.add(story.outlet);
+      for (const outlet of story.byOutlet ?? []) if (outlet.outlet) outlets.add(outlet.outlet);
+      for (const language of story.languages) if (language !== 255) languages.add(language);
+    }
+    return label(outlets.size,copy.outlet,copy.outlets) + " · " + label(languages.size,copy.language,copy.languages);
+  }, [matches]);
+  const count = topic ? matches?.length : stories;
   return <div className={styles.instrument} data-compact={compact || undefined}>
     <section className={styles.reading} aria-label={copy.name}>
-      {topic ? <b>{copy.topicMatches}</b> : <>
+      {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts}</span></> : <>
         <b ref={city}>{copy.measuring}</b>
         <span ref={sources} />
       </>}
-      <span>{storiesLabel}</span>
+      {count != null && <span>{label(count,copy.story,copy.stories)}</span>}
       {!topic && areaReports !== null && areaReports > 0 &&
         <span className={styles.area}>{label(areaReports,copy.areaReport,copy.areaReports)}</span>}
     </section>
     {timing && <section className={styles.timing} aria-label={copy.timing}
       data-p95={stats?.p95} data-samples={stats?.count ?? 0}>
       <b>{copy.timing}</b>
-      {stats ? <>
+      {topic ? <span>{copy.topicTiming}</span> : stats ? <>
         <strong>{stats.p95.toFixed(1)} {copy.milliseconds} <small>{copy.p95}</small></strong>
         <span>{label(stats.count,copy.sample,copy.samples)}</span>
       </> : <span>{copy.turn}</span>}
