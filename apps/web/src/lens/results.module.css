@@ -50,3 +50,5 @@
 @container newspaper (max-width: 640px) {
   .rows { grid-template-columns: minmax(0, 1fr); }
 }
+
+.rows > li:first-child[data-remote-mention] { grid-row: auto; grid-column: auto; }

@@ -68,7 +68,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   #sharedGroupCount = 0;
   #initialRead = false;
   #cityCap: LensCap | null;
-  #mentionsPlace?: ((text: string) => boolean) | undefined;
+  #locality: Awaited<ReturnType<typeof localityForCap>>;
   #group = 0;
   #prepare: ((signal: AbortSignal) => Promise<void>) | null = null;
   #visible = 0;
@@ -228,12 +228,12 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         group.refs.splice(i, 1);
         if (!group.refs.length) this.#group++;
       }
-      if (this.#cityCap && this.#hits.size > 1) {
-        this.#mentionsPlace = await localityForCap(this.#cityCap);
+      if (this.#cityCap && this.#hits.size > 0) {
+        this.#locality = await localityForCap(this.#cityCap);
         signal.throwIfAborted();
         this.#cityCap = null;
       }
-      const ranked = this.#hits.ranked(this.#mentionsPlace, globalThis.navigator?.languages);
+      const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country);
       const rows = ranked.slice(0, target);
       this.#initialRead = true;
       this.#visible = rows.length;

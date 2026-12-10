@@ -1,0 +1,45 @@
+import {LANGS} from "./lang";
+
+const reportedScripts = new Map(LANGS.map(({tag,script}) => [tag, script]));
+const patterns = new Map<string, RegExp>();
+const extraScripts: Record<string,string> = {
+  Jpan: "[\\p{sc=Hani}\\p{sc=Hira}\\p{sc=Kana}]",
+  Kore: "[\\p{sc=Hani}\\p{sc=Hang}]",
+};
+function pattern(script: string) {
+  let re = patterns.get(script);
+  if (!re) {
+    re = new RegExp(extraScripts[script] ?? `\\p{sc=${script}}`, "gu");
+    patterns.set(script,re);
+  }
+  return re;
+}
+const possibleScripts = [...new Set(reportedScripts.values())].filter(script => !(script in extraScripts));
+possibleScripts.push("Hira", "Kana", "Hang");
+let scriptNames: Intl.DisplayNames | undefined;
+
+/** Correct a strong contradiction in the displayed title. Script alone cannot identify
+ * a language: Arabic and Persian, for example, use the same writing system. */
+export function headlineLanguage(title: string, reported: string): string {
+  const expected = reportedScripts.get(reported);
+  if (!expected) return reported;
+  const words = title.split(/[|｜]/u, 1)[0] ?? title;
+  // Most originals and every ASCII English headline take the inexpensive path.
+  if (expected === "Latn" && !/[\u0250-\u{10ffff}]/u.test(words)) return reported;
+  const letters = words.match(/\p{L}/gu)?.join("") ?? "";
+  const count = [...letters].length;
+  if (count < 4 || (letters.match(pattern(expected))?.length ?? 0) > count / 5) return reported;
+  for (const script of possibleScripts) {
+    if ((letters.match(pattern(script))?.length ?? 0) >= count * .8) return "und-" + script;
+  }
+  // Kana and Han often occur together, with neither one dominant.
+  if (/[\p{sc=Hira}\p{sc=Kana}]/u.test(letters) &&
+      (letters.match(pattern("Jpan"))?.length ?? 0) >= count * .8) return "und-Jpan";
+  return reported;
+}
+
+export function headlineLanguageLabel(tag: string) {
+  if (!tag.startsWith("und-")) return tag;
+  scriptNames ??= new Intl.DisplayNames(["en"], {type:"script"});
+  return scriptNames.of(tag.slice(4)) + " script";
+}

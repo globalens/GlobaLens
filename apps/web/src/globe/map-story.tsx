@@ -1,6 +1,6 @@
 "use client";
 
-import { directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
+import { headlineLanguage, directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
@@ -75,9 +75,9 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     advance.current();
     return () => { request.abort(); advance.current = null; };
   }, [base, entry, pointRow]);
-  const lang = langByIndex(row?.lang ?? -1)?.tag ?? "und";
+  const lang = row ? headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und") : "und";
   const dir = directionOf(lang);
-  const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
+  const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row?.title}</bdi> : row?.title;
   const link = publisherUrl(row?.url)?.href;
   return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}
     onKeyDown={pinned ? event => {

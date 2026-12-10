@@ -1,4 +1,4 @@
-import {directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
+import {headlineLanguage,directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
 import {useEffect,useRef,useState,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {nearbyCity} from "../globe/places";
@@ -15,14 +15,14 @@ const story = (row:WorldHit) => row.iv + "." + row.key;
 function WorldResult({row, focus, replay}: {
   row:WorldHit; focus:Ref<HTMLButtonElement>; replay:(row:WorldHit, button:HTMLButtonElement)=>void;
 }) {
-  const lang = langByIndex(row.language)?.tag ?? "und";
+  const lang = headlineLanguage(row.title, langByIndex(row.language)?.tag ?? "und");
   const dir = directionOf(lang);
   const city = nearbyCity(row.longitude,row.latitude,60);
   const destination = city ? copy.nearbyReplay + " " + city.name : [
     Math.abs(row.latitude).toFixed(1) + (row.latitude < 0 ? "° S" : "° N"),
     Math.abs(row.longitude).toFixed(1) + (row.longitude < 0 ? "° W" : "° E"),
   ].join(", ");
-  const title = dir === "auto" ? <bdi>{row.title}</bdi> : row.title;
+  const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row.title}</bdi> : row.title;
   const hour = new Date(storyCollectionHour(row.iv));
   const iso = hour.toISOString();
   const utc = iso.slice(0,16).replace("T"," ") + " UTC";

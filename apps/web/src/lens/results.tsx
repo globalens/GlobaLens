@@ -1,7 +1,7 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
+import { headlineLanguage, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
@@ -134,8 +134,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
-              lang={langByIndex(row.lang)?.tag ?? "und"} at={row.t * 60_000} now={clock}
-              lead={!area && index === 0} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
+              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
+              lead={!area && index === 0 && !!row.namesPlace}
+              mentionLabel={!area && !row.namesPlace && (index === 0 || !!display[index - 1]?.namesPlace)} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}

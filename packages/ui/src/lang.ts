@@ -52,9 +52,10 @@ function isKnownLanguage(code: string): boolean {
 export function directionOf(tag: string): Direction | "auto" {
   const parts = tag.trim().toLowerCase().split(/[-_]/);
   const language = parts[0] ?? "";
-  if (!/^[a-z]{2,3}$/.test(language) || language === "und") return "auto";
+  if (!/^[a-z]{2,3}$/.test(language)) return "auto";
   const script = parts.slice(1).find((part) => /^[a-z]{4}$/.test(part));
   if (script) return RTL_SCRIPTS.has(script) ? "rtl" : "ltr";
+  if (language === "und") return "auto";
   const known = BY_TAG.get(language);
   if (known) return known;
   if (RTL_LANGUAGES.has(language)) return "rtl";
