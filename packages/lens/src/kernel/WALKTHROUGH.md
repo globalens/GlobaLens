@@ -65,3 +65,34 @@ duplicate keys, unordered rows, full and empty caps, the unsigned integer limit 
 The browser benchmark uses the same exported worker, times the setup clone separately, and
 includes the result transfer in each warm query. Reproduce it with the instructions in
 [the benchmark guide](../../../../bench/README.md#lens-selection-and-worker-transfer).
+
+## What the turning ring counts
+
+A point window contains one row per report whose primary mention GDELT located at city
+or landmark level. It can include articles without a title. `prepareReadout` registers
+each loaded shard's normalized positions, source language bytes and outlet hashes.
+The publisher cuts the window into disjoint intervals. Each report therefore contributes
+once. Country, administrative and unlocated reports have separate aggregates. A country's
+intersection with the rim cannot place those reports at a point inside it.
+
+At registration, each distinct domain hash in the window gets one dense slot shared across
+all shards. Slot zero represents the absent domain (the published hash of an empty string).
+The wire carries 32 hash bits. Two domains with the same hash share a slot. The counts
+are exact over the identities the edition publishes.
+
+Each turn clears two byte arrays and skips rows outside the chosen language and cap.
+The first matching row for a slot or language increments its count and marks it seen.
+Pre-marking slot zero and language 255 keeps unknown values out of the distinct totals.
+The report itself still counts. The same squared chord and inclusive rim drive both the
+readout and the headline selector. A query costs one pass over the loaded rows and
+allocates only its small reply. Its input and the marks survive the next turn.
+
+Point rows carry no story-group identity. The reader groups the titles it has actually
+loaded and labels that count separately. Neither a city tag nor the fraction of city-tagged
+reports measures confidence that an event happened there.
+
+The property test compares a succession of queries against independent sets and
+`containsRow`, crossing shard boundaries, the date line, poles and the exact
+rim. The browser gate feeds the production kernel a dense group of points and a global
+background at the reader's desktop and phone point limits. It measures warm readout queries
+with the phone page at sixfold CPU throttling. Initial registration is timed separately.
