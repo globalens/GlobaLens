@@ -1,4 +1,5 @@
 import { createLensCap, decodeUnitVectors } from "../packages/lens/src/kernel/cap";
+import { prepareReadout } from "../packages/lens/src/kernel/readout";
 import { selectPointRows } from "../packages/lens/src/kernel/selection";
 import { decodePointShard } from "../packages/lens/src/point-shard";
 import { readNowResponse, FIRST_LOAD_BYTES } from "../apps/web/src/data/point-window-http";
@@ -7,7 +8,7 @@ import type { WorkerRequest, WorkerReply } from "../apps/web/src/lens/spatial-pr
 // The runner supplies the optional historical query from git via a virtual esbuild module.
 import { LensQuery as BaselineQuery } from "selection-baseline";
 
-export async function measure(maxPoints: number, method: "worker" | "typed" | "baseline") {
+export async function measure(maxPoints: number, method: "worker" | "typed" | "baseline" | "readout") {
   const signal = new AbortController().signal;
   const base = new URL("/data/", location.href).href;
   const now = await readNowResponse(await fetch(base + "now.json"), FIRST_LOAD_BYTES);
@@ -44,6 +45,9 @@ export async function measure(maxPoints: number, method: "worker" | "typed" | "b
     worker!.postMessage(message);
   });
   if (worker) await request({ type:"window", version:1, columns });
+  const readout = method === "readout" ? prepareReadout(columns.map((part, i) => ({
+    vectors:part.vectors, lang:part.lang, outlet:window.entries[i]!.data.points.outlet,
+  }))) : null;
   const setupMs = performance.now() - start;
   const cohorts: Record<string, { p50:number; p95:number; max:number }> = {};
   let requestId = 0;
@@ -57,6 +61,7 @@ export async function measure(maxPoints: number, method: "worker" | "typed" | "b
           await new Promise(resolve => setTimeout(resolve, 0));
           const start = performance.now();
           if (worker) await request({ type:"select", version:1, id:++requestId, cap, language });
+          else if (readout) readout(cap, language);
           else if (method === "baseline") new BaselineQuery(base, window.entries, cap, (entry: typeof window.entries[number]) => vectors.get(entry), fetch, undefined, language);
           else columns.map(part => selectPointRows(part, cap, language));
           if (i >= 5) elapsed.push(performance.now() - start);

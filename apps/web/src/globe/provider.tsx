@@ -19,7 +19,7 @@ import {selectTopic} from "../reader/use-topic";
 import {storyId as sharedStory, withReaderState} from "../reader/share";
 import type { mountMap } from "./interactive-map";
 import { useCoverage, vectorsFor } from "./coverage";
-import type { TitleEntry } from "../lens/query";
+import type { RankedTitle, TitleEntry } from "../lens/query";
 import type { AreaCode } from "../lens/areas";
 
 export type WebGLStatus = "pending" | "ready" | "lost" | "unavailable";
@@ -54,7 +54,8 @@ export interface TopicPage {
   entries: readonly TitleEntry[];
   language: number | null;
   cap: LensCap;
-  rows: readonly StoryId[];
+  rows: readonly RankedTitle[];
+  stories: number;
 }
 
 export interface GlobeStageApi {
