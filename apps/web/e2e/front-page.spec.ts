@@ -12,6 +12,7 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
   const plate = page.getByRole("complementary", {name: "In the Lens"});
   const headline = plate.locator("li > a").first();
   await expect(headline).toBeVisible();
+  await expect(headline).toHaveAttribute("lang", "en");
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible();
   await expect(plate.getByText("Fixture region, Fixture country")).toBeVisible();
   await expect(plate.getByRole("button", {name: "Show on map · <1 km"}).first()).toContainText("Map mention · <1 km");

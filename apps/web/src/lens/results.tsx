@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
+import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
+import { nearbyCity } from "../globe/places";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
@@ -48,7 +50,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,webgl} = useGlobeStage();
+  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -115,6 +117,16 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     };
   }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
+  const empty = !moving && status === "ready" && page?.rows.length === 0;
+  const nearby = useMemo(() => {
+    if (!empty || !cap || area) return null;
+    const [x,y,z] = cap.center;
+    const anchor = {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI};
+    const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
+      anchor, language ?? null, cap);
+    return point && {...point, name:nearbyCity(point.longitude, point.latitude)?.name ?? formatCoordinates(point.latitude, point.longitude)};
+  }, [empty, cap, area, entries, vectorsFor, language]);
+
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
@@ -145,6 +157,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       {!moving && status === "ready" && page && !page.rows.length && (
         <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
+      {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
+        {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>
+      </button></div>}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
           <button type="button" disabled={status === "busy"} onClick={() => {

@@ -143,8 +143,12 @@ for (const closeWith of ["button", "Escape"] as const) {
     const centre = page.getByLabel("Lens centre");
     const sheet = page.getByRole("complementary", {name:"In the Lens"});
     const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
-    const title = "The old harbor library opens its reading room after the winter flood";
-    const story = sheet.getByRole("listitem").filter({hasText:title});
+    // The English original now leads. Exercise scroll restoration on a lower row.
+    const source = centered ? "desk-1.example" : "desk-2.example";
+    const href = "https://" + source + (centered ? "/local/1" : "/local/2");
+    const article = sheet.locator(`a[href="${href}"]`);
+    const title = await article.innerText();
+    const story = article.locator("..");
     const show = story.getByRole("button", {name:/Show on map/});
     await show.scrollIntoViewIfNeeded();
     const scroll = () => body.evaluate(el => el.scrollTop + (el.parentElement?.scrollTop ?? 0));
@@ -155,7 +159,7 @@ for (const closeWith of ["button", "Escape"] as const) {
     const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});
     const original = pin.getByRole("link", {name:title});
     await expect(pin.getByText("The report may only mention this place.")).toBeVisible();
-    await expect(original).toHaveAttribute("href", "https://desk-1.example/local/1");
+    await expect(original).toHaveAttribute("href", href);
     await expect.poll(() => pin.evaluate((card, centered) => {
       const marker = document.querySelector(".maplibregl-marker")?.getBoundingClientRect();
       const ring = document.querySelector("[data-lens-ring]")?.getBoundingClientRect();
@@ -171,7 +175,7 @@ for (const closeWith of ["button", "Escape"] as const) {
     await expect(close).toBeFocused();
     await original.scrollIntoViewIfNeeded();
     await expect.poll(() => reachable(original)).toBe(true);
-    const outlet = pin.getByText("desk-1.example",{exact:true});
+    const outlet = pin.getByText(source,{exact:true});
     await outlet.scrollIntoViewIfNeeded();
     await expect.poll(() => reachable(outlet)).toBe(true);
     await expect.poll(() => reachable(close)).toBe(true);

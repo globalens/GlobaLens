@@ -132,7 +132,7 @@ export class StoryGroups {
     });
   }
 
-  ranked(mentionsPlace?: (text: string) => boolean): RankedTitle[] {
+  ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[]): RankedTitle[] {
     const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
       ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
@@ -143,7 +143,22 @@ export class StoryGroups {
     }));
     const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
       (mentionsPlace(row.title) || (row.gloss && !row.gloss.rough && mentionsPlace(row.gloss.text)))) : []);
-    return rows.sort((a,b) => a.proximity - b.proximity || Number(named.has(b)) - Number(named.has(a)) ||
+    rows.sort((a,b) => a.proximity - b.proximity || Number(named.has(b)) - Number(named.has(a)) ||
       b.outlets - a.outlets || newest(a,b));
+    if (rows.length < 2 || !preferredLanguages?.length) return rows;
+
+    const preferred = new Set(preferredLanguages.map(tag => tag.toLowerCase().split("-")[0]));
+    const seen = new Map<string, number>();
+    // Deal one story per outlet in each reading language tier. Stable sorting
+    // retains the geographic and reporting order among equally placed stories.
+    return rows.map(row => {
+      const tag = langByIndex(row.lang)?.tag.toLowerCase().split("-")[0];
+      const readable = preferred.has(tag) || (preferred.has("en") && !!row.gloss && !row.gloss.rough);
+      const source = Number(readable) + "/" + row.outlet.trim().toLowerCase();
+      const previous = seen.get(source) ?? 0;
+      seen.set(source, previous + 1);
+      return {row, readable, previous};
+    }).sort((a,b) => Number(b.readable) - Number(a.readable) || a.previous - b.previous)
+      .map(item => item.row);
   }
 }

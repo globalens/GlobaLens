@@ -35,5 +35,14 @@ for _, name, country, longitude, latitude, zone, capital in places:
 
 # Keep like values together for compression. Coordinates in this pinned catalogue
 # already have three decimal places, so integer thousandths preserve every value.
+# Each region's first city supplies a whole-degree origin for the remaining coordinates.
+# Short local offsets compress better and retain the exact integer thousandths.
+for axis in ("longitude", "latitude"):
+    origins = {}
+    for i, (region, value) in enumerate(zip(columns["region"], columns[axis], strict=True)):
+        if region in origins:
+            columns[axis][i] = value - origins[region]
+        else:
+            origins[region] = (value // 1000) * 1000
 catalogue = {"regions": list(regions), **columns}
 output.write_text(json.dumps(catalogue, ensure_ascii=False, indent=1) + "\n")
