@@ -10,6 +10,11 @@ test("the ring counts the selected reports and times actual camera turns", async
   await expect(meter).toContainText("6 outlets");
   await expect(meter).toContainText("6 languages");
   await expect(meter).toContainText("6 stories loaded");
+  await page.keyboard.press("Shift+P");
+  const perf = page.getByRole("region", {name:"Lens timing"});
+  await expect(perf).toContainText("Camera sample to count update");
+  await page.keyboard.press("Shift+P");
+  await expect(perf).toBeHidden();
   const filter = page.getByRole("combobox",{name:"Source language"});
   await filter.selectOption("en");
   await expect(meter).toContainText("1 city-tagged report");
@@ -20,7 +25,6 @@ test("the ring counts the selected reports and times actual camera turns", async
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await globe.focus();
   await globe.press("Shift+P");
-  const perf = page.getByRole("region", {name:"Lens timing"});
   await expect(perf).toBeVisible();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", {rate:6});
