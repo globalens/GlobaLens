@@ -85,7 +85,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         if (signal.aborted) return;
         motion.current = positions ? {positions, signal} : null;
         setPage(next);
-        if (topic && !area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows});
+        if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows});
         setClock(Date.now());
         setStatus("ready");
       }
@@ -113,7 +113,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     return () => {
       abort.abort();
       active.current = null;
-      if (topic && !area) setTopicPage(null);
+      if (!area) setTopicPage(null);
     };
   }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
