@@ -159,7 +159,7 @@ function placeLabels(set: BasemapSet): Draft {
       "text-max-width": 12, "text-padding": 5, "text-line-height": 1.12,
       "symbol-sort-key": ["coalesce", ["get", pm ? "min_zoom" : "rank"], 10],
     },
-    paint: {"text-color": COLORS.label, "text-halo-color": COLORS.halo, "text-halo-width": 1.4},
+    paint: {"text-color": COLORS.label, "text-halo-color": COLORS.halo, "text-halo-width": 2.4},
   };
 }
 

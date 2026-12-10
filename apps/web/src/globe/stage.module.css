@@ -367,3 +367,26 @@
     max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
   }
 }
+
+/* On a panoramic display, size the planet from its own pane in both dimensions. */
+@media (min-width: 1180px) and (min-aspect-ratio: 7/4) and (min-height: 501px) {
+  .app {
+    --gl-inset-right: 47vw;
+    --gl-inset-bottom: 0px;
+    --gl-ring: min(calc((100dvh - var(--gl-inset-top)) * .224), 11.3vw);
+  }
+  .svg {
+    left: calc((100% - var(--gl-inset-right)) / 2 - var(--gl-radius) * 1.08);
+  }
+}
+
+/* The map supplies the canvas and the marker. The reader supplies its controls and
+   credits, so it needs none of MapLibre's stock buttons, sprites or popup styles. */
+.stage .webgl {
+  overflow: hidden;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.webgl canvas, .webgl .marker { position: absolute; inset: 0 auto auto 0; }
+.webgl canvas { display: block; touch-action: none; cursor: grab; }
+.webgl canvas:active { cursor: grabbing; }
