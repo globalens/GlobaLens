@@ -8,6 +8,10 @@ The owner merged #90–#95. Start from main at `d81b674`. The next review is [#9
 
 The panoramic layout uses the reader’s existing CSS and MapLibre canvas. At wide aspect ratios the newspaper scrolls beside the globe. Both panes can use the full height. The centre and geographic aperture survive resizing. Deck’s MapLibre adapter needs the style to finish loading before it can insert its point group beneath place labels. Register it on idle when sources are pending. The map uses custom controls, so the stock control stylesheet and sprites can be omitted.
 
+## How to work here
+
+The reader uses the cartography it already credits. When the rendered map has no place name, a static Natural Earth tile can identify an ocean, sea, island or country. The city catalogue and name tiles also work with the static globe. The browser needs no geocoding service or new library. The coordinate and browser checks are in `geographic-name.test.ts` and `geographic-name.spec.ts`.
+
 ## What needs the owner
 
 - Review #96 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
