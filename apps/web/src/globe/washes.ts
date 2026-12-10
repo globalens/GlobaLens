@@ -26,8 +26,10 @@ export function createWashes(map: MapLibre) {
       paint: {
         "fill-color": "#F9BE78",
         "fill-outline-color": "rgba(0,0,0,0)",
-        "fill-opacity": ["interpolate", ["linear"], ["number", ["feature-state","count"], 0],
-          0, 0, 1, 0.06, 10, 0.12, 100, 0.20, 1000, 0.30],
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"],
+          2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.06, 10, 0.12, 100, 0.20, 1000, 0.30],
+          7, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.015, 1000, 0.045],
+          11, 0],
       },
     });
   }

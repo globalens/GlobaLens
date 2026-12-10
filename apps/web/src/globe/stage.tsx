@@ -2,7 +2,7 @@
 
 // The globe: the SVG first paint and, from task 13, the WebGL canvas above it.
 import { strings } from "@globalens/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import { Attribution } from "../shell/attribution";
@@ -14,8 +14,11 @@ import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe }
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
+import type { StoryPoint } from "./story-point";
+const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
+
 export function GlobeStage() {
-  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language } = useGlobeStage();
+  const { reading, setWebglContainer, webglContainer, setWebGL, webgl, camera, onCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory } = useGlobeStage();
   const windowData = coverage.windowData;
   const unlocated = useMemo(() => {
     let count = 0;
@@ -33,6 +36,11 @@ export function GlobeStage() {
   useEffect(() => {
     if (runtime && coverage.windowData) runtime.setEntries(coverage.windowData.entries, language);
   }, [runtime, coverage.windowData, language]);
+  const [explored, setExplored] = useState(false);
+  const onExplore = useCallback(() => setExplored(true), []);
+  const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
+  const onPreview = useCallback((point: StoryPoint | null, pinned: boolean) => setPreview(point ? {point,pinned} : null), []);
+  useEffect(() => { if (opening) runtime?.setOpening(opening.longitude, opening.latitude); }, [runtime,opening]);
   const viewport = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   // A page loaded from the server ran the inline script already. After a navigation inside the
@@ -61,18 +69,20 @@ export function GlobeStage() {
       const runtime = mountMap({
         container: container as HTMLDivElement, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
         base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onMode: setMapMode,
-        onAreas: setAreaCodes, onPlace: setPlace,
+        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview, onExplore,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
+      attachMap(runtime);
       setRuntime(runtime);
       dispose = () => {
+        attachMap(null);
         setRuntime(null);
         runtime.destroy();
       };
     }
     void start().catch(() => { if (active) setWebGL("lost"); });
     return () => { active = false; dispose?.(); };
-  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace]);
+  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, attachMap]);
   return (
     <div className={styles.stage} inert={reading} aria-hidden={reading || undefined}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
@@ -88,10 +98,17 @@ export function GlobeStage() {
       <div ref={setWebglContainer} className={styles.webgl}
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport}>
-        <div ref={ring} className={styles.ring} aria-hidden="true" />
+        {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
+        <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
           <small>{strings.globe.auto}</small>
+        </div>}
+        {webgl === "ready" && camera && <div className={styles.zoom} role="group" aria-label={strings.globe.zoom}>
+          <button type="button" aria-label={strings.globe.zoomIn} title={strings.globe.zoomIn} disabled={camera.radiusKm <= 1.02}
+            onClick={() => runtime?.zoomBy(0.75)}>+</button>
+          <button type="button" aria-label={strings.globe.zoomOut} title={strings.globe.zoomOut} disabled={camera.radiusKm >= 2999}
+            onClick={() => runtime?.zoomBy(-0.75)}>−</button>
         </div>}
         <div className={styles.mapControls}>
           {webgl === "ready" && camera && <div className={styles.coords} aria-label={strings.globe.center}>
@@ -106,6 +123,9 @@ export function GlobeStage() {
           </details>
           {!reading && <Attribution />}
         </div>
+        {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
+          <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview} close={() => runtime?.dismiss()} />
+        </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
         {webgl === "ready" && mapMode === "own-only" && <p className={styles.notice}>{strings.globe.coarse}</p>}
       </div>

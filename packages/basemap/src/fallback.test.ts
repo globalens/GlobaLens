@@ -144,7 +144,7 @@ describe("OpenFreeMap joins the map on the way past zoom 6", () => {
     expect(map.added.filter((entry) => entry.startsWith("source"))).toEqual([`source ${SOURCE_IDS.openmaptiles}`]);
     const ids = map.layers.map((layer) => layer.id);
     const firstData = ids.indexOf("washes");
-    expect(ids.slice(firstData)).toEqual(["washes", "discs"]);
+    expect(ids.slice(firstData)).toEqual(["washes", "discs", "deep-field/omt/places"]);
     expect(map.layers.slice(0, firstData).map((layer) => layer.set).at(-1)).toBe("openmaptiles");
     expect(map.drawing(SEAM_ZOOM - 0.01)).toEqual(["base", "protomaps"]);
     expect(map.drawing(SEAM_ZOOM)).toEqual(["base", "openmaptiles"]);

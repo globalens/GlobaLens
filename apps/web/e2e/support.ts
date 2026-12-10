@@ -78,7 +78,11 @@ export async function warmPixelsAt(page: Page, x: number, y: number): Promise<nu
     let warm = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       const r = pixels[i] as number, g = pixels[i+1] as number, b = pixels[i+2] as number;
-      if (r > 110 && r >= g && g >= b && r > 1.35 * b) warm++;
+      // Co-located dots add to the warm-white end of the attention ramp. On a
+      // lower-DPR map the downsampled edge can be pale rather than saturated amber.
+      const amber = r > 110 && r > 1.35 * b;
+      const hot = r > 210 && r > 1.05 * b;
+      if ((amber || hot) && r >= g && g >= b) warm++;
     }
     return warm;
   }, Array.from(png));

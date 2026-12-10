@@ -37,7 +37,11 @@ test("number keys filter city lights and area headlines without rereading the po
   expect(titleReads.length).toBe(titles);
   const shared = new URL(page.url());
   expect(shared.searchParams.get("lang")).toBe("ar");
-  expect(shared.searchParams.get("ll")).toBe("20,30");
+  // A first visit now centres a published, int16-quantized GDELT position.
+  // Selecting a language must share that city within the wire precision.
+  const [latitude,longitude] = (shared.searchParams.get("ll") ?? "").split(",").map(Number);
+  expect(latitude).toBeCloseTo(20, 2);
+  expect(longitude).toBeCloseTo(30, 2);
   expect(Number(shared.searchParams.get("z"))).toBeGreaterThan(0);
   expect(new URL(page.url()).hash).toBe("#details");
   await page.keyboard.press("1");
