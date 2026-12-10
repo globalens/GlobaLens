@@ -8,6 +8,8 @@ import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import { Attribution } from "../shell/attribution";
 import type { CameraSample, mountMap } from "./interactive-map";
+import {Instrument, type InstrumentHandle} from "../lens/instrument";
+import {areaGroups} from "../lens/areas";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
 import { EARTH_RADIUS_KM } from "./geometry";
@@ -26,11 +28,14 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { topicPage, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
+  const { topicPage, areaCodes, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
+  const instrument = useRef<InstrumentHandle>(null);
+  const toggleTiming = useCallback(() => instrument.current?.toggleTiming(), []);
   const [camera, setCamera] = useState<CameraSample | null>(null);
   const onCamera = useCallback((next: CameraSample, moving: boolean) => {
+    instrument.current?.sample(next);
     setCamera(next);
     publishCamera(next, moving);
   }, [publishCamera]);
@@ -48,11 +53,14 @@ export function GlobeStage() {
     runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
   }, [runtime, coverage.windowData, language]);
   const topic = useTopic();
-  const topicCap = topic && settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
-  const topicRows = !topic ? null : !moving && !coverage.failed && topicPage?.topic === topic &&
+  const topicCap = settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
+  const currentPage = !moving && !coverage.failed && topicPage?.topic === topic &&
     topicPage.language === language && topicPage.entries === windowData?.entries && topicCap &&
     topicPage.cap.chordSquared === topicCap.chordSquared && topicPage.cap.center.every((value, i) => value === topicCap.center[i])
-    ? topicPage.rows : noEntries;
+    ? topicPage : null;
+  const topicRows = topic ? currentPage?.rows ?? noEntries : null;
+  const areaReports = useMemo(() => !windowData || topic ? null : areaGroups(windowData.entries, areaCodes, language)
+    .reduce((sum, group) => sum + group.count, 0), [windowData, areaCodes, language, topic]);
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   useEffect(() => {
     if (!requestedStory || !runtime || webgl !== "ready" || !windowData) return;
@@ -102,7 +110,7 @@ export function GlobeStage() {
       const runtime = mountMap({
         container: container as HTMLDivElement, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
         base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onMode: setMapMode,
-        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview, onExplore,
+        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview, onExplore, toggleTiming,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
       attachMap(runtime);
@@ -115,7 +123,7 @@ export function GlobeStage() {
     }
     void start().catch(() => { if (active) setWebGL("lost"); });
     return () => { active = false; dispose?.(); };
-  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, attachMap]);
+  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, toggleTiming, attachMap]);
   return (
     <div className={styles.stage} inert={reading} aria-hidden={reading || undefined}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
@@ -132,6 +140,9 @@ export function GlobeStage() {
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport}>
         {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
+        {webgl === "ready" && camera && windowData && <Instrument ref={instrument} entries={windowData.entries}
+          camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic} matches={topicRows}
+          areaReports={moving ? null : areaReports} compact={!!preview} />}
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
@@ -149,6 +160,8 @@ export function GlobeStage() {
           </div>}
           <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
+            {windowData && <p>{strings.instrument.scope}</p>}
+            {windowData && <button type="button" onClick={toggleTiming}>{strings.instrument.toggleTiming}</button>}
             {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>

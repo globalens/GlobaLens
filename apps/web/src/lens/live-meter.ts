@@ -1,0 +1,75 @@
+import {createLensCap} from "@globalens/lens/cap";
+import {prepareIndexedReadout, prepareReadout, type LensReadout, type ReadoutColumns, type ReadoutIndex} from "@globalens/lens/readout";
+import {EARTH_RADIUS_KM} from "../globe/geometry";
+import type {CameraSample} from "../globe/interactive-map";
+
+type Present = (counts:LensReadout, start:number | null) => void;
+
+/** Prepare a large window off the UI thread once. A camera sample then commits its
+ * numeric reading before MapLibre can occupy the main thread with the next frame. */
+export class LiveMeter {
+  readonly #present: Present;
+  #worker: Worker | null = null;
+  #query: ReturnType<typeof prepareReadout> | null = null;
+  #latest: {camera:CameraSample; language:number | null; start:number | null} | null = null;
+  #deadline: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(columns:readonly ReadoutColumns[], present:Present,
+    open = () => new Worker(new URL("./meter.worker.ts",import.meta.url), {type:"module"})) {
+    this.#present = present;
+    const rows = columns.reduce((total,part) => total + part.lang.length, 0);
+    if (rows < 32_768) {
+      this.#query = prepareReadout(columns);
+      return;
+    }
+    const ready = (query:ReturnType<typeof prepareReadout>) => {
+      clearTimeout(this.#deadline);
+      this.#worker?.terminate();
+      this.#worker = null;
+      this.#query = query;
+      this.#publish();
+    };
+    const fallback = () => ready(prepareReadout(columns));
+    try {
+      const worker = this.#worker = open();
+      worker.onmessage = ({data}: MessageEvent<ReadoutIndex>) => {
+        if (worker !== this.#worker) return;
+        try {
+          ready(prepareIndexedReadout(columns,data));
+        } catch {
+          fallback();
+        }
+      };
+      worker.onerror = worker.onmessageerror = () => {
+        if (worker === this.#worker) fallback();
+      };
+      this.#deadline = setTimeout(fallback,3000);
+      worker.postMessage(columns.map(part => part.outlet));
+    } catch {
+      fallback();
+    }
+  }
+
+  #publish() {
+    if (!this.#latest || !this.#query) return;
+    const {camera,language,start} = this.#latest;
+    const cap = createLensCap(camera.longitude,camera.latitude,camera.radiusKm / EARTH_RADIUS_KM);
+    this.#present(this.#query(cap,language),start);
+  }
+
+  read(camera:CameraSample, language:number | null, start:number | null) {
+    const previous = this.#latest;
+    if (previous && previous.language === language && previous.camera.latitude === camera.latitude &&
+        previous.camera.longitude === camera.longitude && previous.camera.radiusKm === camera.radiusKm) return;
+    this.#latest = {camera, language, start};
+    this.#publish();
+  }
+
+  close() {
+    clearTimeout(this.#deadline);
+    this.#worker?.terminate();
+    this.#worker = null;
+    this.#latest = null;
+    this.#query = null;
+  }
+}
