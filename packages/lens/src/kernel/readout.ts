@@ -16,13 +16,15 @@ export interface LensReadout {
 const EMPTY_DOMAIN = 0xe3b0c442;
 const UNKNOWN_LANGUAGE = 255;
 
-/** Register one immutable point window. The returned reader uses the same inclusive rim as containsRow. */
-export function prepareReadout(columns: readonly ReadoutColumns[]) {
+export interface ReadoutIndex {
+  slots: Uint32Array<ArrayBuffer>[];
+  domains: number;
+}
+
+/** Only the outlet hashes need to cross to a worker. Its new slot buffers can be transferred back. */
+export function indexReadoutOutlets(outlets: readonly Uint32Array[]): ReadoutIndex {
   const domains = new Map<number, number>();
-  const parts = columns.map(({ vectors, lang, outlet }) => {
-    if (vectors.length !== 3 * lang.length || outlet.length !== lang.length) {
-      throw new RangeError("Unequal readout column lengths");
-    }
+  const slots = outlets.map(outlet => {
     // Compact the domain IDs once across all shards. Zero means the domain is absent.
     const slots = new Uint32Array(outlet.length);
     for (let row = 0; row < outlet.length; row++) {
@@ -35,9 +37,27 @@ export function prepareReadout(columns: readonly ReadoutColumns[]) {
       }
       slots[row] = slot;
     }
+    return slots;
+  });
+  return { slots, domains: domains.size };
+}
+
+/** Register one immutable point window for local queries. */
+export function prepareReadout(columns: readonly ReadoutColumns[]) {
+  return prepareIndexedReadout(columns, indexReadoutOutlets(columns.map(part => part.outlet)));
+}
+
+/** Join the transferred slot index to the page's positions and languages, in original shard order. */
+export function prepareIndexedReadout(columns: readonly Pick<ReadoutColumns, "vectors" | "lang">[], index: ReadoutIndex) {
+  if (columns.length !== index.slots.length) throw new RangeError("Unequal readout shard counts");
+  const parts = columns.map(({ vectors, lang }, i) => {
+    const slots = index.slots[i];
+    if (!slots || vectors.length !== 3 * lang.length || slots.length !== lang.length) {
+      throw new RangeError("Unequal readout column lengths");
+    }
     return { vectors, lang, slots };
   });
-  const seenOutlets = new Uint8Array(domains.size + 1);
+  const seenOutlets = new Uint8Array(index.domains + 1);
   const seenLanguages = new Uint8Array(256);
   return (cap: LensCap, language: number | null): LensReadout => {
     seenOutlets.fill(0);

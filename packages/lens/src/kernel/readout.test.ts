@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createLensCap, containsRow, type LensCap } from "./cap";
-import { prepareReadout, type ReadoutColumns } from "./readout";
+import { indexReadoutOutlets, prepareIndexedReadout, prepareReadout, type ReadoutColumns } from "./readout";
 
 function scalar(parts: ReadoutColumns[], cap: LensCap, language: number | null) {
   let reports = 0;
@@ -61,4 +61,19 @@ test("checks row alignment at registration, including empty windows", () => {
   const empty = { vectors: new Float32Array(), lang: new Uint8Array(), outlet: new Uint32Array() };
   expect(() => prepareReadout([{ ...empty, lang: Uint8Array.of(0) }])).toThrow(RangeError);
   expect(() => prepareReadout([{ ...empty, outlet: Uint32Array.of(1) }])).toThrow(RangeError);
+});
+
+test("transferred outlet slots rejoin their original shards without detaching display columns", () => {
+  const empty = { vectors: new Float32Array(), lang: new Uint8Array(), outlet: new Uint32Array() };
+  const part = { vectors: Float32Array.of(1, 0, 0, 1, 0, 0), lang: Uint8Array.of(0, 255), outlet: Uint32Array.of(12, 0xe3b0c442) };
+  const columns = [part, empty, part];
+  const index = indexReadoutOutlets(columns.map(c => c.outlet));
+  const moved = structuredClone(index, { transfer: index.slots.map(slot => slot.buffer) });
+  expect(index.slots[0]?.byteLength).toBe(0);
+  expect(part.outlet.byteLength).toBe(8);
+  const read = prepareIndexedReadout(columns, moved);
+  const cap = createLensCap(0, 0, 0);
+  for (const language of [null, 0, 255, 1]) expect(read(cap, language)).toEqual(scalar(columns, cap, language));
+  expect(() => prepareIndexedReadout([], moved)).toThrow(RangeError);
+  expect(() => prepareIndexedReadout([empty, empty, empty], moved)).toThrow(RangeError);
 });

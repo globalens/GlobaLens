@@ -76,7 +76,10 @@ once. Country, administrative and unlocated reports have separate aggregates. A 
 intersection with the rim cannot place those reports at a point inside it.
 
 At registration, each distinct domain hash in the window gets one dense slot shared across
-all shards. Slot zero represents the absent domain (the published hash of an empty string).
+all shards. A worker can build the index from just the outlet columns and transfer its new
+slot buffers to the page. `prepareIndexedReadout` checks shard counts and row alignment
+before joining the index to the page’s existing language and position buffers. A turn
+can then finish the count without another worker message. Slot zero represents the absent domain (the published hash of an empty string).
 The wire carries 32 hash bits. Two domains with the same hash share a slot. The counts
 are exact over the identities the edition publishes.
 
