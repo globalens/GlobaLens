@@ -1,12 +1,8 @@
-import {prepareReadout} from "@globalens/lens/readout";
-import type {MeterRequest, MeterReply} from "./meter-protocol";
+import {indexReadoutOutlets} from "@globalens/lens/readout";
 
-let read: ReturnType<typeof prepareReadout>;
-self.onmessage = ({data}: MessageEvent<MeterRequest>) => {
-  if (data.type === "prepare") {
-    read = prepareReadout(data.columns);
-    self.postMessage({type:"ready"} satisfies MeterReply);
-  } else {
-    self.postMessage({type:"result", id:data.id, counts:read(data.cap,data.language)} satisfies MeterReply);
-  }
+// The map retains its position and language buffers. Only outlet IDs go to the worker.
+self.onmessage = ({data}: MessageEvent<Uint32Array[]>) => {
+  const index = indexReadoutOutlets(data);
+  const worker = self as unknown as {postMessage(value:typeof index, transfers:ArrayBuffer[]):void};
+  worker.postMessage(index, index.slots.map(part => part.buffer as ArrayBuffer));
 };

@@ -27,7 +27,7 @@ test("the ring counts the selected reports and times actual camera turns", async
   try {
     let empty = false;
     for (let i = 0; i < 24; i++) {
-      await globe.press("Shift+ArrowRight");
+      await globe.press(i % 8 < 4 ? "Shift+ArrowRight" : "Shift+ArrowLeft");
       await expect.poll(() => perf.getAttribute("data-samples").then(Number)).toBeGreaterThan(i);
       empty ||= (await meter.innerText()).includes("0 city-tagged reports");
     }
