@@ -162,3 +162,5 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
   .source {display:block; padding-block:4px;}
   .source dd {margin-block-start:2px;}
 }
+
+.row:first-child[data-remote-mention] .title { font: var(--type-title); }

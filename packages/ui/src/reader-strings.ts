@@ -18,6 +18,7 @@ export const readerStrings = {
   replayHour:"End of coverage window", duration:"Coverage window", latest:"Latest edition", day:"Full day",
   hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Clear replay and return to the latest edition", archive:"Archive", noHours:"Waiting for a published edition.",
   outsideDay:"This hour is outside the available edition.", previousHour:"Previous hour", nextHour:"Next hour",
-  lead:"Leading story", onMap:"Show on map", map:"Map mention", mappedDistance:"Distance from the centre to the location GDELT assigned to this story", mt:"Machine translation", roughMt:"Rough machine translation",
+  scriptOnly:"The title shows this script. Its language is unconfirmed.",
+  mappedMentions:"Mapped mentions", lead:"Leading story", onMap:"Show on map", map:"Map mention", mappedDistance:"Distance from the centre to the location GDELT assigned to this story", mt:"Machine translation", roughMt:"Rough machine translation",
   searchBroader:"Search this topic in reporting located only to a country or region", inLanguages:"languages", nearCentre:"Near the centre", region:"Across the region",
 } as const;

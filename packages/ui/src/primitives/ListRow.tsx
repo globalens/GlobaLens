@@ -1,3 +1,4 @@
+import {headlineLanguageLabel} from "../headline-language";
 import { directionOf } from "../lang";
 import { copiesLabel, strings } from "../strings";
 import { readerStrings } from "../reader-strings";
@@ -24,6 +25,7 @@ export interface ListRowProps {
   now: number;
   timeZone?: string | undefined;
   lead?: boolean;
+  mentionLabel?: boolean;
   selected?: boolean;
   distanceKm?: number | undefined;
   languages?: readonly string[] | undefined;
@@ -35,18 +37,19 @@ export interface ListRowProps {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
   const dir = directionOf(lang);
   const distance = distanceKm === undefined ? undefined : distanceKm === 0 ? "<1 km" : "≈" + distanceKm.toLocaleString() + " km";
   const link = publisherUrl(href)?.href;
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
-  const original = dir === "auto" ? <bdi>{title}</bdi> : title;
+  const original = dir === "auto" || lang.startsWith("und-") ? <bdi>{title}</bdi> : title;
   return (
-    <li className={styles.row} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
+    <li className={styles.row} data-remote-mention={mentionLabel && distanceKm !== undefined && distanceKm > 150 || undefined} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
       onPointerEnter={event => {if (event.pointerType === "mouse") onHighlight?.(true);}}
       onPointerLeave={() => onHighlight?.(false)}
       onFocus={() => onHighlight?.(true)}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlight?.(false); }}>
+      {mentionLabel && <span className={styles.lead}>{readerStrings.mappedMentions}</span>}
       {lead && <span className={styles.lead}>{readerStrings.lead}</span>}
       {link ? (
         <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
@@ -60,7 +63,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
       {gloss && <p className={styles.gloss} lang="en" dir="ltr">{gloss.text}
         <small>{gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
       <div className={styles.meta}>
-        <span className={styles.lang}>{lang}</span>
+        <span className={styles.lang} title={lang.startsWith("und-") ? readerStrings.scriptOnly : undefined}>{headlineLanguageLabel(lang)}</span>
         <bdi>{outlet}</bdi>
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
@@ -94,7 +97,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
                     <Time at={source.firstAt} now={now} timeZone={timeZone} />
                   </bdi>
                     {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
-                      target="_blank" rel="noopener noreferrer">{dir === "auto" ? <bdi>{original.title}</bdi> : original.title}</a>}
+                      target="_blank" rel="noopener noreferrer">{dir === "auto" || original.lang.startsWith("und-") ? <bdi>{original.title}</bdi> : original.title}</a>}
                   </dd>
                 </div>;
               })}

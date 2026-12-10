@@ -37,7 +37,15 @@ test("does not apply aliases to a namesake in a different country", () => {
 });
 
 test("requires the catalogued centre to be inside the ring and within the named-place radius", async () => {
-  expect(await localityForCap(createLensCap(139.749,35.687,25/6371))).toBeTypeOf("function");
+  expect((await localityForCap(createLensCap(139.749,35.687,25/6371)))?.city).toBeTypeOf("function");
   expect(await localityForCap(createLensCap(139.6,35.687,1/6371))).toBeUndefined();
   expect(await localityForCap(createLensCap(-144,0,3000/6371))).toBeUndefined();
+});
+
+test("a local festival can lead while a clearly qualified namesake cannot", () => {
+  const cairo = localityMatcher("Cairo", "Egypt");
+  expect(cairo("Youth orchestra opens the Cairo Film Festival")).toBe(true);
+  expect(cairo("Library renovation in Cairo, NY receives a grant")).toBe(false);
+  expect(cairo("School opens in Cairo (New York) this week")).toBe(false);
+  expect(cairo("Town of Cairo approves budget in New York")).toBe(false);
 });

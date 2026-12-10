@@ -27,6 +27,7 @@ export function localityMatcher(city: string, country: string): (text: string) =
   // An explicit municipal decision at the start avoids matching a bank or club named for its city.
   const decision = new RegExp("^" + name + "\\s+(?:(?:has|just|has just)\\s+)?(?:approved|adopted|enacted|voted)"+end, "iu");
   const event = new RegExp(boundary + "(?:at|during)\\s+" + name + "\\s+(?:[\\p{L}]+\\s+){0,2}(?:festival|fair|exhibition)" + end, "iu");
+  const namedEvent = new RegExp(boundary + name + "\\s+(?:film|music|book|arts)\\s+(?:festival|fair)" + end, "iu");
   const dateline = new RegExp("^" + name + "\\s*[:：]", "iu");
   // The Japanese place separator and geographic particles also work without spaces.
   const nativeNames = country === "Japan" ? names.filter(term => /\p{Script=Han}/u.test(term)) : [];
@@ -37,8 +38,8 @@ export function localityMatcher(city: string, country: string): (text: string) =
     const headline = text.slice(0, 768).normalize("NFC").split(/[|｜]/u,1)[0]?.trim() ?? "";
     const located = location.exec(headline);
     // A following capitalized name may be an organization, e.g. “in Tokyo Electric”.
-    return (!!located && !/^\s+\p{Lu}/u.test(headline.slice(located.index + located[0].length))) ||
-      civic.test(headline) || decision.test(headline) || event.test(headline) || dateline.test(headline) || !!japanese?.test(headline);
+    return (!!located && !/^\s*(?:[,（(]\s*)?\p{Lu}/u.test(headline.slice(located.index + located[0].length))) ||
+      civic.test(headline) || decision.test(headline) || event.test(headline) || namedEvent.test(headline) || dateline.test(headline) || !!japanese?.test(headline);
   };
 }
 
@@ -48,5 +49,5 @@ export async function localityForCap(cap: LensCap) {
   const degrees = 180 / Math.PI;
   const radius = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(cap.chordSquared) / 2));
   const place = nearbyCity(Math.atan2(y,x) * degrees, Math.atan2(z,Math.hypot(x,y)) * degrees, Math.min(radius,28));
-  return place ? localityMatcher(place.city, place.country) : undefined;
+  return place ? {city:localityMatcher(place.city, place.country), country:localityMatcher(place.country, place.country)} : undefined;
 }

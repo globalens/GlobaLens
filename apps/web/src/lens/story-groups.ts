@@ -1,9 +1,10 @@
 import type { CityTitle } from "@globalens/lens/title-table";
-import { LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
+import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
 import {articleUrl, headlineWords, syndicatedKey} from "./story-identity";
 
 export interface RankedTitle extends CityTitle {
+  namesPlace?: boolean;
   proximity: number;
   distanceKm?: number;
   copies: number;
@@ -132,33 +133,39 @@ export class StoryGroups {
     });
   }
 
-  ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[]): RankedTitle[] {
+  ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[], mentionsCountry?: (text: string) => boolean): RankedTitle[] {
     const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
       ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
         b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))
         .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
-          lang:langByIndex(linked.row.lang)?.tag ?? "und"}} : copy)}),
+          lang:headlineLanguage(linked.row.title, langByIndex(linked.row.lang)?.tag ?? "und")}} : copy)}),
     }));
-    const named = new Set(mentionsPlace ? rows.filter(row => row.proximity === 0 &&
-      (mentionsPlace(row.title) || (row.gloss && !row.gloss.rough && mentionsPlace(row.gloss.text)))) : []);
-    rows.sort((a,b) => a.proximity - b.proximity || Number(named.has(b)) - Number(named.has(a)) ||
-      b.outlets - a.outlets || newest(a,b));
-    if (rows.length < 2 || !preferredLanguages?.length) return rows;
+    const preferred = new Set(preferredLanguages?.map(tag => tag.toLowerCase().split("-")[0]));
+    const ranked = rows.map(row => {
+      const mentions = (match?: (text:string) => boolean) =>
+        Boolean(match && (match(row.title) || (row.gloss && !row.gloss.rough && match(row.gloss.text))));
+      const namesPlace = row.proximity === 0 && mentions(mentionsPlace);
+      const evidence = namesPlace ? 2 : Number(mentions(mentionsCountry));
+      const tag = headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und");
+      const readable = preferred.has(tag.split("-")[0]) || (preferred.has("en") && !!row.gloss && !row.gloss.rough);
+      return {row:{...row, namesPlace}, evidence, readable, previous:0};
+    });
+    ranked.sort((a,b) => b.evidence - a.evidence || a.row.proximity - b.row.proximity ||
+      b.row.outlets - a.row.outlets || newest(a.row,b.row));
 
-    const preferred = new Set(preferredLanguages.map(tag => tag.toLowerCase().split("-")[0]));
-    const seen = new Map<string, number>();
-    // Deal one story per outlet in each reading language tier. Stable sorting
-    // retains the geographic and reporting order among equally placed stories.
-    return rows.map(row => {
-      const tag = langByIndex(row.lang)?.tag.toLowerCase().split("-")[0];
-      const readable = preferred.has(tag) || (preferred.has("en") && !!row.gloss && !row.gloss.rough);
-      const source = Number(readable) + "/" + row.outlet.trim().toLowerCase();
-      const previous = seen.get(source) ?? 0;
-      seen.set(source, previous + 1);
-      return {row, readable, previous};
-    }).sort((a,b) => Number(b.readable) - Number(a.readable) || a.previous - b.previous)
-      .map(item => item.row);
+    // Diversify each reading-language tier within the available geographic evidence.
+    // A duplicate from a new outlet cannot turn an unsupported map tag into a lead.
+    if (preferred.size) {
+      const seen = new Map<string, number>();
+      for (const item of ranked) {
+        const source = [item.evidence, item.readable, item.row.outlet.trim().toLowerCase()].join("/");
+        item.previous = seen.get(source) ?? 0;
+        seen.set(source, item.previous + 1);
+      }
+      ranked.sort((a,b) => b.evidence - a.evidence || Number(b.readable) - Number(a.readable) || a.previous - b.previous);
+    }
+    return ranked.map(item => item.row);
   }
 }
