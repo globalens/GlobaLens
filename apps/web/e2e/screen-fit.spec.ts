@@ -9,11 +9,11 @@ test("an ultrawide reader and its map share the full height and keep the apertur
   const radius = page.getByLabel("Lens radius");
   await expect(radius).toContainText("150 km");
   const bounds = await paper.boundingBox(), globe = await map.boundingBox();
-  expect(bounds && globe).toBeTruthy();
-  expect(bounds!.height).toBeGreaterThan(900);
-  expect(globe!.height).toBeGreaterThan(900);
-  expect(Math.abs(globe!.x + globe!.width - bounds!.x)).toBeLessThan(3);
-  expect(bounds!.width).toBeGreaterThan(850);
+  if (!bounds || !globe) throw new Error("The map and newspaper must both be visible");
+  expect(bounds.height).toBeGreaterThan(900);
+  expect(globe.height).toBeGreaterThan(900);
+  expect(Math.abs(globe.x + globe.width - bounds.x)).toBeLessThan(3);
+  expect(bounds.width).toBeGreaterThan(850);
   await page.setViewportSize({width:1280, height:900});
   await expect(radius).toContainText("150 km");
   await expect.poll(async () => (await paper.boundingBox())?.width).toBe(1280);

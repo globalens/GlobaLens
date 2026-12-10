@@ -75,6 +75,13 @@ function buffers(entry: CoverageEntry) {
 export function createLights(map: LibreMap) {
   const overlay = new MapLibreOverlay({ interleaved: true, layers: [] });
   map.addControl(overlay);
+  // While sources are changing, MapLibreOverlay defers insertion of its interleaved
+  // group. Without another style event it then draws after the map (over the labels).
+  let pendingLayers: Layer[] | null = null;
+  function installLayers() {
+    if (pendingLayers) overlay.setProps({layers:pendingLayers});
+    pendingLayers = null;
+  }
   const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
   let lookup = new Map<string, CoverageEntry>();
   let indexed: readonly CoverageEntry[] | undefined;
@@ -109,8 +116,11 @@ export function createLights(map: LibreMap) {
           },
         });
       });
-      overlay.setProps({layers});
+      map.off("idle", installLayers);
+      pendingLayers = layers;
+      if (map.isStyleLoaded()) installLayers();
+      else map.once("idle", installLayers);
     },
-    destroy() { map.removeControl(overlay); },
+    destroy() { map.off("idle", installLayers); map.removeControl(overlay); },
   };
 }

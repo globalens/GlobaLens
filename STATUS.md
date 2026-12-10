@@ -1,22 +1,17 @@
 # Phase 2 · The GlobaLens reader
 
-## Resume here
+## Resume here · 10 December
 
-The frozen reader opens near the visitor’s time-zone city. A shared link opens at the sender’s place and collection hour. Browser Back restores a worldwide search, its expanded sources, scroll position and focused replay button. Topic searches match whole words in spaced scripts, and pinned map cards identify the tagged place by a nearby city or coordinates.
+The owner merged #90–#95. Start from main at `d81b674`. The next review is [#96 · Lens readout kernel](https://github.com/globalens/GlobaLens/pull/96), which needs the owner’s line-by-line review. The instrument UI and screen-fit branches build on that reader. The private before/after captures and timing runs are under `.local/review/phase2-reader/dec10`.
 
-Start with the five draft PRs below. All target main. Use **Create a merge commit** in this order and check `ci-ok` and CodeQL on each current head. Marking a draft ready can trigger subscription-backed review.
+## How to work here
 
-1. [#90 · Story grouping and replay](https://github.com/globalens/GlobaLens/pull/90)
-2. [#91 · Map and place search](https://github.com/globalens/GlobaLens/pull/91)
-3. [#92 · Reviewed English translations on CPU](https://github.com/globalens/GlobaLens/pull/92)
-4. [#94 · Spatial selection kernel](https://github.com/globalens/GlobaLens/pull/94)
-5. [#93 · Integrated reader](https://github.com/globalens/GlobaLens/pull/93)
-
-The follow-up based on #93 mixes outlets and puts readable originals and reviewed English lines first. An empty ring offers the nearest mapped report in the loaded coverage outside the ring. The report’s language and collection window follow the current selection.
+The panoramic layout uses the reader’s existing CSS and MapLibre canvas. At wide aspect ratios the newspaper scrolls beside the globe. Both panes can use the full height. The centre and geographic aperture survive resizing. Deck’s MapLibre adapter needs the style to finish loading before it can insert its point group beneath place labels. Register it on idle when sources are pending. The map uses custom controls, so the stock control stylesheet and sprites can be omitted.
 
 ## What needs the owner
 
-- Review #94 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line, then merge the series. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
+- Review #96 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
+- For more reviewed English lines, use the existing pinned CPU models and private review worksheet on the next batch of eligible headlines that visitors actually see. Draft exact-title adequacy labels and ask the owner to spot-check names, numbers and meaning in languages they read. Keep failed or unreviewed pairs unpublished. This uses the existing Mac with no API fees or new service, plus review time. The private opening audit identifies which publishers need a fresh policy check before drafting.
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
 - Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
 
