@@ -1,7 +1,7 @@
 "use client";
 
 import {strings} from "@globalens/ui";
-import {useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref} from "react";
+import {useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref} from "react";
 import {vectorsFor, type CoverageEntry} from "../globe/coverage";
 import type {CameraSample} from "../globe/interactive-map";
 import type {RankedTitle} from "./query";
@@ -57,13 +57,27 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     return () => { meter.current = null; current.close(); };
   }, [entries,topic]);
   useLayoutEffect(() => { meter.current?.read(camera,language,null); }, [camera,language]);
+  const toggleTiming = useCallback(() => {
+    setStats(elapsed.current.stats());
+    setTiming(open => !open);
+  }, []);
   useImperativeHandle(ref, () => ({
     sample(next) { meter.current?.read(next, latest.current.language, performance.now()); },
-    toggleTiming() {
-      setStats(elapsed.current.stats());
-      setTiming(open => !open);
-    },
-  }), []);
+    toggleTiming,
+  }), [toggleTiming]);
+  useEffect(() => {
+    // On a fresh landing the body owns focus. After navigation the map's own
+    // handler or the active reader control owns the keystroke.
+    const landingKey = (event:KeyboardEvent) => {
+      if (event.target !== document.body || event.defaultPrevented || event.repeat || event.isComposing ||
+          !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== "p" ||
+          document.querySelector('dialog[open], [data-shortcuts="off"]')) return;
+      event.preventDefault();
+      toggleTiming();
+    };
+    document.addEventListener("keydown",landingKey);
+    return () => document.removeEventListener("keydown",landingKey);
+  }, [toggleTiming]);
   const matchCounts = useMemo(() => {
     if (!matches) return null;
     const outlets = new Set<string>();
@@ -89,6 +103,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     {timing && <section className={styles.timing} aria-label={copy.timing}
       data-p95={stats?.p95} data-samples={stats?.count ?? 0}>
       <b>{copy.timing}</b>
+      <span>{copy.interval}</span>
       {topic && <span>{copy.topicTiming}</span>}
       {!topic && stats && <>
         <strong>{stats.p95.toFixed(1)} {copy.milliseconds} <small>{copy.p95}</small></strong>
