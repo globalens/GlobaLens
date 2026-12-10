@@ -59,7 +59,9 @@ sources:
   #   Earth and links to its site.
   # Phase 2 also uses Natural Earth 1:50m Populated Places v5.1.2 for offline city
   # search and regional time-zone hints, and 1:110m Admin 0 v5.1.2 labels for the
-  # whole planet. gen-places.py and gen-country-labels.py pin the source bytes.
+  # whole planet. For views without a city or a named admin tile, the offline
+  # reader uses v5.1.2 1:10m Admin 0 countries, 1:50m marine areas and lakes.
+  # gen-places.py, gen-country-labels.py and gen-geographic-names.py pin the source bytes.
   - source_id: natural-earth
     name: Natural Earth, country and first-level administrative boundaries
     terms_url: https://www.naturalearthdata.com/about/terms-of-use/

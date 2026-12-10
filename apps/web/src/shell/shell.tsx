@@ -7,6 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
+import { viewName } from "../globe/geographic-name";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
@@ -97,18 +98,20 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
   const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;
   const latitude = shared?.[1] ?? view.lat, longitude = shared?.[0] ?? view.lon;
-  const [staticPlace, setStaticPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  const mapPlace = !staticLens && settled ? place : null;
+  const nameLon = staticLens ? longitude : settled?.longitude;
+  const nameLat = staticLens ? latitude : settled?.latitude;
+  const [fallbackPlace, setFallbackPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
   useEffect(() => {
-    if (!staticLens) return;
+    if (mapPlace || nameLon === undefined || nameLat === undefined) return;
     let active = true;
-    void import("../globe/places").then(({nearbyCity}) => {
-      const city = nearbyCity(longitude, latitude);
-      if (active) setStaticPlace(city ? {latitude, longitude, name:city.name} : null);
-    });
+    void viewName(nameLon, nameLat).then(name => {
+      if (active) setFallbackPlace({latitude:nameLat, longitude:nameLon, name});
+    }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
-  }, [staticLens, latitude, longitude]);
-  const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
-    ? staticPlace.name : webgl === "ready" ? place : null;
+  }, [mapPlace, nameLon, nameLat]);
+  const placeName = mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
+    ? fallbackPlace.name : null);
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.

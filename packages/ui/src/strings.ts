@@ -107,7 +107,7 @@ export const strings = {
     label: "In the Lens",
     eyebrow: "In the Lens",
     radius: "Places mentioned within {radius} km",
-    local: "Nearby news",
+    local: "World",
     expand: "Show more of the list",
     halfPage: "Half page",
     fullPage: "Full page",

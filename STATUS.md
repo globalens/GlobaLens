@@ -1,20 +1,28 @@
 # Phase 2 · The GlobaLens reader
 
-## Resume here
+## Resume here · 10 December
 
-The frozen reader opens near the visitor’s time-zone city. A shared link opens at the sender’s place and collection hour. Browser Back restores a worldwide search, its expanded sources, scroll position and focused replay button. Topic searches match whole words in spaced scripts, and pinned map cards identify the tagged place by a nearby city or coordinates.
+The owner merged #90–#95. The new draft series starts on main at `d81b674`. Create merge commits in this order after checking each current head.
 
-The six reader PRs (#90–#95) are merged on main through `d81b674`.
+1. [#96 · Lens readout kernel](https://github.com/globalens/GlobaLens/pull/96). Owner line-by-line review.
+2. [#98 · Live instrument and timing overlay](https://github.com/globalens/GlobaLens/pull/98).
+3. [#97 · Screen fit and geographic names](https://github.com/globalens/GlobaLens/pull/97).
 
-Review the live ring counter on `codex/lens-instrument-kernel` and its [walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line. The kernel counts city-tagged reports and distinct outlet IDs and known languages across the loaded shards. The reader integration follows separately. Run the Playwright `lens-readout.spec.ts` gate for desktop and sixfold-throttled phone budgets, or `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` for the private edition.
+The private before/after captures and timing runs are under `.local/review/phase2-reader/dec10` and the adjacent `instrument-` files.
 
-The reader on `codex/lens-instrument` displays mapped reports, outlets, languages, loaded story groups and reports tagged only to surrounding regions. Map key explains the scope. With the map focused, Shift+P shows the p95 time from each changed camera sample to the numeric DOM update. The timed path excludes the headline fetch and browser paint. For large windows a worker prepares outlet IDs once. The browser reuses the index on each turn. This avoided the queue behind MapLibre observed with a worker message on every camera change. Run the instrument and topic-map Playwright suites. Local before/after timings and private milestone captures begin with `instrument-` under `.local/review/phase2-reader/`.
+## How to work here
 
-The existing typed-array positions serve both the cap and the map. Dense byte arrays count distinct outlet IDs and languages across the whole window. This adds no runtime dependency. The proposal to compare Rust/WASM on a reference Android remains open pending the handset choice.
+The instrument distinguishes mapped reports, outlet identifiers, known languages, loaded story groups and reports located only to a surrounding region. Shift+P measures camera sample to numeric DOM update. A worker prepares outlet IDs for large windows once, so a turn can update the count without waiting behind map work. Run the Playwright instrument and readout suites and `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` to check the private edition.
+
+The panoramic layout uses the reader’s existing CSS and MapLibre canvas. At wide aspect ratios the newspaper scrolls beside the globe. Both panes can use the full height. The centre and geographic aperture survive resizing. Deck’s MapLibre adapter needs the style to finish loading before it can insert its point group beneath place labels. Register it on idle when sources are pending. The map uses custom controls, so the stock control stylesheet and sprites can be omitted.
+
+The reader uses the cartography it already credits. When the rendered map has no place name, a static Natural Earth tile can identify an ocean, sea, island or country. The city catalogue and name tiles also work with the static globe. The browser needs no geocoding service or new library. The coordinate and browser checks are in `geographic-name.test.ts` and `geographic-name.spec.ts`.
 
 ## What needs the owner
 
-- Review the new live ring kernel and its walkthrough line by line. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
+- Review #96 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
+- For more reviewed English lines, use the existing pinned CPU models and private review worksheet on the next batch of eligible headlines that visitors actually see. Draft exact-title adequacy labels and ask the owner to spot-check names, numbers and meaning in languages they read. Keep failed or unreviewed pairs unpublished. This uses the existing Mac with no API fees or new service, plus review time. The private opening audit identifies which publishers need a fresh policy check before drafting.
+
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
 - Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
 
