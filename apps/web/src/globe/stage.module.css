@@ -169,6 +169,16 @@
   font: 450 12px/1.35 var(--font-ui);
   pointer-events: auto;
 }
+.legend button {
+  display: block;
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  color: var(--color-text-1);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: 4px;
+  cursor: pointer;
+}
 .legend summary {
   min-height: 38px;
   align-content: center;
@@ -274,6 +284,7 @@
   font: var(--type-ui);
   text-align: center;
 }
+@media (max-width: 900px) { .viewport:has([aria-label="Lens readout"]) .hint { display: none; } }
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
 @media (max-height: 640px) { .hint { display: none; } }
 /* A short landscape phone has room beside the globe for the newspaper. */
@@ -367,3 +378,14 @@
     max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
   }
 }
+
+/* The map supplies the canvas and the marker. The reader supplies its controls and
+   credits, so it needs none of MapLibre's stock buttons, sprites or popup styles. */
+.stage .webgl {
+  overflow: hidden;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.webgl canvas, .webgl .marker { position: absolute; inset: 0 auto auto 0; }
+.webgl canvas { display: block; touch-action: none; cursor: grab; }
+.webgl canvas:active { cursor: grabbing; }

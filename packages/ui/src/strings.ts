@@ -35,6 +35,17 @@ export const strings = {
     name: "GlobaLens",
     home: "GlobaLens, the globe",
   },
+  instrument: {
+    name: "Lens readout", measuring: "Measuring the ring…",
+    report: "city-tagged report", reports: "city-tagged reports",
+    outlet: "outlet", outlets: "outlets", language: "language", languages: "languages",
+    story: "story loaded", stories: "stories loaded",
+    scope: "The Lens counts city mentions in the loaded map window. Stories group the headlines loaded so far. Wider-area totals cover whole regions touching the ring.",
+    areaReport: "report tagged to a wider area", areaReports: "reports tagged to wider areas",
+    topicMatches: "Topic matches on the map", topicTiming: "Clear the topic filter to time the moving ring.", timing: "Lens timing", toggleTiming: "Show or hide Lens timing (Shift+P)",
+    interval: "Camera sample to count update", turn: "Turn the globe to measure a reading.", milliseconds: "ms", p95: "p95",
+    sample: "camera reading", samples: "camera readings",
+  },
   globe: {
     alt: "Globe",
     region: "Globe",

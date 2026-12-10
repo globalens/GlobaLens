@@ -2,7 +2,6 @@
 import { deepFieldStyle, pinnedUrls, watchBasemap, type BasemapMode } from "@globalens/basemap";
 import { strings } from "@globalens/ui";
 import { addProtocol, getVersion, Map as LibreMap, Marker, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
@@ -39,6 +38,7 @@ interface Options {
   onExplore(): void;
   onCamera(sample: CameraSample, moving: boolean): void;
   onReady(ready: boolean): void;
+  toggleTiming(): void;
   onMode(mode: BasemapMode): void;
 }
 
@@ -47,7 +47,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore }: Options) {
+export function mountMap({ container, viewport, ring, base, center, onCamera, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -423,6 +423,11 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   });
   const keyboard = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.shiftKey && event.key.toLowerCase() === "p") {
+      event.preventDefault();
+      if (!event.repeat) toggleTiming();
+      return;
+    }
     if (event.key.startsWith("Arrow") || ["[","]","+","-","="].includes(event.key)) { navigationStarted = true; onExplore(); }
     if (event.key.startsWith("Arrow")) {
       event.preventDefault();

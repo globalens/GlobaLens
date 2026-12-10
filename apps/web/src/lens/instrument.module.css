@@ -1,0 +1,32 @@
+.instrument {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: 16px;
+  max-width: min(18rem, 45%);
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-2);
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.reading, .timing {
+  width: fit-content;
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--color-lens-500);
+  background: var(--color-canvas);
+}
+.reading b, .timing b { color: var(--color-text-1); font-weight: 600; }
+.area { color: var(--color-text-3); }
+.timing strong { color: var(--color-lens-300); font: var(--type-data); }
+.timing small { color: var(--color-text-2); }
+@media (max-width:767px), (max-height:500px) {
+  .instrument { inset-block-start: 6px; inset-inline-start: 8px; max-width: calc(100% - 104px); }
+  .reading { display:flex; flex-wrap:wrap; gap:0 8px; }
+  .reading b { flex-basis:100%; }
+  .reading, .timing { padding:3px 6px; font-size:11px; }
+  .area { flex-basis:100%; }
+  .instrument[data-compact] .reading { display:none; }
+}
