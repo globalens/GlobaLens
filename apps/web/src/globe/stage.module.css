@@ -368,3 +368,14 @@
     max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
   }
 }
+
+/* The map supplies the canvas and the marker. The reader supplies its controls and
+   credits, so it needs none of MapLibre's stock buttons, sprites or popup styles. */
+.stage .webgl {
+  overflow: hidden;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.webgl canvas, .webgl .marker { position: absolute; inset: 0 auto auto 0; }
+.webgl canvas { display: block; touch-action: none; cursor: grab; }
+.webgl canvas:active { cursor: grabbing; }
