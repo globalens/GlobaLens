@@ -105,3 +105,8 @@ only. Use the cold title and end-to-end browser checks for fetch, decode, rankin
 
 `--ledger metrics/ledger.jsonl` appends aggregate timings with the snapshot digest and commit.
 The harness loads point data locally and emits no title or coordinates.
+
+Pass `--readout` to measure registration and repeated live ring counts on the same frozen inputs.
+The Playwright `lens-readout.spec.ts` regression gate uses synthetic dense and globe-wide
+points at the desktop and phone limits. It runs the calculation on the page so Chromium's
+sixfold phone CPU throttle applies directly to the code under test.

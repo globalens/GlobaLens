@@ -4,19 +4,15 @@
 
 The frozen reader opens near the visitor’s time-zone city. A shared link opens at the sender’s place and collection hour. Browser Back restores a worldwide search, its expanded sources, scroll position and focused replay button. Topic searches match whole words in spaced scripts, and pinned map cards identify the tagged place by a nearby city or coordinates.
 
-Start with the five draft PRs below. All target main. Use **Create a merge commit** in this order and check `ci-ok` and CodeQL on each current head. Marking a draft ready can trigger subscription-backed review.
+The six reader PRs (#90–#95) are merged on main through `d81b674`.
 
-1. [#90 · Story grouping and replay](https://github.com/globalens/GlobaLens/pull/90)
-2. [#91 · Map and place search](https://github.com/globalens/GlobaLens/pull/91)
-3. [#92 · Reviewed English translations on CPU](https://github.com/globalens/GlobaLens/pull/92)
-4. [#94 · Spatial selection kernel](https://github.com/globalens/GlobaLens/pull/94)
-5. [#93 · Integrated reader](https://github.com/globalens/GlobaLens/pull/93)
+Review the live ring counter on `codex/lens-instrument-kernel` and its [walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line. The kernel counts city-tagged reports and distinct outlet IDs and known languages across the loaded shards. The reader integration follows separately. Run the Playwright `lens-readout.spec.ts` gate for desktop and sixfold-throttled phone budgets, or `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` for the private edition.
 
-The follow-up based on #93 mixes outlets and puts readable originals and reviewed English lines first. An empty ring offers the nearest mapped report in the loaded coverage outside the ring. The report’s language and collection window follow the current selection.
+The existing typed-array positions serve both the cap and the map. Dense byte arrays count distinct outlet IDs and languages across the whole window. This adds no runtime dependency. The proposal to compare Rust/WASM on a reference Android remains open pending the handset choice.
 
 ## What needs the owner
 
-- Review #94 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line, then merge the series. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
+- Review the new live ring kernel and its walkthrough line by line. The private visitor recordings are in the primary checkout under `.local/review/phase2-reader`.
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
 - Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
 
