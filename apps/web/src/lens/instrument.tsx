@@ -94,7 +94,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     return label(outlets.size,copy.outlet,copy.outlets) + " · " + label(languages.size,copy.language,copy.languages);
   }, [matches]);
   const count = topic ? matches?.length : stories;
-  return <div className={styles.instrument} data-compact={compact || undefined}>
+  return <div className={styles.instrument} data-lens-readout data-compact={compact || undefined}>
     <section className={styles.reading} aria-label={copy.name}>
       {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts ?? copy.measuring}</span></> : <>
         <b ref={city}>{copy.measuring}</b>

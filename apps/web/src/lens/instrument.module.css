@@ -1,8 +1,6 @@
+/* The globe stage positions the readout in its top-left column (stage.module.css .corner). */
 .instrument {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline-start: 16px;
-  max-width: min(18rem, 45%);
+  max-width: 100%;
   display: grid;
   gap: 6px;
   color: var(--color-text-2);
@@ -23,7 +21,6 @@
 .timing strong { color: var(--color-lens-300); font: var(--type-data); }
 .timing small { color: var(--color-text-2); }
 @media (max-width:767px), (max-height:500px) {
-  .instrument { inset-block-start: 6px; inset-inline-start: 8px; max-width: calc(100% - 104px); }
   .reading { display:flex; flex-wrap:wrap; gap:0 8px; }
   .reading b { flex-basis:100%; }
   .reading, .timing { padding:3px 6px; font-size:11px; }

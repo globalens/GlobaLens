@@ -148,10 +148,15 @@ export function GlobeStage() {
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport}>
         {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
-        {webgl === "ready" && camera && counted && <Instrument ref={instrument} entries={counted}
-          camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic}
-          matches={topic ? currentPage?.rows ?? null : null} timing={timing} onToggleTiming={toggleTiming}
-          areaReports={moving ? null : areaReports} compact={!!preview} />}
+        {/* The readout and the low-detail notice share the top-left corner, so they stack. */}
+        <div className={styles.corner}>
+          {webgl === "ready" && camera && counted && <Instrument ref={instrument} entries={counted}
+            camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic}
+            matches={topic ? currentPage?.rows ?? null : null} timing={timing} onToggleTiming={toggleTiming}
+            areaReports={moving ? null : areaReports} compact={!!preview} />}
+          {webgl === "ready" && mapMode === "own-only" &&
+            <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
+        </div>
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
@@ -187,8 +192,6 @@ export function GlobeStage() {
             close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
-        {webgl === "ready" && mapMode === "own-only" &&
-          <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
       </div>
     </div>
   );
