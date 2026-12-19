@@ -399,6 +399,7 @@
   overflow: hidden;
   user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .webgl canvas, .webgl .marker { position: absolute; inset: 0 auto auto 0; }
 .webgl canvas { display: block; touch-action: none; cursor: grab; }
