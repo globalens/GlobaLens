@@ -15,6 +15,10 @@ execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.reader.search
   {cwd:fileURLToPath(new URL("../../../",import.meta.url))});
 // Tests that select the multilingual synthetic pointer fetch its immutable shards here.
 await cp(new URL("./fixtures/reader-scripts/live/", import.meta.url), join(data, "live"), {recursive: true});
+// A 33,000-row synthetic window, generated for each run rather than committed, takes the Lens
+// readout's worker path. Its tests select data/dense-window/now.json.
+execFileSync("uv", ["run", "--no-sync", "python", "apps/web/e2e/fixtures/dense-window/generate.py", data],
+  {cwd:fileURLToPath(new URL("../../../",import.meta.url))});
 await cp(new URL("../../../tests/fixtures/stats/operations.json", import.meta.url), join(data, "stats.json"));
 // Both public routes consume bytes from the normal report command through the real local origin.
 execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.cost.report",

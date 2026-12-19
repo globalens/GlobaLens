@@ -1,0 +1,96 @@
+"""A synthetic point window large enough for the Lens readout's meter worker.
+
+The readout prepares its outlet index in a worker once a window holds WORKER_ROWS rows
+(apps/web/src/lens/live-meter.ts). This writes 33,000 invented city reports through the
+publisher: half near the synthetic city at 30° E, 20° N and half spread over the globe, from
+512 invented outlets in six source languages. Nothing here is a real headline.
+
+The browser server runs it into each run's temporary data directory, so no shard is committed:
+
+    uv run --no-sync python apps/web/e2e/fixtures/dense-window/generate.py <data-dir>
+
+The immutable objects go under live/ and the pointer to dense-window/now.json.
+"""
+
+import math
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from gdelt import Stream, parse_gkg
+from worker import dataplane, lake
+from worker.dataplane import DataPlane, Interval
+from worker.ledger.keys import lake_keys
+from worker.store import MemoryStore
+
+STAMP = datetime(2026, 11, 30, 0, 0, tzinfo=UTC)
+ROWS = 33_000
+OUTLETS = 512
+LANGUAGES = ["eng", "ara", "hin", "tha", "jpn", "heb"]
+
+
+def coordinates(rows: int) -> list[tuple[float, float]]:
+    """The same linear congruential sequence as the Lens readout gate (lens-readout.spec.ts)."""
+    seed = 221116
+
+    def random() -> float:
+        nonlocal seed
+        seed = (seed * 1664525 + 1013904223) % 2**32
+        return seed / 2**32
+
+    points = []
+    for row in range(rows):
+        if row % 2:
+            points.append((random() * 4 - 2 + 30, random() * 4 - 2 + 20))
+        else:
+            points.append((random() * 360 - 180, math.degrees(math.asin(random() * 2 - 1))))
+    return points
+
+
+def source_row(number: int, code: str, longitude: float, latitude: float) -> bytes:
+    translated = code != "eng"
+    outlet = f"desk-{number % OUTLETS}.example"
+    fields = [""] * 27
+    fields[0] = f"20261130000000-{'T' if translated else ''}{number}"
+    fields[1] = "20261130000000"
+    fields[2] = "1"
+    fields[3] = outlet
+    fields[4] = f"https://{outlet}/dense/{number}"
+    fields[10] = f"4#Synthetic place {number}#XX#XX01##{latitude:.4f}#{longitude:.4f}#{number}#1"
+    if translated:
+        fields[25] = f"srclc:{code};eng:fixture"
+    return "\t".join(fields).encode()
+
+
+def main(out: Path) -> None:
+    rows = [
+        (number, LANGUAGES[number % len(LANGUAGES)], longitude, latitude)
+        for number, (longitude, latitude) in enumerate(coordinates(ROWS), start=1)
+    ]
+    store = MemoryStore()
+    intervals = []
+    for stream in Stream:
+        lines = [
+            source_row(*row) for row in rows if (row[1] == "eng") == (stream == Stream.ENGLISH)
+        ]
+        parsed = parse_gkg(b"\n".join(lines) + b"\n")
+        assert len(parsed.rows) == len(lines)
+        facts, display = lake.build(parsed.rows, parsed.stats)
+        facts_key, display_key = lake_keys(stream, STAMP, facts, display)
+        store.put(facts_key, facts)
+        store.put(display_key, display)
+        intervals.append(Interval(stream, STAMP, facts_key, STAMP))
+    plane = DataPlane(dataplane.lake_reader(store.get)).plan(
+        seq=1, now=STAMP, ready=intervals, published=[]
+    )
+    for key, data in [(p.key, p.data) for p in plane.puts]:
+        file = out / key.removeprefix("cdn/")
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(data)
+    pointer = out / "dense-window" / "now.json"
+    pointer.parent.mkdir(exist_ok=True, parents=True)
+    pointer.write_bytes(plane.now)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

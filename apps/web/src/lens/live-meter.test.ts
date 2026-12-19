@@ -27,7 +27,7 @@ test("the fixture window is large enough to take the worker path", () => {
     vectors:part.vectors.subarray(0,30)}],small,open);
   meter.read(origin,null,5);
   expect(open).not.toHaveBeenCalled();
-  expect(small).toHaveBeenCalledExactlyOnceWith({reports:10,outlets:1,languages:1},5);
+  expect(small).toHaveBeenCalledExactlyOnceWith({reports:10,outlets:1,languages:1},5,"page");
   meter.close();
 });
 
@@ -39,12 +39,12 @@ test("registration only sends outlets, and a sample that waited for preparation 
   expect(present).not.toHaveBeenCalled();
   worker.onmessage?.({data:indexReadoutOutlets([part.outlet])});
   // The latest camera and language commit as soon as the index arrives, without the wait.
-  expect(present).toHaveBeenCalledExactlyOnceWith({reports:0,outlets:0,languages:0},null);
+  expect(present).toHaveBeenCalledExactlyOnceWith({reports:0,outlets:0,languages:0},null,"worker");
   expect(worker.terminate).toHaveBeenCalledOnce();
   meter.read(origin,null,20);
-  expect(present).toHaveBeenLastCalledWith(all,20);
+  expect(present).toHaveBeenLastCalledWith(all,20,"worker");
   meter.read(origin,8,null);
-  expect(present).toHaveBeenLastCalledWith({reports:0,outlets:0,languages:0},null);
+  expect(present).toHaveBeenLastCalledWith({reports:0,outlets:0,languages:0},null,"worker");
   expect(worker.postMessage).toHaveBeenCalledTimes(1);
   meter.close();
 });
@@ -53,9 +53,9 @@ test("startup failures fall back locally and an abandoned window cannot publish"
   const first = setup();
   first.meter.read(origin,null,12);
   first.worker.onerror?.();
-  expect(first.present).toHaveBeenCalledExactlyOnceWith(all,null);
+  expect(first.present).toHaveBeenCalledExactlyOnceWith(all,null,"fallback");
   first.meter.read({...origin,radiusKm:120},null,30);
-  expect(first.present).toHaveBeenLastCalledWith(all,30);
+  expect(first.present).toHaveBeenLastCalledWith(all,30,"fallback");
   const next = setup();
   next.meter.read(origin,null,20);
   next.meter.close();
@@ -71,7 +71,7 @@ test("a worker that never answers is replaced by local preparation at the deadli
   vi.advanceTimersByTime(WORKER_DEADLINE_MS - 1);
   expect(present).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
-  expect(present).toHaveBeenCalledExactlyOnceWith(all,null);
+  expect(present).toHaveBeenCalledExactlyOnceWith(all,null,"fallback");
   expect(worker.terminate).toHaveBeenCalledOnce();
   // A late answer from the terminated worker changes nothing.
   worker.onmessage?.({data:indexReadoutOutlets([part.outlet])});
@@ -83,12 +83,12 @@ test("an index that does not match the window, or a worker that cannot start, fa
   const mismatched = setup();
   mismatched.meter.read(origin,null,3);
   mismatched.worker.onmessage?.({data:indexReadoutOutlets([part.outlet.subarray(1)])});
-  expect(mismatched.present).toHaveBeenCalledExactlyOnceWith(all,null);
+  expect(mismatched.present).toHaveBeenCalledExactlyOnceWith(all,null,"fallback");
   mismatched.meter.close();
 
   const present = vi.fn();
   const meter = new LiveMeter([part],present,() => { throw new Error("Workers are unavailable"); });
   meter.read(origin,null,4);
-  expect(present).toHaveBeenCalledExactlyOnceWith(all,4);
+  expect(present).toHaveBeenCalledExactlyOnceWith(all,4,"fallback");
   meter.close();
 });

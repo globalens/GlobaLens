@@ -36,7 +36,7 @@ interface Props {
 
 /** Numeric text updates on the map's camera callback, independently of headline I/O and motion. */
 export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact, matches, timing, onToggleTiming}:Props) {
-  const city = useRef<HTMLElement>(null), sources = useRef<HTMLSpanElement>(null);
+  const root = useRef<HTMLDivElement>(null), city = useRef<HTMLElement>(null), sources = useRef<HTMLSpanElement>(null);
   const elapsed = useRef(new ReadoutTiming());
   const open = timing === true;
   const [stats, setStats] = useState<ReturnType<ReadoutTiming["stats"]>>(null);
@@ -47,12 +47,15 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     // The previous window's numbers no longer describe the ring while the new one prepares.
     if (city.current) city.current.textContent = copy.measuring;
     if (sources.current) sources.current.textContent = "";
+    if (root.current) delete root.current.dataset["prepared"];
     if (topic) return;
     const columns = entries.map(entry => ({vectors:vectorsFor(entry), lang:entry.data.points.lang, outlet:entry.data.points.outlet}));
     elapsed.current = new ReadoutTiming();
     setStats(null);
-    const current = new LiveMeter(columns, (counts,start) => {
+    const current = new LiveMeter(columns, (counts,start,prepared) => {
       if (!city.current || !sources.current) return;
+      // Browser checks read where the outlet index was built: page, worker or fallback.
+      if (root.current) root.current.dataset["prepared"] = prepared;
       city.current.textContent = label(counts.reports,copy.report,copy.reports);
       sources.current.textContent = label(counts.outlets,copy.outlet,copy.outlets) + " · " +
         label(counts.languages,copy.language,copy.languages);
@@ -94,7 +97,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
     return label(outlets.size,copy.outlet,copy.outlets) + " · " + label(languages.size,copy.language,copy.languages);
   }, [matches]);
   const count = topic ? matches?.length : stories;
-  return <div className={styles.instrument} data-lens-readout data-compact={compact || undefined}>
+  return <div ref={root} className={styles.instrument} data-lens-readout data-compact={compact || undefined}>
     <section className={styles.reading} aria-label={copy.name}>
       {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts ?? copy.measuring}</span></> : <>
         <b ref={city}>{copy.measuring}</b>
