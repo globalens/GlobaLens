@@ -1,12 +1,22 @@
 # Phase 2 · The GlobaLens reader
 
-## Resume here · 10 December
+## Resume here · 19 December
 
-The owner merged #90–#95. The new draft series starts on main at `d81b674`. Create merge commits in this order after checking each current head.
+Codex stopped at its usage limit on 10 December, and the owner can't use ChatGPT now. Claude has led the work since 19 December, with the same authority: it pushes branches and opens pull requests, and merging stays with the owner. Codex's unfinished local work is saved outside the repository, in the owner's private fixtures folder (`codex-backup-2026-12-19`). Its README explains how to restore it. The primary checkout is back on main.
 
-1. [#96 · Lens readout kernel](https://github.com/globalens/GlobaLens/pull/96). Owner line-by-line review.
+The draft series starts on main at `d81b674`. Merge it in this order, using **Create a merge commit**, once `ci-ok` and CodeQL pass on each PR's current head. This repository keeps merged branches, so press **Delete branch** after each merge. GitHub then points the next pull request at main. Without that step, the next merge would land on the deleted PR's branch instead of on main. Marking a draft ready can trigger subscription-backed review.
+
+1. [#96 · Lens readout kernel](https://github.com/globalens/GlobaLens/pull/96). Needs the owner's line-by-line review.
 2. [#98 · Live instrument and timing overlay](https://github.com/globalens/GlobaLens/pull/98).
 3. [#97 · Screen fit and geographic names](https://github.com/globalens/GlobaLens/pull/97).
+
+Each of these items from the 10 December goal (`.local/review/goal-2026-12-10.md`) is still open. Each becomes its own pull request on top of #97.
+
+- **Honesty:** `codex/reader-mention-confidence` (4fe8483) separates place evidence and corrects a language label that conflicts with the headline's script.
+- **Reading:** `codex/reader-device-translation` (49f0896) translates uncovered headlines on the visitor's device. It conflicts with the honesty branch in five files; Codex stopped partway through merging the two.
+- **Access:** Table view, freeze-frame, screen-reader summaries, and scoped shortcuts with a ? sheet. The sheet's setting turns shortcuts off through `data-shortcuts="off"`. Codex's uncommitted start is in the backup (`lens-access-*`).
+- **Phone layout:** on a phone, each headline row grows by a line when WebGL becomes ready and its map control appears. Reserve that space before WebGL is ready.
+- **Fresh eyes:** rounds on a phone, a laptop and a wide screen, then the rest of Phase 2 that needs nothing from the owner.
 
 The private before/after captures and timing runs are under `.local/review/phase2-reader/dec10` and the adjacent `instrument-` files.
 
@@ -22,7 +32,6 @@ The reader uses the cartography it already credits. When the rendered map has no
 
 - Review #96 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
 - For more reviewed English lines, use the existing pinned CPU models and private review worksheet on the next batch of eligible headlines that visitors actually see. Draft exact-title adequacy labels and ask the owner to spot-check names, numbers and meaning in languages they read. Keep failed or unreviewed pairs unpublished. This uses the existing Mac with no API fees or new service, plus review time. The private opening audit identifies which publishers need a fresh policy check before drafting.
-
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
 - Approve a rights-cleared frozen edition and a range-capable bucket before public hosting. The current map exceeds the Workers static asset size limit. Spending, production changes and publication stay with the owner.
 
