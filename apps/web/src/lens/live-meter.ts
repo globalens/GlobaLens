@@ -5,6 +5,11 @@ import type {CameraSample} from "../globe/interactive-map";
 
 type Present = (counts:LensReadout, start:number | null) => void;
 
+/** Windows of at least this many rows prepare their outlet index in a worker. */
+export const WORKER_ROWS = 32_768;
+/** A worker that has not answered by then is replaced by preparation on the page. */
+export const WORKER_DEADLINE_MS = 3000;
+
 /** Prepare a large window off the UI thread once. A camera sample then commits its
  * numeric reading before MapLibre can occupy the main thread with the next frame. */
 export class LiveMeter {
@@ -18,7 +23,7 @@ export class LiveMeter {
     open = () => new Worker(new URL("./meter.worker.ts",import.meta.url), {type:"module"})) {
     this.#present = present;
     const rows = columns.reduce((total,part) => total + part.lang.length, 0);
-    if (rows < 32_768) {
+    if (rows < WORKER_ROWS) {
       this.#query = prepareReadout(columns);
       return;
     }
@@ -27,6 +32,9 @@ export class LiveMeter {
       this.#worker?.terminate();
       this.#worker = null;
       this.#query = query;
+      // A sample taken before the index existed waited for preparation, not for the count.
+      // Publish it untimed so the p95 measures camera turns only.
+      if (this.#latest) this.#latest = {...this.#latest, start:null};
       this.#publish();
     };
     const fallback = () => ready(prepareReadout(columns));
@@ -43,7 +51,7 @@ export class LiveMeter {
       worker.onerror = worker.onmessageerror = () => {
         if (worker === this.#worker) fallback();
       };
-      this.#deadline = setTimeout(fallback,3000);
+      this.#deadline = setTimeout(fallback,WORKER_DEADLINE_MS);
       worker.postMessage(columns.map(part => part.outlet));
     } catch {
       fallback();

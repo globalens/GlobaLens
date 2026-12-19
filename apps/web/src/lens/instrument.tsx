@@ -1,7 +1,7 @@
 "use client";
 
 import {strings} from "@globalens/ui";
-import {useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref} from "react";
+import {useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref} from "react";
 import {vectorsFor, type CoverageEntry} from "../globe/coverage";
 import type {CameraSample} from "../globe/interactive-map";
 import type {RankedTitle} from "./query";
@@ -11,7 +11,6 @@ import styles from "./instrument.module.css";
 
 export interface InstrumentHandle {
   sample(camera:CameraSample):void;
-  toggleTiming():void;
 }
 
 const format = new Intl.NumberFormat("en-US");
@@ -20,6 +19,7 @@ const label = (n:number, one:string, many:string) => format.format(n) + " " + (n
 
 interface Props {
   ref:Ref<InstrumentHandle>;
+  /** The counted window: the entries that phones and desktops share (strings.instrument.scope). */
   entries:readonly CoverageEntry[];
   camera:CameraSample;
   language:number | null;
@@ -27,19 +27,26 @@ interface Props {
   areaReports:number | null;
   topic:string;
   compact:boolean;
+  /** Topic rows on the map, or null while the current page is still loading. */
   matches:readonly RankedTitle[] | null;
+  /** Whether the timing panel is open, or null until the visitor first opens it. */
+  timing:boolean | null;
+  onToggleTiming():void;
 }
 
 /** Numeric text updates on the map's camera callback, independently of headline I/O and motion. */
-export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact, matches}:Props) {
-  const city = useRef<HTMLSpanElement>(null), sources = useRef<HTMLSpanElement>(null);
+export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact, matches, timing, onToggleTiming}:Props) {
+  const city = useRef<HTMLElement>(null), sources = useRef<HTMLSpanElement>(null);
   const elapsed = useRef(new ReadoutTiming());
-  const [timing, setTiming] = useState(false);
+  const open = timing === true;
   const [stats, setStats] = useState<ReturnType<ReadoutTiming["stats"]>>(null);
   const meter = useRef<LiveMeter | null>(null);
-  const latest = useRef({camera,language,timing});
-  useLayoutEffect(() => { latest.current = {camera,language,timing}; }, [camera,language,timing]);
+  const latest = useRef({camera,language,open});
+  useLayoutEffect(() => { latest.current = {camera,language,open}; }, [camera,language,open]);
   useEffect(() => {
+    // The previous window's numbers no longer describe the ring while the new one prepares.
+    if (city.current) city.current.textContent = copy.measuring;
+    if (sources.current) sources.current.textContent = "";
     if (topic) return;
     const columns = entries.map(entry => ({vectors:vectorsFor(entry), lang:entry.data.points.lang, outlet:entry.data.points.outlet}));
     elapsed.current = new ReadoutTiming();
@@ -50,21 +57,18 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
       sources.current.textContent = label(counts.outlets,copy.outlet,copy.outlets) + " · " +
         label(counts.languages,copy.language,copy.languages);
       if (start !== null) elapsed.current.add(performance.now() - start);
-      if (latest.current.timing) setStats(elapsed.current.stats());
+      if (latest.current.open) setStats(elapsed.current.stats());
     });
     meter.current = current;
     current.read(latest.current.camera,latest.current.language,null);
     return () => { meter.current = null; current.close(); };
   }, [entries,topic]);
   useLayoutEffect(() => { meter.current?.read(camera,language,null); }, [camera,language]);
-  const toggleTiming = useCallback(() => {
-    setStats(elapsed.current.stats());
-    setTiming(open => !open);
-  }, []);
+  // Opening the panel shows the readings gathered while it was closed.
+  useEffect(() => { if (open) setStats(elapsed.current.stats()); }, [open]);
   useImperativeHandle(ref, () => ({
     sample(next) { meter.current?.read(next, latest.current.language, performance.now()); },
-    toggleTiming,
-  }), [toggleTiming]);
+  }), []);
   useEffect(() => {
     // On a fresh landing the body owns focus. After navigation the map's own
     // handler or the active reader control owns the keystroke.
@@ -73,11 +77,11 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
           !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== "p" ||
           document.querySelector('dialog[open], [data-shortcuts="off"]')) return;
       event.preventDefault();
-      toggleTiming();
+      onToggleTiming();
     };
     document.addEventListener("keydown",landingKey);
     return () => document.removeEventListener("keydown",landingKey);
-  }, [toggleTiming]);
+  }, [onToggleTiming]);
   const matchCounts = useMemo(() => {
     if (!matches) return null;
     const outlets = new Set<string>();
@@ -92,7 +96,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
   const count = topic ? matches?.length : stories;
   return <div className={styles.instrument} data-compact={compact || undefined}>
     <section className={styles.reading} aria-label={copy.name}>
-      {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts}</span></> : <>
+      {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts ?? copy.measuring}</span></> : <>
         <b ref={city}>{copy.measuring}</b>
         <span ref={sources} />
       </>}
@@ -100,7 +104,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
       {!topic && areaReports !== null && areaReports > 0 &&
         <span className={styles.area}>{label(areaReports,copy.areaReport,copy.areaReports)}</span>}
     </section>
-    {timing && <section className={styles.timing} aria-label={copy.timing}
+    {open && <section className={styles.timing} aria-label={copy.timing}
       data-p95={stats?.p95} data-samples={stats?.count ?? 0}>
       <b>{copy.timing}</b>
       <span>{copy.interval}</span>
@@ -111,5 +115,7 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
       </>}
       {!topic && !stats && <span>{copy.turn}</span>}
     </section>}
+    {/* Shift+P moves no focus, so say when the panel opens or closes. */}
+    <p className="visually-hidden" role="status">{timing === null ? "" : open ? copy.timingShown : copy.timingHidden}</p>
   </div>;
 }
