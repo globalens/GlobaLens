@@ -10,6 +10,8 @@ The draft series starts on main at `d81b674`. Merge it in this order, using **Cr
 2. [#98 · Live instrument and timing overlay](https://github.com/globalens/GlobaLens/pull/98).
 3. [#97 · Screen fit and geographic names](https://github.com/globalens/GlobaLens/pull/97).
 
+Main's lockfile still has Vite 8.3.6. A critical advisory published on 16 December (GHSA-p4f5-76q4-ffq7) affects that version, so OSV-Scanner fails any branch that has it. #96 moves the lockfile to Vite 8.3.8, and #98 and #97 inherit the change. Until #96 merges, a new pull request cut from main fails that check.
+
 Each of these items from the 10 December goal (`.local/review/goal-2026-12-10.md`) is still open. Each becomes its own pull request on top of #97.
 
 - **Honesty:** `codex/reader-mention-confidence` (4fe8483) separates place evidence and corrects a language label that conflicts with the headline's script.
