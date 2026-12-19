@@ -32,7 +32,9 @@ export function GlobeStage() {
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
-  const toggleTiming = useCallback(() => instrument.current?.toggleTiming(), []);
+  // null until the visitor first opens the panel, so nothing is announced on landing.
+  const [timing, setTiming] = useState<boolean | null>(null);
+  const toggleTiming = useCallback(() => setTiming(open => !open), []);
   const [camera, setCamera] = useState<CameraSample | null>(null);
   const onCamera = useCallback((next: CameraSample, moving: boolean) => {
     instrument.current?.sample(next);
@@ -40,14 +42,18 @@ export function GlobeStage() {
     publishCamera(next, moving);
   }, [publishCamera]);
   const windowData = coverage.windowData;
+  // Every count on the map and in the reader covers the entries that phones and desktops
+  // share, so a shared link reads the same numbers on both. A desktop draws its older extra
+  // points too, but no count includes them (strings.instrument.scope).
+  const counted = useMemo(() => windowData?.entries.slice(0,windowData.sharedEntryCount) ?? null, [windowData]);
   const [unlocated, countRange] = useMemo(() => {
     let count = 0;
-    for (const entry of windowData?.entries.slice(0,windowData.sharedEntryCount) ?? []) {
+    for (const entry of counted ?? []) {
       const areas = entry.data.areas;
       for (let i = 0; i < areas.kind.length; i++) if (areas.kind[i] === 0 && (language === null || areas.lang[i] === language)) count += areas.n[i] as number;
     }
-    return [count, windowData ? countCollectionRange(windowData.entries,windowData.sharedEntryCount) : ""] as const;
-  }, [windowData, language]);
+    return [count, counted ? countCollectionRange(counted) : ""] as const;
+  }, [counted, language]);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
     runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
@@ -59,8 +65,10 @@ export function GlobeStage() {
     topicPage.cap.chordSquared === topicCap.chordSquared && topicPage.cap.center.every((value, i) => value === topicCap.center[i])
     ? topicPage : null;
   const topicRows = topic ? currentPage?.rows ?? noEntries : null;
-  const areaReports = useMemo(() => !windowData || topic ? null : areaGroups(windowData.entries, areaCodes, language)
-    .reduce((sum, group) => sum + group.count, 0), [windowData, areaCodes, language, topic]);
+  // The same call as the reader's area rows, so the total equals the sum of their counts.
+  const areaReports = useMemo(() => !windowData || topic ? null :
+    areaGroups(windowData.entries, areaCodes, language, windowData.sharedEntryCount)
+      .reduce((sum, group) => sum + group.count, 0), [windowData, areaCodes, language, topic]);
   useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
   useEffect(() => {
     if (!requestedStory || !runtime || webgl !== "ready" || !windowData) return;
@@ -140,9 +148,15 @@ export function GlobeStage() {
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport}>
         {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
-        {webgl === "ready" && camera && windowData && <Instrument ref={instrument} entries={windowData.entries}
-          camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic} matches={topicRows}
-          areaReports={moving ? null : areaReports} compact={!!preview} />}
+        {/* The readout and the low-detail notice share the top-left corner, so they stack. */}
+        <div className={styles.corner}>
+          {webgl === "ready" && camera && counted && <Instrument ref={instrument} entries={counted}
+            camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic}
+            matches={topic ? currentPage?.rows ?? null : null} timing={timing} onToggleTiming={toggleTiming}
+            areaReports={moving ? null : areaReports} compact={!!preview} />}
+          {webgl === "ready" && mapMode === "own-only" &&
+            <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
+        </div>
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
           <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
@@ -161,7 +175,8 @@ export function GlobeStage() {
           <details className={styles.legend} hidden={webgl !== "ready"}>
             <summary>{strings.globe.key}</summary>
             {windowData && <p>{strings.instrument.scope}</p>}
-            {windowData && <button type="button" onClick={toggleTiming}>{strings.instrument.toggleTiming}</button>}
+            {windowData && <button type="button" aria-pressed={timing === true} onClick={toggleTiming}>
+              {strings.instrument.toggleTiming}</button>}
             {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
             <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
@@ -177,8 +192,6 @@ export function GlobeStage() {
             close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}
-        {webgl === "ready" && mapMode === "own-only" &&
-          <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ Each of these items from the 10 December goal (`.local/review/goal-2026-12-10.md
 
 - **Honesty:** `codex/reader-mention-confidence` (4fe8483) separates place evidence and corrects a language label that conflicts with the headline's script.
 - **Reading:** `codex/reader-device-translation` (49f0896) translates uncovered headlines on the visitor's device. It conflicts with the honesty branch in five files; Codex stopped partway through merging the two.
-- **Access:** Table view, freeze-frame, screen-reader summaries, and scoped shortcuts with a ? sheet. The sheet's setting turns shortcuts off through `data-shortcuts="off"`. Codex's uncommitted start is in the backup (`lens-access-*`).
+- **Access:** Table view, freeze-frame, screen-reader summaries, and scoped shortcuts with a ? sheet. The sheet's setting turns shortcuts off through `data-shortcuts="off"`. A whole-page axe scan also finds a serious label-in-name mismatch on each headline's map button in `packages/ui/src/primitives/ListRow.tsx`: it shows "Map mention" but is named "Show on map". The existing scan misses it because an open dialog hides the list. Codex's uncommitted start is in the backup (`lens-access-*`).
 - **Phone layout:** on a phone, each headline row grows by a line when WebGL becomes ready and its map control appears. Reserve that space before WebGL is ready.
 - **Fresh eyes:** rounds on a phone, a laptop and a wide screen, then the rest of Phase 2 that needs nothing from the owner.
 
@@ -22,7 +22,7 @@ The private before/after captures and timing runs are under `.local/review/phase
 
 ## How to work here
 
-The instrument distinguishes mapped reports, outlet identifiers, known languages, loaded story groups and reports located only to a surrounding region. Shift+P measures camera sample to numeric DOM update. A worker prepares outlet IDs for large windows once, so a turn can update the count without waiting behind map work. Run the Playwright instrument and readout suites and `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` to check the private edition.
+The instrument distinguishes mapped reports, outlet identifiers, known languages, loaded story groups and reports located only to a surrounding region. Every count covers the newest reports, which phones and desktops share, so a shared link reads the same numbers on both. A desktop also draws older dots but does not count them, and Map key says so. Shift+P, or Map key's Lens timing button, measures the time from camera sample to numeric DOM update. Shift+P works on a fresh landing or with the map focused. A worker prepares outlet IDs for large windows once, so a turn can update the count without waiting behind map work. That one-time preparation is not timed. The instrument suite generates a synthetic window past the worker threshold, so it exercises both the worker and its deadline fallback. Run the Playwright instrument and readout suites and `mise run bench:lens-selection -- --readout --production --data <frozen-cdn>` to check the private edition.
 
 The panoramic layout uses the reader’s existing CSS and MapLibre canvas. At wide aspect ratios the newspaper scrolls beside the globe. Both panes can use the full height. The centre and geographic aperture survive resizing. Deck’s MapLibre adapter needs the style to finish loading before it can insert its point group beneath place labels. Register it on idle when sources are pending. The map uses custom controls, so the stock control stylesheet and sprites can be omitted.
 

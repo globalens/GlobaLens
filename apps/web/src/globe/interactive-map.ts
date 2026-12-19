@@ -62,7 +62,8 @@ export function mountMap({ container, viewport, ring, base, center, onCamera, on
   const mapDpr = () => compact.matches ? Math.min(devicePixelRatio, 1.5) : devicePixelRatio;
   const map = new LibreMap({
     pixelRatio: mapDpr(), container, center: initial.center ?? openingCenter, zoom: initial.zoom ?? 2, minZoom: 0, maxZoom: 16, maxPitch: 0, pitchWithRotate: false,
-    dragRotate: false, touchPitch: false, trackResize: false, attributionControl: false, canvasContextAttributes: { antialias: true },
+    // The reader zooms by ring size, so Shift+drag pans; MapLibre's box-zoom outline style is not loaded.
+    dragRotate: false, touchPitch: false, boxZoom: false, trackResize: false, attributionControl: false, canvasContextAttributes: { antialias: true },
     style: {
       ...style,
       sky: {
