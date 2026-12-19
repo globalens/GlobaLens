@@ -139,7 +139,7 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 @media (min-width: 768px) {
   .row { padding: 14px 22px; }
   .title { font-size: 17px; line-height: 1.42; }
-  .row:first-child .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
+  .row:first-child:where(:not([data-remote-mention])) .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
   .row[data-long-lead] .title { font-size: clamp(18px, 1.45vw, 22px); }
 }
 .meta { gap: 4px 8px; flex-wrap: wrap; font: var(--type-caption); letter-spacing: normal; }
@@ -148,7 +148,7 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .lang::after { content: "·"; margin-inline-start: 6px; }
 @media (max-width: 767px) {
   .row { padding: 10px 14px; }
-  .row:first-child .title { font-size: 18px; line-height: 1.33; }
+  .row:first-child:where(:not([data-remote-mention])) .title { font-size: 18px; line-height: 1.33; }
 }
 
 /* The system family supplies each locale's Han glyphs without a CJK font download. */
@@ -162,5 +162,3 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
   .source {display:block; padding-block:4px;}
   .source dd {margin-block-start:2px;}
 }
-
-.row:first-child[data-remote-mention] .title { font: var(--type-title); }

@@ -16,6 +16,11 @@ function pattern(script: string) {
 }
 const possibleScripts = [...new Set(reportedScripts.values())].filter(script => !(script in extraScripts));
 possibleScripts.push("Hira", "Kana", "Hang");
+// Languages that publishers also write in a second script. That script is no contradiction:
+// Serbian is printed in Latin as often as in Cyrillic, and Pakistani Punjabi in Arabic script.
+const alsoWritten: Readonly<Record<string, readonly string[]>> = {
+  sr: ["Latn"], bs: ["Cyrl"], kk: ["Latn", "Arab"], az: ["Cyrl", "Arab"], pa: ["Arab"], ms: ["Arab"], mn: ["Mong"],
+};
 let scriptNames: Intl.DisplayNames | undefined;
 
 /** Correct a strong contradiction in the displayed title. Script alone cannot identify
@@ -28,7 +33,10 @@ export function headlineLanguage(title: string, reported: string): string {
   if (expected === "Latn" && !/[\u0250-\u{10ffff}]/u.test(words)) return reported;
   const letters = words.match(/\p{L}/gu)?.join("") ?? "";
   const count = [...letters].length;
-  if (count < 4 || (letters.match(pattern(expected))?.length ?? 0) > count / 5) return reported;
+  if (count < 4) return reported;
+  for (const script of [expected, ...alsoWritten[reported] ?? []]) {
+    if ((letters.match(pattern(script))?.length ?? 0) > count / 5) return reported;
+  }
   for (const script of possibleScripts) {
     if ((letters.match(pattern(script))?.length ?? 0) >= count * .8) return "und-" + script;
   }

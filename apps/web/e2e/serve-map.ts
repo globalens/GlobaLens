@@ -15,6 +15,8 @@ execFileSync("uv", ["run", "--no-sync", "python", "-m", "apps.jobs.reader.search
   {cwd:fileURLToPath(new URL("../../../",import.meta.url))});
 // Tests that select the multilingual synthetic pointer fetch its immutable shards here.
 await cp(new URL("./fixtures/reader-scripts/live/", import.meta.url), join(data, "live"), {recursive: true});
+// The script-conflict pointer (a title whose script contradicts its language tag) reads from the same place.
+await cp(new URL("./fixtures/script-conflict/live/", import.meta.url), join(data, "live"), {recursive: true});
 // A 33,000-row synthetic window, generated for each run rather than committed, takes the Lens
 // readout's worker path. Its tests select data/dense-window/now.json.
 execFileSync("uv", ["run", "--no-sync", "python", "apps/web/e2e/fixtures/dense-window/generate.py", data],

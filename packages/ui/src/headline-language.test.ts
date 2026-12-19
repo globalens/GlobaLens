@@ -18,3 +18,14 @@ test("compatible scripts, short names, transliteration and mixed titles retain t
   expect(headlineLanguage("A new show opens in 東京", "en")).toBe("en");
   expect(headlineLanguage("2026", "ar")).toBe("ar");
 });
+
+test("a language written in two scripts keeps its feed tag in either, and still flags a third", () => {
+  expect(headlineLanguage("Nova biblioteka otvorena u gradu", "sr")).toBe("sr");
+  expect(headlineLanguage("Нова библиотека отворена у граду", "sr")).toBe("sr");
+  expect(headlineLanguage("لائبریری کھل گئی ہے", "pa")).toBe("pa");
+  expect(headlineLanguage("ਲਾਇਬ੍ਰੇਰੀ ਖੁੱਲ੍ਹ ਗਈ ਹੈ", "pa")).toBe("pa");
+  expect(headlineLanguage("Jaña kitaphana ashyldy", "kk")).toBe("kk");
+  expect(headlineLanguage("افتتاح مكتبة جديدة في المدينة", "sr")).toBe("und-Arab");
+  // Languages with one script still read a Latin title as a conflict.
+  expect(headlineLanguage("Nova biblioteka otvorena u gradu", "ru")).toBe("und-Latn");
+});

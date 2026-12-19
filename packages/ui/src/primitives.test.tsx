@@ -78,6 +78,36 @@ describe("ListRow: a headline in its own script and direction", () => {
     }
   });
 
+  test("a title whose script contradicts its feed shows the script and says the language is unconfirmed", () => {
+    const shown = (lang: string) => html(<ListRow title="افتتاح مكتبة جديدة" lang={lang} href="https://source.example/a"
+      outlet="source.example" at={t} now={t} />);
+    const out = shown("und-Arab");
+    expect(out).toMatch(/<a[^>]* lang="und-Arab" dir="rtl"/);
+    expect(out).toContain("<bdi>افتتاح مكتبة جديدة</bdi>");
+    expect(out).toContain('title="The title shows this script. Its language is unconfirmed."');
+    expect(out).toContain(">Arabic script</span>");
+    expect(shown("ar")).not.toContain("script</span>");
+  });
+
+  test("the lead label is a claim: only a row asked to lead says so, and a mapped mention says that instead", () => {
+    const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="en"
+      href="" outlet="first.example" at={t} now={t} {...props} />);
+    expect(shown({lead: true})).toContain("Leading story");
+    expect(shown({lead: true})).not.toContain("Mapped mentions");
+    expect(shown({mentionLabel: true})).toContain("Mapped mentions");
+    expect(shown({mentionLabel: true})).not.toContain("Leading story");
+    expect(shown({})).not.toMatch(/Leading story|Mapped mentions/);
+  });
+
+  test("only a mapped mention more than 150 km away loses the front-page treatment", () => {
+    const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="en"
+      href="" outlet="first.example" at={t} now={t} {...props} />);
+    expect(shown({mentionLabel: true, distanceKm: 151})).toContain("data-remote-mention");
+    expect(shown({mentionLabel: true, distanceKm: 150})).not.toContain("data-remote-mention");
+    expect(shown({mentionLabel: true})).not.toContain("data-remote-mention");
+    expect(shown({lead: true, distanceKm: 900})).not.toContain("data-remote-mention");
+  });
+
   test("outlet and time sit in <bdi> so they never reorder", () => {
     const out = row("ar");
     expect(out).toContain("<bdi>akhbar-alnil.example</bdi>");
