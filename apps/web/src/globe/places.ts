@@ -76,7 +76,11 @@ export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit
     const places = [key.country, ...other?.countries.get(country) ?? []];
     const qualified = rank !== 0 && known.some(name => term.startsWith(name + " ") && places.includes(term.slice(name.length + 1)));
     if (qualified) found.push({place: {...display(city), exact: true}, rank: 0});
-    else if (rank !== null) found.push({place: {...display(city), exact: rank === 0}, rank: rank === 0 ? 0 : rank + 0.5});
+    else if (rank !== null) {
+      // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
+      const shown = rankOf([key.name]) === null ? 0.75 : 0.5;
+      found.push({place: {...display(city), exact: rank === 0}, rank: rank === 0 ? 0 : rank + shown});
+    }
     else if (rankOf([key.country]) !== null || (term.includes(" ") && (key.name + " " + key.country).startsWith(term))) {
       found.push({place: {...display(city), exact: false}, rank: 3});
     }
