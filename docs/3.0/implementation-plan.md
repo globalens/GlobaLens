@@ -59,10 +59,10 @@ Two more tracks depend on none of these. 1H started on 21 December, when the fir
 - **1G · Proof under failure.** The TLA+ model of the lease protocol and the first chaos harness (P2 tasks 9 and 21).
 - **1H · Hazard data check** (research). Which disaster and conflict feeds are open, licensed and complete enough for Press E (P3 tasks 3, 7 and 8).
 
-Two tracks close the wave, in this order:
+Two tracks close the wave:
 
-- **1J · Checks that can be trusted.** The browser suite takes about 15 minutes, and 5 of the last 26 runs on branches that never touch the web app still went red *(research)*. This track finds the cause of each failure, fixes it instead of retrying, and splits the suite so that a pull request gets its answer sooner. It starts when 1D and 1E have finished, because all three change the same tests.
-- **1I · Landing.** It joins the reviewed tracks, connects 1C's restore to 1A's rebuild, regenerates the reference screenshots once, and opens the landing pull request.
+- **1J · Checks that can be trusted.** The browser suite takes about 15 minutes, and 5 of the last 26 runs on branches that never touch the web app still went red *(research)*. This track finds the cause of each failure, fixes it instead of retrying, and splits the suite so that a pull request gets its answer sooner. It starts from 1I's first joined branch, because 1D and 1E change the same code and tests.
+- **1I · Landing.** It joins every track early, so that clashes show up while the reviews still run. When the reviews have passed, it brings in the fixes, connects 1C's restore to 1A's rebuild, regenerates the reference screenshots once, and finishes the landing pull request.
 
 **Gate 1**
 
