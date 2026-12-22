@@ -441,6 +441,10 @@ class Histories(RuleBasedStateMachine):
         if delta > timedelta(minutes=5) and any(walk is not None for walk in self.walks):
             self.env.tally["pauses past a lease"] += 1
 
+    def stored(self) -> set[str]:
+        """The first name of every object that a worker stored, those harmed since included."""
+        return {first_name(key) for key in [*self.store.objects, *self.store.harmed]}
+
     def unfinished_objects(self) -> list[str]:
         return sorted(
             key
@@ -518,7 +522,9 @@ class Histories(RuleBasedStateMachine):
                 self.check(data == allowed[name], f"{key} holds the wrong bytes")
         for interval, file in self.world.items():
             if self.model[interval] in (State.LOADED, State.DEAD):
-                missing = set(file.required) - set(self.store.objects) - self.store.harmed
+                # Under a second name too, if the first one was damaged. Which two objects the row
+                # names, and that they are good, is checked at the end.
+                missing = set(file.required) - self.stored()
                 if missing and self.rows()[interval]["aside_at"] is not None:
                     missing = {key for key in missing if key.startswith("raw/")}
                 self.check(not missing, f"{interval} is finished without {sorted(missing)}")
@@ -586,7 +592,7 @@ class Histories(RuleBasedStateMachine):
                     facts, display = (self.store.objects[key] for key in pair)
                     self.check(keys.holds(pair[0], facts, display), f"{pair[0]} is damaged")
         # Invariant 4.
-        stored = {first_name(key) for key in [*self.store.objects, *self.store.harmed]}
+        stored = self.stored()
         self.check(set(required) <= stored, f"missing objects: {sorted(set(required) - stored)}")
         self.check(
             stored <= set(required) | set(orphans),
