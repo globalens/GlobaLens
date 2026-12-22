@@ -85,7 +85,7 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
    | `NODE_R2_EXPORTS_READ_ACCESS_KEY_ID`, `NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY` | backups, reading |
    | `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | bundle |
 
-   Two more are optional. `NODE_R2_ANALYTICS_TOKEN` (a Cloudflare token with Account Analytics: Read) fills in the usage figures of the daily cost report. `NODE_TUNNEL_TOKEN` waits for Phase 3.
+   Two more are optional. `NODE_R2_ANALYTICS_TOKEN` (a Cloudflare token with Account Analytics: Read) fills in the usage figures of the daily cost report. Give it no end date: it lives on the server, too. `NODE_TUNNEL_TOKEN` waits for Phase 3.
 
    Then two repository variables, under Secrets and variables, Actions, Variables: `GL_NOW_JSON` = `https://<the public address of globalens-cdn>/now.json`, and `SERVER` = `on`.
 
@@ -102,11 +102,11 @@ For when the server itself is replaced: a new order, not a reinstallation. **Two
 5. Half an hour after step 1, install: step 9 above. The run remembers which server it installed last. For another one it goes on only if nothing was published for 30 minutes, so that the old server's news is never taken for the new one's.
 6. When the run is green, cancel the old server at OVH and delete its key there.
 
-## If no backup opens
+## If no backup can be used
 
 A rebuild stops when there are backups and it can use none of them. Nothing was erased. Nearly always `NODE_BACKUP_KEY` is not the key they were made with: put the old one back from your password manager, and start a new run.
 
-If that key is gone for good, make a new one (step 7 above), put it in `NODE_BACKUP_KEY`, start the run again and tick **Go on even if no backup opens**. Everything that was published comes back from the public journal, which takes longer the older the site is. **What only the backups held is lost:** which files never got through, and why. The new server looks for those files again. The old backups stay unreadable. If the run then says that its checks took too long, the site is too old for this way, and it [needs an engineer](database-lost.md#when-it-needs-an-engineer): nothing was erased.
+If that key is gone for good, make a new one (step 7 above), put it in `NODE_BACKUP_KEY`, start the run again and tick **Go on even if no backup can be used**. Everything that was published comes back from the public journal, which takes longer the older the site is. **What only the backups held is lost:** which files never got through, and why. The new server looks for those files again. The old backups stay unreadable. If the run then says that its checks took too long, the site is too old for this way, and it [needs an engineer](database-lost.md#when-it-needs-an-engineer): nothing was erased.
 
 ## From then on
 
@@ -120,10 +120,13 @@ If that key is gone for good, make a new one (step 7 above), put it in `NODE_BAC
 
 Do this **once a year**, and **at once if someone may have opened the server.** It takes a rebuild, because nothing else can put a new key on the server. The news stands still for up to an hour, and the site stays up.
 
-1. If someone may have opened the server, first delete its six storage keys in Cloudflare. The server stops publishing at that moment.
-2. Make six new keys as in [step 7](#once), and put them over the old ones in the environment `server`. Leave `NODE_BACKUP_KEY` as it is: the new server needs it to read the old backups.
-3. Start a rebuild ([step 9](#once)), and wait until it is green.
-4. Delete the old six in Cloudflare, if you have not yet.
+1. **Only if someone may have opened the server:** first delete its six storage keys in Cloudflare, and the analytics token if there is one. The server stops publishing at that moment.
+2. Make all seven keys of [step 7](#once) again and put them over the old ones in the environment `server`: the server's six, and `bundle`, which lasts 90 days, so after a year it has always ended. If there is an analytics token, make a new one of that, too. Leave `NODE_BACKUP_KEY` as it is: the new server needs it to read the old backups.
+3. **Only if someone may have opened the server:** make the three alarms of [step 6](#once) again and put their new ping addresses in the environment. With the old addresses, someone could report that all is well when it is not.
+4. Start a rebuild ([step 9](#once)), and wait until it is green.
+5. Delete what is left of the old: the seven storage keys, the analytics token and, if you made new ones, the three old alarms.
+
+**The backup key stays even after a break-in.** It opens nothing without a storage key, and those are gone after step 1. Whoever copied backups before that can read them: the names, sizes, checksums and times of the news files, and nothing about a person. A new backup key would make the old backups useless to the new server, too. If you want one all the same, [If no backup can be used](#if-no-backup-can-be-used) says how, and what is lost.
 
 ## When something goes wrong
 
@@ -138,7 +141,7 @@ Do this **once a year**, and **at once if someone may have opened the server.** 
 | `rebuild` says `GL_NOW_JSON` is not the public address of `globalens-cdn` | It wrote a small file to the bucket and did not find it at that address. Nothing was erased | Correct the variable: the bucket's own public address, then `/now.json` |
 | `rebuild` says main has moved on | Something was merged after this run began, and it would have used the older lock. Nothing was erased | Start a new run |
 | `rebuild` says another server publishes | Another server than the one in `OVH_SERVICE` published in the last half hour. Nothing was erased | [A different server](#a-different-server), from step 1 |
-| `rebuild` says there are backups and none can be used | The key is probably not theirs. Nothing was erased | [If no backup opens](#if-no-backup-opens) |
+| `rebuild` says there are backups and none can be used | The key is probably not theirs. Nothing was erased | [If no backup can be used](#if-no-backup-can-be-used) |
 | `rebuild` says the checks took more than 5 minutes | Reading the journal took too long. With last night's backup it takes seconds. Nothing was erased | Wait for a night with a green `backup`, then start a new run. If it happens again, [open an issue](database-lost.md#when-it-needs-an-engineer) |
 | `rebuild` got no answer from OVH, or OVH did not finish | It may be reinstalling. The run never asks twice | Look at the server's tasks in OVH's control panel before you start it again |
 | `rebuild` says the server published nothing | The system is installed, but the first boot or the release stopped | Read the last message of `releases`: a first boot that fails says why there, too. With none at all, it stopped before it had its secrets or the network. Look at the server's screen through OVH's console, then start a new `rebuild`. **A new server takes its first deployer from the newest `main`, whatever release the lock names, so if the rebuild stops there, repair `main` first** |

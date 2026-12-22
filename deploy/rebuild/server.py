@@ -332,7 +332,11 @@ class Server:
                 if found.kept
                 else "the backups cannot be listed"
             )
-        start = "no backup opens" if found.backup is None else f"a backup up to pass {found.backup}"
+        start = (
+            "no backup can be used"
+            if found.backup is None
+            else f"a backup up to pass {found.backup}"
+        )
         say(f"pass {found.seq} is public; {start}, and the journal has the other {found.passes}")
 
     # --- 5: the secrets ----------------------------------------------------------------------

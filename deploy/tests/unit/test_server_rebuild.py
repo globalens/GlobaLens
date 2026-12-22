@@ -425,7 +425,7 @@ def _damage(past: Published) -> None:
     [
         ((_drop(1, 2, 3, 4),), "a backup up to pass 5, and the journal has the other 2"),
         ((_damage_newest,), "a backup up to pass 2, and the journal has the other 5"),
-        ((_lose_backups,), "no backup opens, and the journal has the other 7"),
+        ((_lose_backups,), "no backup can be used, and the journal has the other 7"),
         # The new server refuses these too, and goes on to the next older one.
         ((_another_history(6),), "a backup up to pass 5, and the journal has the other 2"),
         ((_another_history(6, 7),), "a backup up to pass 5, and the journal has the other 2"),
@@ -484,7 +484,7 @@ def test_backups_are_only_given_up_on_the_owners_word(
     past.world.server.without_backup = True
     past.world.server.rebuild()
     assert len(past.world.posts) == 1
-    assert "no backup opens, and the journal has the other 7" in capsys.readouterr().out
+    assert "no backup can be used, and the journal has the other 7" in capsys.readouterr().out
 
 
 def test_another_server_must_have_stopped_publishing_first(past: Published) -> None:

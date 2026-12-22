@@ -67,6 +67,7 @@ class Machine:
         self.asked: list[str] = []  # the worker images whose guard was asked
         self.guard_takes = 0.0  # seconds until it answers
         self.guard_left = False  # whether its container still runs
+        self.guards_lock = ""  # what it reads
         self.restores = False  # whether the guard says that it restores
         self.while_guarding: Callable[[int], None] = lambda nth: None  # two minutes into each
         self.absent: set[str] = set()  # services that get no container
@@ -100,6 +101,8 @@ class Machine:
             return str(deploy.run_command(command))
         if name == "node-compose":
             if "worker.guard" in words:
+                # A container keeps the file it was started with: a new lock replaces the file.
+                self.guards_lock = (self.tree / "deploy/prod.lock").read_text()
                 self.wait_for_the_guard(meanwhile)
             return self.compose(words[1:], env or {}, command)
         if name == "sh":
@@ -193,7 +196,7 @@ class Machine:
                 self.guard_left = answer == deploy.NO_ANSWER  # `--rm` removes one that ended
                 if answer:
                     raise deploy.CommandFailed(command, answer)
-                lock = deploy.parse_roles((self.tree / "deploy/prod.lock").read_text())
+                lock = deploy.parse_roles(self.guards_lock)
                 if lock.drill and lock.drill.node == "paid" and "publish" in lock.drill.services:
                     raise deploy.CommandFailed(command, deploy.GUARD_REFUSED)
             case _:
@@ -1198,6 +1201,57 @@ def test_a_stop_merged_during_a_short_guard_is_seen_right_after_it(
     seen = merged_while_the_guard_works(machine, 2, lambda: main.roles(roles))
     assert "start" not in [what for what, _ in seen]
     assert "publish" not in machine.running()
+
+
+@pytest.mark.parametrize("new_server", [False, True])
+@pytest.mark.parametrize("minutes", [5, 37])  # the second one is after the last look
+def test_a_stop_taken_back_while_the_guard_works_leaves_nothing_behind(
+    main: Main,
+    machine: Machine,
+    minutes: int,
+    new_server: bool,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The roles are the old ones again, but the stop's lock was written to the server. The
+    publisher's own guard would read that one, and the release would count as failed."""
+    nth = 1 if new_server else 2
+    if not new_server:
+        request.getfixturevalue("running")
+    main.release("two")
+    machine.guard_takes, machine.restores = 2300, True
+    ordinary, wait = machine.up, machine.wait_for_the_guard
+    beside: list[deploy.Lock] = []
+
+    def works(meanwhile: Callable[[], None]) -> None:
+        began, mine = machine.now, len(machine.asked) + 1 == nth
+
+        def look() -> None:
+            meanwhile()
+            if mine and machine.now - began >= minutes * 60 and not taken_back:
+                assert "[drill]" in (machine.tree / "deploy/prod.lock").read_text()
+                main.roles('primary = "paid"\n')
+                taken_back.append(machine.now)
+
+        taken_back: list[float] = []
+        wait(look)
+        assert taken_back or not mine
+
+    def up(names: list[str], images: dict[str, str]) -> None:
+        if "publish" in names:
+            beside.append(deploy.parse_roles((machine.tree / "deploy/prod.lock").read_text()))
+        ordinary(names, images)
+
+    def merge(asked: int) -> None:
+        if asked == nth:
+            main.roles(DRILL.format(node="paid", services='"publish"'))
+
+    machine.asked.clear()
+    machine.while_guarding = merge
+    machine.wait_for_the_guard = works  # type: ignore[method-assign]
+    machine.up = up  # type: ignore[method-assign]
+    assert machine.one_pass() == 0
+    assert beside and all(lock.drill is None for lock in beside)
+    assert machine.release() == {"two"} and machine.state()["failed"] == ""
 
 
 def test_a_look_that_fails_does_not_disturb_the_guard(

@@ -617,6 +617,7 @@ class Node:
             self.start_database()
             self.compose("run", "--rm", "--no-deps", "-T", "migrate")
             self.ask_guard(release, lock, state)
+            self.write_lock(text)  # a stop, merged and taken back meanwhile, left its own
             self.start(lock)
             self.watch(lock, state.publishing and self.publisher() != state.publisher)
             new = str(self.tree / CARRIED[0])

@@ -18,7 +18,7 @@ server is gone. The site says how old its data is.
    not start or its disk is gone, start the `rebuild` workflow ([server.md](server.md), step 9). It
    first makes sure that the ledger can be restored, and erases nothing if it cannot. `NODE_BACKUP_KEY`
    must still be the **same** key as before: with another key the workflow stops, and
-   [the server's page](server.md#if-no-backup-opens) says what to do.
+   [the server's page](server.md#if-no-backup-can-be-used) says what to do.
 2. **Do not touch the buckets.** The recovery needs `now.json` and `journal/` in `globalens-cdn` and
    `ledger/` in `globalens-exports`.
 3. **Wait for the run to end**, at most an hour; without a rebuild, 15 minutes after the server is up.
@@ -36,7 +36,7 @@ cause that goes away needs nothing more.
 
 | Cause | Do |
 |---|---|
-| You rebuilt without the backups, on purpose ([how and why](server.md#if-no-backup-opens)) | Nothing for the first hour: the journal alone is enough, and only takes longer the older the site is |
+| You rebuilt without the backups, on purpose ([how and why](server.md#if-no-backup-can-be-used)) | Nothing for the first hour: the journal alone is enough, and only takes longer the older the site is |
 | R2 does not answer, or a credential was revoked | See Cloudflare's status page and the `r2_exports_read_*`, `r2_lake_read_*` and `r2_cdn_*` secrets ([secrets](../secrets.md)). Replace the revoked one and rebuild |
 | Objects under `journal/` were deleted, and there is no backup newer than the gap | **This needs an engineer.** The history cannot be proven, so the server will not go on by itself. The site stays up with the news it has. Open an issue, as described below |
 | The database holds another history | Something else published to this bucket. Find out what before anything else |
