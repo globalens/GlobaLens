@@ -69,8 +69,8 @@
   .rows { grid-template-columns: minmax(0, 1fr); }
   .rows > li { border-inline-end: 0; }
 }
-/* In two columns the label speaks for every row after it, so it stands above both. */
-@media (min-width: 768px) and (max-width: 1199px) {
+/* In two columns the label speaks for every row after it, so it stands above both. A phone on its side has one. */
+@media (min-width: 768px) and (max-width: 1199px) and (min-height: 500.02px) {
   .rows > li[data-first-mention] { grid-column: 1; position: relative; padding-block-start: 42px; }
   .rows > li[data-first-mention] + li { padding-block-start: 42px; }
   .rows > li[data-first-mention] > :first-child { position: absolute; inset-block-start: 14px; white-space: nowrap; }
