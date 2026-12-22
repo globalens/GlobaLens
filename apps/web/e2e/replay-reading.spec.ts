@@ -10,17 +10,23 @@ const rows = (page: Page) => list(page).locator("li:has(> a)");
 /** The moving list as two collected hours: 60 headlines at 00:00, and the late ones at 01:00. */
 async function serveTwoHours(page: Page) {
   const read = async (key: string) => (await page.request.get(`${ORIGIN}/data/${key}`)).json();
+  const serve = async (doc: unknown) => {
+    const body = JSON.stringify(doc);
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 32);
+    const key = `live/dt=2026-11-30/manifest/${hash}.json`;
+    await page.route("**/data/" + key, route => route.fulfill({contentType:"application/json", body}));
+    return {key, hash};
+  };
   const pointer = await read("moving-list/next.json"), manifest = await read(pointer.manifest);
-  expect(manifest.open).toHaveLength(2);
+  const collected = await read(manifest.hour), late = collected.hours[1];
+  expect(late.stamps.english).toEqual(["2026-11-30T00:15:00Z"]);
   const stamp = "2026-11-30T01:00:00Z";
-  const late = manifest.open.find((unit: {stamp: string}) => unit.stamp === "2026-11-30T00:15:00Z");
-  late.stamp = manifest.written_at = pointer.written_at = stamp;
+  late.hour = collected.cut = manifest.written_at = pointer.written_at = stamp;
+  late.stamps.english = [stamp];
   pointer.streams.english = {stamp, listed_at:stamp};
-  const body = JSON.stringify(manifest);
-  const hash = createHash("sha256").update(body).digest("hex").slice(0, 32);
-  pointer.manifest = `live/dt=2026-11-30/manifest/${hash}.json`;
-  delete pointer.reader_search;
-  await page.route("**/data/" + pointer.manifest, route => route.fulfill({contentType:"application/json", body}));
+  manifest.hour = (await serve(collected)).key;
+  const {key, hash} = await serve(manifest);
+  pointer.manifest = key;
   await page.route("**/data/now.json", route => route.fulfill({json:pointer}));
   return {pass:"2026-11-30." + hash, latePoints:late.points.key as string};
 }
