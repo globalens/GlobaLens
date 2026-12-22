@@ -6,8 +6,9 @@ import styles from "./shell.module.css";
 
 const savedAt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
+/** Without `onLatest` no block offers the latest edition: a site that is one saved day has none. */
 export function StateBlocks({ blocks, onRetry, onLatest, announce = true }: {
-  blocks: PanelBlock[]; onRetry: () => void; onLatest: () => void; announce?: boolean;
+  blocks: PanelBlock[]; onRetry: () => void; onLatest: (() => void) | undefined; announce?: boolean;
 }) {
   return (
     <div className={styles.states} role={announce ? "status" : undefined}>
@@ -20,8 +21,8 @@ export function StateBlocks({ blocks, onRetry, onLatest, announce = true }: {
   );
 }
 
-function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () => void; onLatest: () => void }) {
-  const latest = <button type="button" className={styles.button} onClick={onLatest}>{strings.states.seeLatest}</button>;
+function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () => void; onLatest: (() => void) | undefined }) {
+  const latest = onLatest && <button type="button" className={styles.button} onClick={onLatest}>{strings.states.seeLatest}</button>;
   switch (block.kind) {
     case "loading":
       return (
@@ -49,6 +50,8 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
           </button>
         </>
       );
+    case "day-limit":
+      return <p className={styles.copy}>{strings.globe.dayLimit}</p>;
     case "saved":
       return (
         <>

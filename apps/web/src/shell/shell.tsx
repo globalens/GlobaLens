@@ -149,8 +149,9 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
   const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
-  // A link's index can outlive the headlines it points to. Without them there is nothing to show.
-  const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !windowData;
+  // A link's index can outlive the headlines it points to. Without them there is nothing to show. A preview
+  // that is out of reads for the day has not lost them, and its own notice below says when they are back.
+  const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !coverage.atLimit && !windowData;
   const blocks = panelBlocks({
     data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
@@ -239,7 +240,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
           </>
         }
       >
-        <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={seeLatest} />
+        <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={SAVED_DAY === null ? seeLatest : undefined} />
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
         {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}

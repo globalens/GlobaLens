@@ -112,7 +112,20 @@ test.describe("with motion", () => {
     await searchTokyo(page);
     await expect(page.locator('[data-camera="moving"]')).toHaveCount(1);
     await loseContext(page);
+    // Hidden frames are not paced by the screen, and a slow computer would have to catch up on them.
+    // It may need a whole flight for its first frames, so a few frames are soon enough as well.
+    const back = page.evaluate(() => new Promise<{flying: boolean; frames: number}>(resolve => {
+      const globe = document.querySelector("[data-webgl]") as HTMLElement;
+      let frames = 0;
+      const count = () => { frames++; requestAnimationFrame(count); };
+      requestAnimationFrame(count);
+      new MutationObserver(() => {
+        if (globe.dataset["webgl"] === "ready") resolve({flying:document.querySelector('[data-camera="moving"]') !== null, frames});
+      }).observe(globe, {attributes:true, attributeFilter:["data-webgl"]});
+    }));
     await restoreContext(page);
+    const {flying, frames} = await back;
+    expect(flying || frames <= 20, `the globe is back before the flight ends, or at once (${frames} frames)`).toBe(true);
     await restsOn(page, /^35\./, "within 150 km");
   });
 

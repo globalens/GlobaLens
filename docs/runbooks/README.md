@@ -91,7 +91,9 @@ Cloudflare asks for a card before storage can be used, and storage costs a littl
 | `production` | `main` only. Merging is the approval | Seven secrets, the key from step 2 among them |
 | `server` | `main`, after your approval | The server's own ([server.md](server.md), step 8) |
 
-**Make an environment before its switch goes on.** GitHub creates a missing one without protection. What each key can do, and where it lives: [secrets.md](../secrets.md). Keys last 90 days, so set a reminder: a run with an expired key fails and changes nothing.
+**Make an environment before its switch goes on.** GitHub creates a missing one without protection. What each key can do, and where it lives: [secrets.md](../secrets.md).
+
+**How long keys live.** The keys that GitHub uses for its own runs last 90 days, so set a reminder: a run with an expired key fails and changes nothing. Two kinds have no end date: the storage keys of the server, because it would stop publishing on the day one ended ([how to change them](server.md#change-the-servers-storage-keys)), and OVH's key, which must work on the day you need a rebuild.
 
 ## When an alarm sounds
 

@@ -562,7 +562,9 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     drawRim();
     // Close views add finer tiles from a public server. It can be slow or silent, and MapLibre is
     // not idle until it answers. The globe opens on our own map, and the finer one joins it later.
-    if (drawn || !loaded || !map.getSource(SOURCE_IDS.openmaptiles) || !map.isSourceLoaded(SOURCE_IDS.protomaps)) return;
+    // After a lost graphics context it may also be in flight, and is not idle until it lands.
+    if (drawn || !loaded || !map.isSourceLoaded(SOURCE_IDS.protomaps) ||
+        readyAt === null && !map.getSource(SOURCE_IDS.openmaptiles)) return;
     show();
     settle();
   });

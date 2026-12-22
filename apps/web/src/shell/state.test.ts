@@ -82,6 +82,13 @@ describe("panelBlocks: the plain P1 states of frame 2, column C", () => {
     }
   });
 
+  test("the preview's daily limit wins over a link that did not load", () => {
+    for (const saved of [{}, { saved: "unreachable" as const }]) {
+      const data: DataState = { phase: "failed", lastGood: null, atLimit: true, ...saved };
+      expect(panelBlocks({ data, nowMs: 0, webgl: "available", savedDay: true })).toEqual([{ kind: "day-limit" }]);
+    }
+  });
+
   test("empty comes from the Lens (task 14), and only once data is ready", () => {
     const nowMs = at("2026-11-14T14:20:00Z");
     expect(kinds(panelBlocks({ data: ready, nowMs, webgl: "available", lensEmpty: true }))).toEqual(["empty"]);
