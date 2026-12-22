@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SEARCH_RADIUS_KM } from "./geometry";
-import { GLOBE_LATITUDE, pickGlobe } from "./first-paint";
+import { forgetPress, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
 import styles from "./stage.module.css";
 import type { CameraSample } from "./camera";
 import type { BasemapMode } from "@globalens/basemap";
@@ -169,6 +169,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     restore();
     const navigate = () => {
       dropCamera();
+      forgetPress(document);
       // Clear the outgoing pin and apply the camera before requesting the destination story.
       map.current?.restoreHistory();
       setNavigationRevision(revision => revision + 1);

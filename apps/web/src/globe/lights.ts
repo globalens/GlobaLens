@@ -1,8 +1,8 @@
 // The news lights: one per place, as bright as its share of the window's reports.
 import type { LensCap } from "@globalens/lens/cap";
-import type { Map as LibreMap } from "maplibre-gl";
+import { now, type Map as LibreMap } from "maplibre-gl";
 import { vectorsFor, type CoverageEntry } from "./coverage";
-import { createLightLayer, FLOATS_PER_PLACE, groundScale } from "./light-layer";
+import { behindHorizon, createLightLayer, FLOATS_PER_PLACE, groundScale, type Horizon } from "./light-layer";
 import { clarity, lightAt, lightLevel } from "./light-ramp";
 import { coordinatesAt } from "./news-point";
 import { swell } from "./settle-moment";
@@ -54,15 +54,19 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
   let cap: [number, number, number, number] = [0, 0, 0, 0];
   let answering = [0, 0, 0] as [number, number, number];
   let answeredAt = -Infinity;
+  // The horizon of the last frame, so that a pointer finds only what that frame could show.
+  let horizon: Horizon | null = null;
+  // MapLibre's clock, which stands still while a clip is exported frame by frame.
   const progress = () => {
-    const t = Math.min(1, Math.max(0, (performance.now() - since) / CROSSFADE_MS));
+    const t = Math.min(1, Math.max(0, (now() - since) / CROSSFADE_MS));
     return t * t * (3 - 2 * t);
   };
   map.addLayer(createLightLayer(LAYER, map, {
     upload() { const next = waiting; waiting = null; return next; },
     cap: () => cap,
-    answer: () => [...answering, swell(performance.now() - answeredAt)],
+    answer: () => [...answering, swell(now() - answeredAt)],
     progress,
+    horizon(plane, globeness) { horizon = {plane, globeness}; },
   }), "graticule");
 
   return {
@@ -75,7 +79,7 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
         totals = totalPlaces(next, selected);
         ({buffer, keys} = lightBuffer(buffer, keys, before, totals));
         waiting = buffer;
-        since = still() ? -Infinity : performance.now();
+        since = still() ? -Infinity : now();
       }
       map.triggerRepaint();
     },
@@ -84,12 +88,15 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
       const [x = 0, y = 0, z = 0] = vectorsFor(entry).subarray(3 * row, 3 * row + 3);
       answering = [x, y, z];
       // The first frame must already be above zero, or the layer would not ask for the next one.
-      answeredAt = performance.now() - 8;
+      answeredAt = now() - 8;
       map.triggerRepaint();
     },
     /** Whether the next frame will differ from this one, with the globe at rest. */
-    changing: () => progress() < 1 || swell(performance.now() - answeredAt) > 0,
-    /** A report of the light under the pointer, or of the nearest one within `radius` pixels of its edge. */
+    changing: () => progress() < 1 || swell(now() - answeredAt) > 0,
+    /**
+     * A report of the light under the pointer, or of the nearest one within `radius` pixels of its edge.
+     * MapLibre also gives a place behind the globe a position on screen, just inside the edge. That one is not there.
+     */
     pick(x: number, y: number, radius: number): StoryPoint | null {
       if (!totals?.keys.length || !entries) return null;
       const {lng, lat} = map.unproject([x, y]);
@@ -101,8 +108,9 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
       const px = across * Math.cos(lng * Math.PI / 180), py = across * Math.sin(lng * Math.PI / 180), pz = Math.sin(lat * Math.PI / 180);
       let best = -1, nearest = radius;
       for (let place = 0; place < totals.keys.length; place++) {
-        const dx = (totals.vectors[3 * place] as number) - px, dy = (totals.vectors[3 * place + 1] as number) - py, dz = (totals.vectors[3 * place + 2] as number) - pz;
-        if (dx * dx + dy * dy + dz * dz > chord * chord) continue;
+        const vx = totals.vectors[3 * place] as number, vy = totals.vectors[3 * place + 1] as number, vz = totals.vectors[3 * place + 2] as number;
+        const dx = vx - px, dy = vy - py, dz = vz - pz;
+        if (dx * dx + dy * dy + dz * dz > chord * chord || horizon && behindHorizon(horizon, vx, vy, vz)) continue;
         const {longitude, latitude} = coordinatesAt(totals.vectors, place);
         const at = map.project([longitude + 360 * Math.round((lng - longitude) / 360), latitude]);
         const light = lightAt(lightLevel(totals.reports[place] as number, totals.most), clarity(totals.room[place] as number, scale));

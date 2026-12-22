@@ -1,7 +1,7 @@
 // Loaded after the SVG paints. The first route contains neither the renderer nor the worker.
 import { deepFieldStyle, pinnedUrls, SOURCE_IDS, watchBasemap, type BasemapMode } from "@globalens/basemap";
 import { strings } from "@globalens/ui";
-import { addProtocol, getVersion, Map as LibreMap, Marker, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
+import { addProtocol, getVersion, LngLat, Map as LibreMap, Marker, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import { createLensCap } from "@globalens/lens/cap";
 import { createCamera, type CameraSample } from "./camera";
@@ -12,6 +12,7 @@ import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
+import { takePress } from "./first-paint";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
 import styles from "./stage.module.css";
@@ -179,7 +180,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     onPreview(point, pin);
     if (pin || !point) onPick(point ? storyId(point) : null);
   }
-  function openPoint(point: StoryPoint) {
+  function openPoint(point: StoryPoint, wait = false) {
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
     navigationStarted = true;
     onExplore();
@@ -189,10 +190,29 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       const radiusKm = flight?.announced ? flight.camera.radiusKm : sample().radiusKm;
       const camera = flight?.camera ?? lastSettled;
       if (!camera || Math.abs(camera.longitude - longitude) > 1e-4 || Math.abs(camera.latitude - latitude) > 1e-4) {
-        travel(() => { map.jumpTo({center:[longitude, latitude]}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm});
+        travel(() => { map.jumpTo({center:[longitude, latitude]}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm, wait});
       }
     }
     inspect(point, true);
+  }
+  /** What a click on the globe does: open the light found there, or go to that ground. */
+  function visit(ground: LngLat, point: StoryPoint | null | undefined, wait = false) {
+    navigationStarted = true;
+    onExplore();
+    if (point) { openPoint(point, wait); return; }
+    inspect(null, false);
+    const radiusKm = flight?.announced ? flight.camera.radiusKm : sample().radiusKm;
+    travel(() => { map.jumpTo({center:ground}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm, wait});
+  }
+  /** Answer a click on the still picture, which stands in for the map until the map has drawn. */
+  function answerPress() {
+    const press = takePress(document);
+    if (!press) return;
+    const ground = new LngLat(press.lng, press.lat);
+    const here = map.project(ground);
+    const inView = map.unproject(here).distanceTo(ground) < 1000;
+    visit(ground, inView ? pick(here.x, here.y, 9) : null, true);
+    scheduleOpening();
   }
   function clearHover() {
     window.clearTimeout(hoverTimer);
@@ -390,6 +410,8 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       if (!resized && ringWidth === lastRing) return;
       lastRing = ringWidth;
       resume();
+      // The destination's zoom changed with the layout, and the address already names the destination.
+      if (flight?.announced && readView(new URL(location.href)).center) saveCamera(flight.camera);
       if (resized) map.redraw();
       return;
     }
@@ -432,8 +454,11 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     }};
   }
 
+  // Asked for while the graphics context was lost. The address already names it.
+  let postponed: {record: boolean} | null = null;
   function restore(record = false) {
-    if (!loaded) return;
+    if (!loaded) { postponed = {record}; return; }
+    postponed = null;
     adjusting = true;
     resizeMap();
     adjusting = false;
@@ -483,10 +508,15 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     if (map.getSource("graticule")) {
       // The browser restored a lost graphics context, and MapLibre its own layers.
       addCoverage();
-      align();
-      resume();
+      // A search or Back made meanwhile replaces the view, or the flight, that was lost.
+      if (postponed) restore(postponed.record);
+      else {
+        align();
+        resume();
+      }
       return;
     }
+    postponed = null; // The opening reads the address, which already names it.
     addGraticule(map);
     addCoverage();
     map.moveLayer("graticule");
@@ -507,6 +537,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   function show() {
     drawn = true;
     onReady(watch?.mode !== "none");
+    answerPress();
     if (readyAt !== null) return;
     readyAt = performance.now();
     if (flight?.waiting) onCamera(sample(), "flying");
@@ -589,13 +620,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   map.on("click", event => {
     // The space around the globe is not a place. A click there only puts an open story away.
     if (!onGlobe([event.point.x, event.point.y])) { inspect(null, false); return; }
-    navigationStarted = true;
-    onExplore();
-    const point = pick(event.point.x,event.point.y,9);
-    if (point) { openPoint(point); return; }
-    inspect(null, false);
-    const {radiusKm} = sample();
-    travel(() => { map.jumpTo({center:event.lngLat}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm});
+    visit(event.lngLat, pick(event.point.x, event.point.y, 9));
   });
   const keyboard = mapKeys({
     toggleTiming,

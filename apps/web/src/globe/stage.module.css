@@ -212,7 +212,8 @@
   text-transform: uppercase;
 }
 .legend p { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; }
-.legend i { flex: none; width: 10px; height: 10px; }
+/* The samples are the map's own colours. Forced colours would paint them like the page behind them. */
+.legend i { flex: none; width: 10px; height: 10px; forced-color-adjust: none; }
 .legend b { margin-inline-start: auto; font: var(--type-micro); color: var(--color-text-1); }
 .disc { border-radius: 100%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); transform: scale(.58); }
 /* One, a few and many reports, in the colours and order of light-ramp.ts. */
