@@ -435,7 +435,7 @@ def test_a_store_full_of_damaged_names_puts_the_repair_off(
 
     monkeypatch.setattr(world.store, "get", damaged)
     assert world.mend() is Mended.PUT_OFF
-    assert row(TR, HOUR)["aside_reason"] == "every name for the rebuilt files holds a damaged file"
+    assert row(TR, HOUR)["aside_reason"] == tier1.NO_NAME
 
 
 def test_a_repair_that_outlived_its_lease_changes_nothing(world: World, row: ReadRow) -> None:
