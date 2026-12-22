@@ -16,7 +16,7 @@ One pass:
        "try again in two minutes".
     5. Switch: check out the release's commit, start PostgreSQL, migrate, start the services.
     6. Watch. Every service must stay up for a minute, and a node that was publishing must
-       publish again.
+       publish again, which can take a while.
     7. It holds: install the release's units and its deployer, and remember it as the good one.
        It does not: write that down, and switch back to the good one.
 
@@ -69,7 +69,12 @@ ROOM = 3 * 1024**3  # what four new images may need, with some to spare
 TRIES = 3  # a release that was cut off this often (power, a hung engine) counts as failed
 STEADY = 60.0  # seconds a service must stay up
 PATIENCE = 300.0  # seconds a release has to get there
-PUBLISHING = 600.0  # a node whose last finished pass is younger than this was publishing
+# A publisher that restarts asks R2 about every object of its 24 hours, thousands of them, before
+# its first pass is finished.
+FIRST_PASS = 1500.0
+# It finishes at least one pass each quarter hour. A node whose last one is younger than two of
+# them was publishing.
+PUBLISHING = 1800.0
 
 
 class Later(Exception):
@@ -345,9 +350,10 @@ class Node:
 
     def watch(self, lock: Lock, must_publish: bool) -> None:
         """Return once every service has stayed up for STEADY seconds and, if asked, a pass has
-        finished since the start. Give up after PATIENCE."""
+        finished since the start. Give up when they do not stay up for PATIENCE, or when that pass
+        is not finished after FIRST_PASS."""
         wanted = [*self.services(lock), "postgres"]
-        began = steady_from = self.clock()
+        began = steady_from = last_steady = self.clock()
         seen: dict[str, tuple[str, str]] = {}
         while True:
             found = self.containers()
@@ -359,13 +365,14 @@ class Node:
             }
             if up != seen or len(up) < len(wanted):
                 seen, steady_from = up, now
-            steady = now - steady_from >= STEADY
-            if steady and (not must_publish or self.since_last_pass() < now - began):
-                return
-            if now - began >= PATIENCE:
-                down = sorted(set(wanted) - set(up))
-                if steady:
+            if now - steady_from >= STEADY:
+                if not must_publish or self.since_last_pass() < now - began:
+                    return
+                last_steady = now
+                if now - began >= FIRST_PASS:
                     raise Broken("publish finished no pass")
+            elif now - last_steady >= PATIENCE:
+                down = sorted(set(wanted) - set(up))
                 raise Broken(f"{', '.join(down) if down else 'a service'} did not stay up")
             self.sleep(5)
 
@@ -456,9 +463,11 @@ class Node:
             self.run([sys.executable, "-I", "-B", new, "check"])
             self.install_units(state)
             self.start_timers(lock, state)
+            self.install_deployer()
         except CommandFailed as error:
             raise Broken(f"`{error}` failed") from None
-        self.install_deployer()
+        except OSError as error:  # the disk filled up, or the release lacks a file
+            raise Broken(str(error.strerror)) from None
         state.good, state.trying, state.tries, state.failed, state.reason = release, "", 0, "", ""
         self.save(state)
         with contextlib.suppress(CommandFailed):
@@ -564,6 +573,8 @@ def deploy(node: Node) -> int:
             suffix, text, status = "/fail", str(error), 1
         except CommandFailed as error:
             suffix, text, status = "/fail", f"`{error}` failed", 1
+        except OSError as error:
+            suffix, text, status = "/fail", f"the deployer stopped: {error.strerror}", 1
         say(text)
         url = node.secret("deploy_ping_url")
         if url:

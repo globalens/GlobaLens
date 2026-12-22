@@ -4,6 +4,7 @@ can go wrong with a release, and what runs on the node afterwards.
 The rehearsal (deploy/tests/rehearsal) runs the same program with a real engine and systemd.
 """
 
+import errno
 import fcntl
 import hashlib
 import importlib.util
@@ -62,6 +63,7 @@ class Machine:
         self.guard = 0
         self.crashing: set[str] = set()  # worker images that do not stay up
         self.silent: set[str] = set()  # worker images that never finish a pass
+        self.slow: dict[str, float] = {}  # worker images whose first pass takes this long
         self.unmigratable: set[str] = set()
         self.unpullable: set[str] = set()
         self.bad_deployer = False
@@ -167,6 +169,8 @@ class Machine:
             if image in self.crashing and name != "postgres":
                 item["State"]["StartedAt"] = str(self.now)
             elif name == "publish" and image not in self.silent:
+                if self.now - float(item["State"]["StartedAt"]) < self.slow.get(image, 0):
+                    continue
                 self.last_pass = self.now - 1 if self.now > 1001 else None
 
     def ping(self, url: str, text: str) -> None:
@@ -423,6 +427,27 @@ def test_a_release_that_runs_but_never_publishes_goes_back(
     assert "publish finished no pass" in machine.pings[-1][1]
 
 
+def test_between_two_quarter_hours_a_release_must_still_show_that_it_publishes(
+    main: Main, machine: Machine, running: str
+) -> None:
+    """The publisher finishes a pass when a quarter hour has passed, not all the time."""
+    main.release("two")
+    machine.silent |= {image("worker", "one"), image("worker", "two")}
+    machine.now += 14 * 60
+    assert machine.one_pass() == 1
+    assert "publish finished no pass" in machine.pings[-1][1]
+
+
+def test_a_first_pass_that_takes_a_quarter_of_an_hour_is_waited_for(
+    main: Main, machine: Machine, running: str
+) -> None:
+    """A publisher that restarts looks up every object of its 24 hours, thousands of them."""
+    main.release("two")
+    machine.slow[image("worker", "two")] = 15 * 60
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
+
+
 def test_a_node_that_was_not_publishing_is_not_asked_to(
     main: Main, machine: Machine, running: str
 ) -> None:
@@ -544,6 +569,38 @@ def test_a_full_disk_is_found_before_anything_is_touched(
     machine.free = 20 * 1024**3
     assert machine.one_pass() == 0
     assert machine.release() == {"two"}
+
+
+def test_a_disk_that_fills_up_in_the_middle_goes_back_and_says_so(
+    main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main.release("two")
+    write, full = deploy.write, [True]
+
+    def writes(path: Path, text: str) -> None:
+        if path.name == "images.env" and full:
+            full.clear()
+            raise OSError(errno.ENOSPC, "No space left on device", str(path))
+        write(path, text)
+
+    monkeypatch.setattr(deploy, "write", writes)
+    assert machine.one_pass() == 1
+    assert_back_on(machine, running)
+    assert "No space left on device" in machine.pings[-1][1]
+
+
+def test_a_disk_with_no_room_for_a_note_still_reaches_the_monitor(
+    main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main.release("two")
+
+    def writes(path: Path, text: str) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+    monkeypatch.setattr(deploy, "write", writes)
+    assert machine.one_pass() == 1
+    assert machine.pings[-1][0].endswith("/fail")
+    assert "No space left on device" in machine.pings[-1][1]
 
 
 def test_a_rewritten_main_is_not_followed(main: Main, machine: Machine, running: str) -> None:
