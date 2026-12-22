@@ -106,3 +106,40 @@ test("rows keep their height when the map becomes ready", async ({page}) => {
   expect(seen.pending).toBe(true);
   expect(seen.heights).toHaveLength(1);
 });
+
+test("headlines stay where they are when the map names the place", async ({page,isMobile}) => {
+  test.skip(!isMobile,"a wide page shows the place beside the headlines");
+  // A provisional name takes one line and the map's own name two. The list moved down between a reader's
+  // aim and the tap, which then landed on the row above.
+  await page.addInitScript(() => {
+    const seen = {tops:new Set<number>(), names:new Set<string>()};
+    Object.assign(window,{__seen:seen});
+    const sample = () => {
+      const row = document.querySelector("section[data-language] li > a");
+      if (row) {
+        seen.tops.add(Math.round(row.getBoundingClientRect().top));
+        seen.names.add(document.querySelector("#reader-headlines h2")?.textContent ?? "");
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/data/basemap/**",async route => { await hold; await route.continue(); });
+  const place = page.getByRole("complementary",{name:"In the Lens"}).getByRole("heading",{level:2});
+  try {
+    await page.goto("/?ll=20,30");
+    await expect(rows(page).first()).toBeAttached();
+    await expect(place).toHaveText("Sudan");
+    await page.evaluate(() => document.fonts.ready);
+  } finally { release(); }
+  await expect(place).toHaveText("Fixture region, Fixture country");
+  await expect(list(page).getByRole("button",{name:/Show on map/}).first()).toBeAttached();
+  const seen = await page.evaluate(() => {
+    const {tops,names} = (window as unknown as {__seen:{tops:Set<number>; names:Set<string>}}).__seen;
+    return {tops:[...tops], names:[...names]};
+  });
+  expect(seen.names).toEqual(["Sudan","Fixture region, Fixture country"]);
+  expect(seen.tops).toHaveLength(1);
+});
