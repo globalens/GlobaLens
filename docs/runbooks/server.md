@@ -44,7 +44,7 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
    | Check | Period | Grace | It sounds when |
    |---|---|---|---|
    | `publishing` | 5 minutes | 60 minutes | The news stops being updated |
-   | `releases` | 5 minutes | 30 minutes | A release fails (at once), or the server goes silent |
+   | `releases` | 5 minutes | 60 minutes | A release fails (when it has gone back), or the server goes silent. A release says nothing while it proves itself, which can take half an hour |
 
 7. **Make the storage keys** in Cloudflare: R2, Manage API tokens. One bucket each.
 
@@ -73,11 +73,11 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
 
    Then two repository variables, under Secrets and variables, Actions, Variables: `GL_NOW_JSON` = `https://<the public address of globalens-cdn>/now.json`, and `SERVER` = `on`.
 
-9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. The run checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, both alarms show a recent ping, and the address in `GL_NOW_JSON` changes from minute to minute.
+9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. The run checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, both alarms show a recent ping, and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour.
 
 ## From then on
 
-- **Update:** merge the pull request from `deploy/next-release`. The server notices within two minutes. A bad release undoes itself, and `releases` says why.
+- **Update:** merge the pull request from `deploy/next-release`. The server notices within two minutes, and has settled within half an hour. A bad release undoes itself, and `releases` says why.
 - **Go back to an older release:** revert the pull request that brought the newer one, and merge the revert.
 - **Stop a service for a while:** add `[drill]` with `node = "paid"` and `services = ["publish"]` to `deploy/prod.lock`, in a pull request. Remove it the same way.
 - **Stop everything:** list `poll`, `work` and `publish` there. The rent goes on until you cancel the server at OVH.
