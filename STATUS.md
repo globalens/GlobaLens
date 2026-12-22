@@ -12,8 +12,9 @@ The live series starts on main at `d81b674`. Merge it in this order, using **Cre
 2. [#98 · Live instrument and timing overlay](https://github.com/globalens/GlobaLens/pull/98).
 3. [#97 · Screen fit and geographic names](https://github.com/globalens/GlobaLens/pull/97).
 4. [#99 · Honest place and language labels](https://github.com/globalens/GlobaLens/pull/99). Branches from #97, so merge it after #97.
+5. [#100 · Implementation plan](https://github.com/globalens/GlobaLens/pull/100). Documentation only.
 
-The implementation plan and the Wave 1 pull requests all start from #99 and are independent of each other. They can merge in any order after it.
+Wave 1's pull requests all start from #100 and are independent of each other, so they can merge in any order after it. When two of them refresh the same reference screenshots, the one that merges later regenerates them.
 
 Main's lockfile still has Vite 8.3.6. A critical advisory published on 16 December (GHSA-p4f5-76q4-ffq7) affects that version, so OSV-Scanner fails any branch that has it. #96 moves the lockfile to Vite 8.3.8, and every later pull request in the series inherits the change. Until #96 merges, a new pull request cut from main fails that check.
 
