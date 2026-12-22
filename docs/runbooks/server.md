@@ -7,7 +7,7 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
 ## Before you start
 
 1. **Make the rule that only you can change `main`.** Merging is what updates the server, so this rule is what makes a merge your approval. How: [step 1 of the owner's list](README.md#step-1-only-you-can-change-main).
-2. **Put storage online:** the buckets exist and `globalens-cdn` has its public address. That is the runbook `infrastructure.md` (track 1B). It also sets the variable `CLOUDFLARE_ACCOUNT_ID`.
+2. **Put storage online:** the buckets exist and `globalens-cdn` has its public address. How: [Switch on storage](infrastructure.md). It also sets the variable `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Once
 
@@ -87,7 +87,24 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
 
    Then two repository variables, under Secrets and variables, Actions, Variables: `GL_NOW_JSON` = `https://<the public address of globalens-cdn>/now.json`, and `SERVER` = `on`.
 
-9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. Then approve the run: it waits for you under Review deployments. It checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, `feed` and `releases` show a recent ping (`backup` waits for its first night), and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour. To try again, start a new run: "Re-run jobs" is refused, because it would use the files of that day.
+9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. Then approve the run: it waits for you under Review deployments. It checks what it can before it touches the server, and ends when the server publishes: usually within the hour, at most 80 minutes. Leave the box about backups alone. If `main` changes before you approve, the run stops and asks for a new one. Look for three signs: the run is green, `feed` and `releases` show a recent ping (`backup` waits for its first night), and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour. To try again, start a new run: "Re-run jobs" is refused, because it would use the files of that day.
+
+## A different server
+
+For when the server itself is replaced: a new order, not a reinstallation. **Two running servers would both follow the same lock and both publish,** so the old one stops first. The site stays up meanwhile and says how old its news is.
+
+1. **Stop the old server** in OVH's control panel, and do not start it again. If it still works, do this in the morning, after a green `backup`.
+2. Order the new one: step 4 above.
+3. Make a new OVH key: step 5 above. The old key only works for the old server's name.
+4. In the environment `server`, change `OVH_SERVICE` and the three `OVH_…` keys. **Change nothing else, above all not `NODE_BACKUP_KEY`.**
+5. Half an hour after step 1, install: step 9 above. The run remembers which server it installed last. For another one it goes on only if nothing was published for 30 minutes, so that the old server's news is never taken for the new one's.
+6. When the run is green, cancel the old server at OVH and delete its key there.
+
+## If no backup opens
+
+A rebuild stops when there are backups and it can use none of them. Nothing was erased. Nearly always `NODE_BACKUP_KEY` is not the key they were made with: put the old one back from your password manager, and start a new run.
+
+If that key is gone for good, make a new one (step 7 above), put it in `NODE_BACKUP_KEY`, start the run again and tick **Go on even if no backup opens**. Everything that was published comes back from the public journal, which takes longer the older the site is. **What only the backups held is lost:** which files never got through, and why. The new server looks for those files again. The old backups stay unreadable.
 
 ## From then on
 
@@ -108,6 +125,10 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
 | All are silent | The server is off, or its network is | OVH's status page, then Reboot in its control panel. Everything starts by itself |
 | `rebuild` was skipped, or stopped before "installing" | It names what is missing. Nothing was erased | Do what it says, then start a new run |
 | `rebuild` says `GL_NOW_JSON` is not the public address of `globalens-cdn` | It wrote a small file to the bucket and did not find it at that address. Nothing was erased | Correct the variable: the bucket's own public address, then `/now.json` |
+| `rebuild` says main has moved on | Something was merged after this run began, and it would have used the older lock. Nothing was erased | Start a new run |
+| `rebuild` says another server publishes | Another server than the one in `OVH_SERVICE` published in the last half hour. Nothing was erased | [A different server](#a-different-server), from step 1 |
+| `rebuild` says there are backups and none can be used | The key is probably not theirs. Nothing was erased | [If no backup opens](#if-no-backup-opens) |
+| `rebuild` says the checks took more than 20 minutes | Reading the journal took too long. With last night's backup it takes seconds. Nothing was erased | Wait for a night with a green `backup`, then start a new run. If it happens again, [open an issue](database-lost.md#when-it-needs-an-engineer) |
 | `rebuild` got no answer from OVH, or OVH did not finish | It may be reinstalling. The run never asks twice | Look at the server's tasks in OVH's control panel before you start it again |
 | `rebuild` says the server published nothing | The system is installed, but the first boot or the release stopped | Read the last message of `releases`: a first boot that fails says why there, too. With none at all, it stopped before it had its secrets or the network. Look at the server's screen through OVH's console, then start a new `rebuild`. **A new server takes its first deployer from the newest `main`, whatever release the lock names, so if the rebuild stops there, repair `main` first** |
 | `rebuild` says the ledger could not be restored, or R2 does not say whether something exists | The server has published, and its history cannot be read back from the backups and the journal, so the only copy may be on its disk. Nothing was erased | Do not work around it. [Database lost](database-lost.md) lists the causes. If the server still publishes, wait for a night with a green `backup` and try again |

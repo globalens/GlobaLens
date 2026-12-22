@@ -23,6 +23,7 @@ the firewall leaves another table's rules alone.
 import base64
 import hashlib
 import http.server
+import importlib
 import json
 import os
 import socket
@@ -40,6 +41,7 @@ TOKEN = Path("/run/globalens/firstboot.token")
 LAB = os.path.abspath(__file__)
 TUNNEL_TOKEN = "fake-tunnel-token-for-the-lab"
 BUNDLE_URL = "https://10.9.0.2:8443/bundle.json"
+KEY = "5" * 64
 BUNDLE = {
     "v": 1,
     "secrets": {
@@ -257,8 +259,15 @@ def probes() -> dict[str, bool]:
     }
 
 
+def sealed_bundle() -> bytes:
+    """The bundle as the rebuild stores it, made by the program itself."""
+    sys.path.insert(0, os.path.dirname(PROGRAM))
+    return importlib.import_module("firstboot").seal(json.dumps(BUNDLE).encode(), KEY)
+
+
 def write_token(bundle: bytes) -> None:
-    body = json.dumps({"url": BUNDLE_URL, "sha256": hashlib.sha256(bundle).hexdigest()}).encode()
+    named = {"url": BUNDLE_URL, "sha256": hashlib.sha256(bundle).hexdigest(), "key": KEY}
+    body = json.dumps(named).encode()
     TOKEN.parent.mkdir(parents=True, exist_ok=True)
     TOKEN.write_text("glboot1." + base64.urlsafe_b64encode(body).decode(), encoding="utf-8")
     TOKEN.chmod(0o600)
@@ -334,7 +343,7 @@ def verify_units() -> dict[str, Any]:
 def boot() -> dict[str, Any]:
     WORK.mkdir(exist_ok=True)
     certificate_authority(WORK)
-    bundle = json.dumps(BUNDLE).encode()
+    bundle = sealed_bundle()
     (WORK / "bundle.json").write_bytes(bundle)
     network()
     processes = start("once")
@@ -384,7 +393,7 @@ def boot() -> dict[str, Any]:
 def spent() -> dict[str, Any]:
     WORK.mkdir(exist_ok=True)
     certificate_authority(WORK)
-    bundle = json.dumps(BUNDLE).encode()
+    bundle = sealed_bundle()
     (WORK / "bundle.json").write_bytes(bundle)
     network()
     processes = start("gone")

@@ -61,10 +61,12 @@ quoting; it refuses any other character.
 
 | Secret | For | Made by | Read by | Lives | Someone holding it could | Revoke |
 |---|---|---|---|---|---|---|
-| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | `deploy/rebuild/server.py`, in the rebuild workflow: it stores the bundle in a private bucket, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
+| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | `deploy/rebuild/server.py`, in the rebuild workflow: it encrypts the bundle, stores it in a private bucket, and puts a short-lived HTTPS address for it, its SHA-256 and its key into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle and decrypt it (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
 
 The bundle itself is never committed, logged or kept: it exists only between the rebuild
-workflow minting it and the node fetching it.
+workflow minting it and the node fetching it. It is stored encrypted, because more than one token can
+read that bucket: the bundle's own, and every one with a right to all R2 storage, such as both values of
+`INFRA_CLOUDFLARE_TOKEN`. Its key is only in the token.
 
 ## In CI and with the owner
 
@@ -83,5 +85,5 @@ names below are the ones those tasks use.
 | `R2_CDN_KEY_ID`, `R2_CDN_KEY_SECRET` | Uploading a new map, from `basemap-publish.yml` (ADR-0038). An R2 token, Object Read & Write on the bucket `globalens-cdn` alone, 90 days. It can also change the news files there, which the publisher writes again every 15 minutes | A secret of the protected `production` environment | Task 16, task 18 |
 | `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | The rebuild workflow. Its rights are `GET /vps/<server>/*` and `POST /vps/<server>/rebuild` alone, so it can erase the server and cannot order, pay or cancel. Revoke it in OVH's API console | Secrets of the environment `server`, read by `rebuild.yml` alone. The owner is its required reviewer | The rest of task 7 |
 | `OVH_SERVICE` | The server's name at OVH. Its address follows from it, so it stays out of the public logs | The same environment | The rest of task 7 |
-| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-boot` alone, read and write. Someone holding it during a rebuild could read every secret of the server. No key on the server opens that bucket | The same environment | The rest of task 7 |
+| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-boot` alone, read and write. Someone holding it could delete the bundle or fetch it, and not decrypt it: its key is in the first-boot token. No key on the server opens that bucket | The same environment | The rest of task 7 |
 | `NODE_*` | The originals of the secrets the first boot's bundle carries: `NODE_R2_CDN_ACCESS_KEY_ID` becomes `r2_cdn_access_key_id`, and so on. The table above says what each one is for | The same environment | The rest of task 7 |

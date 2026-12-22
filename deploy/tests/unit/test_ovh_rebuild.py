@@ -20,7 +20,9 @@ RELEASE = "a" * 40
 OP = "00000000-0000-4000-8000-000000000001"
 SERVICE = "vps.example.invalid"
 TOKEN = b"glboot1." + base64.urlsafe_b64encode(
-    json.dumps({"url": "https://bundle.invalid/temporary", "sha256": "0" * 64}).encode()
+    json.dumps(
+        {"url": "https://bundle.invalid/temporary", "sha256": "0" * 64, "key": "1" * 64}
+    ).encode()
 ).rstrip(b"=")
 
 

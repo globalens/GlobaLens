@@ -155,8 +155,8 @@ resource "cloudflare_r2_bucket_lifecycle" "fixtures" {
   }
 }
 
-# The P1 rebuild writes its ledger and provenance snapshot here before the paid VPS is reinstalled.
-# Keep the snapshot accessible to the protected rebuild workflow across the reinstall.
+# The server's nightly backups of the ledger, and the rebuild's note of which server it installed last.
+# Both must outlive the server (ADR-0039).
 resource "cloudflare_r2_bucket" "exports" {
   account_id    = var.cloudflare_account_id
   name          = "globalens-exports"

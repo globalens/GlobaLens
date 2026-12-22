@@ -144,8 +144,8 @@ class World(node_fixture.Fixture):
         return True
 
     def do_GET(self) -> None:
-        if self.headers.get("Host") == "public.test" and self.path == "/bundle.json":
-            self.reply(200, (FOLDER / "bundle.json").read_bytes())
+        if self.headers.get("Host") == "public.test" and self.path == "/bundle":
+            self.reply(200, (FOLDER / "bundle").read_bytes())
         elif self.headers.get("Host") == "public.test" and self.path == "/every-object":
             with node_fixture.lock:
                 held = {k: hashlib.sha256(v).hexdigest() for k, v in node_fixture.objects.items()}

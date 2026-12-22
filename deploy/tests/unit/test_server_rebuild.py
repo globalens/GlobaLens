@@ -24,7 +24,13 @@ from worker import backup
 from worker.backup import FolderBackups
 from worker.prodlock import IMAGE_PREFIX, IMAGES, Release
 
-from deploy.firstboot.firstboot import BUNDLE_SECRETS, BUNDLE_SETTINGS, parse_bundle, parse_token
+from deploy.firstboot.firstboot import (
+    BUNDLE_SECRETS,
+    BUNDLE_SETTINGS,
+    parse_bundle,
+    parse_token,
+    unseal,
+)
 from deploy.rebuild import server as rebuild
 from deploy.rebuild.server import Server, Stop, Unclear
 from deploy.release import proposal
@@ -79,6 +85,18 @@ class Public:
         del self.objects[Key]
 
 
+class Private(Public):
+    """The bucket globalens-exports, as far as the run itself uses it."""
+
+    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
+        assert Bucket == "globalens-exports"
+        return super().get_object("globalens-cdn", Key)
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes) -> None:
+        assert Bucket == "globalens-exports" and not Key.startswith("ledger/")
+        self.objects[Key] = Body
+
+
 class World:
     """OVH and the public pointer. `states` are the task's answers, one for each question."""
 
@@ -93,6 +111,8 @@ class World:
         self.now = 0.0
         self.store = Store()
         self.public = Public()
+        self.private = Private()
+        self.main = ["a" * 40]  # what main is, each time it is asked
         self.address = "https://cdn.example/"  # where the bucket is public
         for name in (
             "deploy/rebuild/post-install.sh.in",
@@ -106,7 +126,9 @@ class World:
         self.lock.write_text(proposal('primary = "paid"\n', Release("a" * 40, images)))
         self.server = Server(
             SERVICE, SETTINGS, SECRETS, self.call, self.store, self.public,
-            FolderBackups(tmp_path / "exports"),
+            FolderBackups(tmp_path / "exports"), self.private,
+            commits=lambda: ("a" * 40, self.main.pop(0) if self.main[1:] else self.main[0]),
+            today=lambda: datetime(2026, 12, 21, 10, 7, tzinfo=UTC),
             published=self.published,
             pullable=lambda reference: reference not in self.closed,
             sleep=self.sleep, clock=lambda: self.now, root=tmp_path,
@@ -165,7 +187,9 @@ def test_it_installs_once_waits_for_the_pointer_and_leaves_nothing(
     token = parse_token(base64.b64decode(encoded[1]).decode())
     (uploaded,) = world.store.uploaded
     assert token.url.startswith("https://r2.example/server/")
-    assert parse_bundle(uploaded, token.sha256).secrets == SECRETS
+    assert parse_bundle(unseal(uploaded, token)).secrets == SECRETS
+    # Whoever can read the bucket, and not the script, finds nothing in the file.
+    assert not any(value.encode() in uploaded for value in [*SECRETS.values(), token.key])
     assert set(world.store.objects) == {"p1/x"}  # its own file and the old one; nothing else
 
     # Neither OVH's copy of the script nor the public log holds a secret.
@@ -174,6 +198,10 @@ def test_it_installs_once_waits_for_the_pointer_and_leaves_nothing(
     assert not any(value in script for value in SECRETS.values())
     said = capsys.readouterr().out
     assert "private" not in said and "r2.example" not in said and "the server publishes" in said
+
+
+def _moved_on(world: World) -> None:
+    world.main = ["b" * 40]
 
 
 def _busy(world: World) -> None:
@@ -237,6 +265,7 @@ def _no_secret(world: World) -> None:
 @pytest.mark.parametrize(
     ("change", "why"),
     [
+        (_moved_on, "main has moved on"),
         (_busy, "still working"),
         (_another_pointer, "not one that this release can read"),
         (_still_public, "still sees a now.json"),
@@ -296,6 +325,7 @@ class Published:
         made = ["age-keygen", "-o", str(self.key)]
         subprocess.run(made, check=True, capture_output=True, timeout=30)
         world.server.secrets = SECRETS | {"backup_key": self.key.read_text().splitlines()[-1]}
+        world.private.objects[rebuild.INSTALLED] = world.server.mark()
         for day, seq in ((20, 2), (21, 5)):
             self.keep(day, a_backup(seq))
 
@@ -396,7 +426,6 @@ def _damage(past: Published) -> None:
         ((_drop(1, 2, 3, 4),), "a backup up to pass 5, and the journal has the other 2"),
         ((_damage_newest,), "a backup up to pass 2, and the journal has the other 5"),
         ((_lose_backups,), "no backup opens, and the journal has the other 7"),
-        ((_another_key,), "no backup opens, and the journal has the other 7"),
         # The new server refuses these too, and goes on to the next older one.
         ((_another_history(6),), "a backup up to pass 5, and the journal has the other 2"),
         ((_another_history(6, 7),), "a backup up to pass 5, and the journal has the other 2"),
@@ -431,6 +460,108 @@ def test_a_ledger_that_could_not_come_back_is_never_erased(past: Published, chan
         past.world.server.rebuild()
     assert past.world.posts == [] and past.world.store.uploaded == []
     assert past.objects == before
+
+
+def _unlisted(past: Published) -> None:
+    class Broken(FolderBackups):
+        def names(self) -> list[str]:
+            raise ConnectionError("private")
+
+    past.world.server.backups = Broken(past.world.server.root / "exports")
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [(_another_key, "may be another key than theirs"), (_unlisted, "cannot be listed")],
+)
+def test_backups_are_only_given_up_on_the_owners_word(
+    past: Published, capsys: pytest.CaptureFixture[str], change: Any, why: str
+) -> None:
+    change(past)
+    with pytest.raises(Stop, match=why):
+        past.world.server.rebuild()
+    assert past.world.posts == [] and past.world.store.uploaded == []
+    past.world.server.without_backup = True
+    past.world.server.rebuild()
+    assert len(past.world.posts) == 1
+    assert "no backup opens, and the journal has the other 7" in capsys.readouterr().out
+
+
+def test_another_server_must_have_stopped_publishing_first(past: Published) -> None:
+    # A new name in OVH_SERVICE, while the server before it still runs.
+    past.world.private.objects[rebuild.INSTALLED] = b"another server"
+    with pytest.raises(Stop, match="another server publishes"):
+        past.world.server.rebuild()
+    assert past.world.posts == [] and past.world.store.uploaded == []
+    past.world.server.today = lambda: datetime(2026, 12, 21, 10, 37, tzinfo=UTC)
+    past.world.server.rebuild()
+    assert len(past.world.posts) == 1
+
+
+def test_the_server_is_noted_even_if_ovhs_answer_is_lost(past: Published) -> None:
+    del past.world.private.objects[rebuild.INSTALLED]
+    past.world.server.today = lambda: datetime(2026, 12, 22, tzinfo=UTC)
+    past.world.lost = True
+    with pytest.raises(Stop, match="no answer to POST /rebuild"):
+        past.world.server.rebuild()
+    (noted,) = past.world.private.objects.values()
+    assert noted == past.world.server.mark() and SERVICE.encode() not in noted
+
+
+def test_one_wrong_not_found_does_not_make_the_old_pointer_a_new_pass(past: Published) -> None:
+    past.world.pointers = [None, {"seq": 7}]
+    with pytest.raises(Stop, match="published nothing"):
+        past.world.server.rebuild()
+
+
+def test_main_is_looked_at_again_right_before_the_server_is_erased(world: World) -> None:
+    world.main = ["a" * 40, "b" * 40]
+    with pytest.raises(Stop, match="main has moved on"):
+        world.server.rebuild()
+    assert world.posts == [] and set(world.store.objects) == {"p1/x"}
+
+
+def test_the_newest_main_is_asked_of_the_repository_itself(tmp_path: Path) -> None:
+    def git(folder: str, *command: str) -> None:
+        who = ["-c", "user.name=t", "-c", "user.email=t@example", "-c", "commit.gpgsign=false"]
+        whole = ["git", "-C", str(tmp_path / folder), *who, *command]
+        subprocess.run(whole, check=True, capture_output=True, timeout=30)
+
+    (tmp_path / "main").mkdir()
+    git("main", "init", "--quiet", "--initial-branch", "main")
+    git("main", "commit", "--quiet", "--allow-empty", "--message", "one")
+    git(".", "clone", "--quiet", str(tmp_path / "main"), "run")
+    ours, newest = rebuild.commits(tmp_path / "run")
+    assert ours == newest
+    git("main", "commit", "--quiet", "--allow-empty", "--message", "two")
+    ours, newest = rebuild.commits(tmp_path / "run")
+    assert ours != newest
+    shutil.rmtree(tmp_path / "main")
+    with pytest.raises(Stop, match="cannot be read"):
+        rebuild.commits(tmp_path / "run")
+
+
+@pytest.mark.parametrize("seconds", [700, 400])  # noticed in the journal, and after it
+def test_checks_that_take_too_long_end_the_run_before_the_server_is_touched(
+    past: Published, capsys: pytest.CaptureFixture[str], seconds: int
+) -> None:
+    get = past.world.public.get_object
+
+    def slow(Bucket: str, Key: str) -> dict[str, Any]:
+        past.world.now += seconds
+        return get(Bucket, Key)
+
+    past.world.public.get_object = slow
+    with pytest.raises(Stop, match="more than 20 minutes"):
+        past.world.server.rebuild()
+    assert past.world.posts == [] and set(past.world.store.objects) == {"p1/x"}
+    assert ("pass 7 is public" in capsys.readouterr().out) is (seconds == 400)
+
+
+def test_the_job_has_time_for_the_checks_and_the_server() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())
+    needed = rebuild.CHECK_SECONDS + rebuild.WHOLE_SECONDS
+    assert workflow["jobs"]["rebuild"]["timeout-minutes"] * 60 >= needed + 300
 
 
 def test_a_lost_answer_is_never_sent_again(world: World) -> None:
@@ -590,6 +721,7 @@ def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> 
         key = f"NODE_{name.upper()}"
         assert env[key] == f"${{{{ secrets.{key} }}}}"
     assert set(BUNDLE_SETTINGS) <= set(env)
+    assert env["WITHOUT_BACKUP"] == "${{ inputs.without_backup }}"
     assert json.dumps(job["steps"][:-2]).count("secrets.") == 0
     assert tidy["if"] == "always()" and "server clear" in tidy["run"]
     assert set(tidy["env"]) == {"BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET", "GL_R2_ACCOUNT_ID"}

@@ -101,8 +101,8 @@ on conflict (stream, stamp) do update
 ```
 
 While the services run, this is the only write to an existing row of tier 1 that names no token. (The
-other is `journal.replay`, which rebuilds a lost ledger. It rewrites rows in any state, tokens
-included, in the recovery's one transaction. A worker that still held a lease then finds its token
+other is `journal.replay`, which rebuilds a lost ledger. It rewrites rows in any state but
+`published`, tokens included, in the recovery's one transaction. A worker that still held a lease then finds its token
 gone.) This one is safe because it applies only where there is no token to name:
 
 - **A listing never changes under a lease.** A worker checks its download against the size and

@@ -225,7 +225,9 @@ def test_ovh_post_install_script_in_isolated_guest(image: str, damage: str) -> N
     template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
     firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
     token = b"glboot1." + base64.urlsafe_b64encode(
-        json.dumps({"url": "https://fixture.invalid/bundle", "sha256": "b" * 64}).encode()
+        json.dumps(
+            {"url": "https://fixture.invalid/bundle", "sha256": "b" * 64, "key": "c" * 64}
+        ).encode()
     )
     program = f"""import hashlib, os, stat, sys
 from pathlib import Path
