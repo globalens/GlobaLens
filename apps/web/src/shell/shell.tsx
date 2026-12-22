@@ -96,6 +96,15 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       panel.scrollTop = 0;
     };
   }, [reading]);
+  // A drag on the grip belongs to the drawer. Unless the page says so, Chrome follows it with a fling,
+  // which `touch-action: none` hides but does not stop, and the next tap only ends that fling.
+  // React listens passively, so this one listener is added by hand.
+  useEffect(() => {
+    const grip = drawerHandle.current;
+    const claim = (event: TouchEvent) => { if (event.cancelable) event.preventDefault(); };
+    grip?.addEventListener("touchmove", claim, {passive:false});
+    return () => grip?.removeEventListener("touchmove", claim);
+  }, []);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
   const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;

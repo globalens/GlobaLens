@@ -220,3 +220,39 @@ test("a touch swipe on the drawer grip moves one step in either direction", asyn
   await grip.tap();
   await expect(app).toHaveAttribute("data-detent","half");
 });
+
+test("a tap on the grip soon after a flick still moves the drawer", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "this gesture uses a touch viewport");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/?ll=20,30&drawer=half");
+  const app = page.locator("[data-detent]");
+  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  await expect(app).toHaveAttribute("data-detent","half");
+  await expect(page.locator("[data-webgl]")).toHaveAttribute("data-webgl","ready");
+  await page.evaluate(() => {
+    const claimed: boolean[] = [];
+    Object.assign(window,{__claimed:claimed});
+    window.addEventListener("touchmove", event => claimed.push(event.defaultPrevented), {passive:true});
+  });
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", timestamp: number, at?: {x:number; y:number}) =>
+    session.send("Input.dispatchTouchEvent", {type, timestamp, touchPoints:at ? [at] : []});
+  const bounds = await grip.boundingBox();
+  if (!bounds) throw new Error("missing drawer handle");
+  const x = bounds.x + bounds.width / 2, y = bounds.y + 5;
+  // Dated by hand, so that a slow machine still sends a fast flick: 120 px in 60 ms, lifted while moving.
+  const start = Date.now() / 1000;
+  await touch("touchStart", start, {x,y});
+  for (let step = 1; step <= 6; step++) await touch("touchMove", start + step / 100, {x, y:y + step * 20});
+  await touch("touchEnd", start + .065);
+  await expect(app).toHaveAttribute("data-detent","peek");
+  // Whether the unclaimed drag costs the next tap depends on timing, so the claim is checked as well.
+  expect(await page.evaluate(() => (window as unknown as {__claimed:boolean[]}).__claimed[0])).toBe(true);
+  // Chrome keeps a fling going for a second or two, unseen here, and spends the next tap on stopping it.
+  // Sent directly: `tap()` first waits for the grip to hold still, which can outlast the fling.
+  const moved = await grip.boundingBox();
+  if (!moved) throw new Error("missing drawer handle");
+  await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x, y:moved.y + moved.height / 2}]});
+  await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await expect(app).toHaveAttribute("data-detent","half");
+});

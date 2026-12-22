@@ -83,6 +83,9 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
       : warning.streams[0] === "english" ? copy.englishDelayed : copy.translatedDelayed;
   }
   const noticeText = [notice, coverageFailed && copy.coverageFailed].filter(Boolean).join(" · ");
+  // A phone shows the age in short from the start. The full text takes a second row there, and the globe
+  // moved down for it until the data arrived.
+  const plainAge = !noticeText && !cached && !dateLabel;
   return (
     <header ref={ref} className={styles.topBar}>
       <Link href="/" className={styles.brand} aria-label={strings.brand.home} onClick={event => {
@@ -106,8 +109,8 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
           {day ? <strong className={styles.saved}>{copy.savedDay}, {copy.notLive}</strong>
             : dateLabel && <span className={styles.archive} aria-hidden="true">{savedView ? copy.savedShort : readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
-          <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
-          {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}
+          <span className={plainAge ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
+          {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes}m`}</span>}
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}
