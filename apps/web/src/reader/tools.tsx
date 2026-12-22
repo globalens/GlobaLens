@@ -165,7 +165,7 @@ export function ReaderTools() {
           timelineReturn.current = null;
           if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();
         }}/>}
-        {tool === "share" && <><p>{copy.shareHelp}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
+        {tool === "share" && <><p>{copy.shareHelp} {copy.shareLasts}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
           <button type="button" onClick={async () => {
             try {await navigator.clipboard.writeText(url); setCopied(true);}
             catch {input.current?.focus(); input.current?.select();}

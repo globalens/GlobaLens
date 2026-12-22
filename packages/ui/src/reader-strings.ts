@@ -12,7 +12,7 @@ export const readerStrings = {
   worldEmpty:"No matching city headlines in this edition.", worldError:"Worldwide search could not load.",
   locate:"Replay here", nearbyReplay:"Near", moreCopy:"1 other copy", moreCopies:"{count} other copies",
   openingSearch:"Opening search…", checkingNames:"Checking place names…", worldwideHint:"City headlines from the published edition.",
-  share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.",
+  share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.", shareLasts:"It works for about a day.",
   shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause replay", pauseShort:"Pause",
   reportsPerHour:"Mapped reports per hour worldwide", selectedHour:"in this hour",
   replayHour:"End of coverage window", duration:"Coverage window", latest:"Latest edition", day:"Full day",
