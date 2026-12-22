@@ -23,7 +23,7 @@ from worker.translation import Gloss
 from apps.jobs.translation.gloss import review_key
 from apps.jobs.translation.input import Title
 from apps.jobs.translation.install import LOCK
-from apps.jobs.translation.pipeline import approved, draft
+from apps.jobs.translation.pipeline import approved, draft, reviewed_lookup
 from apps.jobs.translation.policy import Policies
 from apps.jobs.translation.replay import Replay
 
@@ -348,3 +348,55 @@ def test_prepare_reuses_model_results_and_revokes_before_more_work(
     assert len(calls) == 1
     assert (state / "drafts.jsonl").read_text() == ""
     assert not json.loads((state / "catalogue.json").read_text())["rows"]
+
+
+def study(model: str) -> dict[str, object]:
+    return {"es": {"model": model, "total": 200, "adequate": 190, "human_checked": 40}}
+
+
+def withheld(tmp_path: Path, review: object) -> bool:
+    """Whether the title stays in its own language under this review file."""
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    drafts = tmp_path / "drafts.jsonl"
+    item = {"language": "es", "model": model, "title": TITLE, "text": "The park opens"}
+    drafts.write_text(json.dumps(item) + "\n")
+    file = tmp_path / "review.json"
+    file.write_text(json.dumps(review))
+    lookup = reviewed_lookup(policies(tmp_path), [drafts], file)
+    title = next(t for t in fixture(tmp_path / "source").titles() if policies(tmp_path).permits(t))
+    return lookup(title) is None
+
+
+@pytest.mark.parametrize(
+    ("judgments", "out"),
+    [
+        ([], False),
+        (["adequate"], False),
+        (["misleading"], True),
+        (["unsure"], True),
+        (["misleading", "adequate"], True),
+        (["adequate", "misleading"], True),
+    ],
+)
+def test_a_line_a_reviewer_did_not_pass_stays_out_of_an_approved_language(
+    tmp_path: Path, judgments: list[str], out: bool
+):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    key = review_key("es", model, TITLE, "The park opens")
+    rows = [{"language": "es", "model": model, "key": key, "judgment": j} for j in judgments]
+    assert withheld(tmp_path, {"assessments": study(model), "judgments": rows}) is out
+
+
+def test_a_rejection_outweighs_an_exact_approval(tmp_path: Path):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    key = review_key("es", model, TITLE, "The park opens")
+    review = {"reviewed_outputs": [key], "judgments": [{"key": key, "judgment": "misleading"}]}
+    assert withheld(tmp_path, review)
+
+
+@pytest.mark.parametrize(
+    "judgments", [{}, None, ["x"], [{"judgment": "misleading"}], [{"key": "k", "judgment": "bad"}]]
+)
+def test_judgments_that_cannot_be_read_withhold_every_line(tmp_path: Path, judgments: object):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    assert withheld(tmp_path, {"assessments": study(model), "judgments": judgments})

@@ -4,10 +4,11 @@ import json
 import os
 import subprocess
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from itertools import batched
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import cast
 
 from glcore.untrusted import sanitize
 from worker.translation import Gloss, row_key
@@ -75,8 +76,21 @@ def draft(
     return len(ordered)
 
 
+def rejected(judgments: list[dict[str, str]]) -> set[str]:
+    """The lines a reviewer read and did not pass. "Unsure" is not a pass, and a line judged twice
+    needs both. An entry that cannot be read raises, which withholds everything: a lost "no" would
+    publish the line it was about."""
+    for item in judgments:
+        if item["judgment"] not in ("adequate", "misleading", "unsure"):
+            raise ValueError("unknown judgment")
+    return {item["key"] for item in judgments if item["judgment"] != "adequate"}
+
+
 def approved(
-    drafts: list[Path], exact: set[str], assessments: dict[str, Assessment]
+    drafts: list[Path],
+    exact: set[str],
+    assessments: dict[str, Assessment],
+    out: Set[str] = frozenset(),
 ) -> dict[str, dict[str, Gloss]]:
     pins = json.loads(LOCK.read_text())["models"]
     result: dict[str, dict[str, Gloss]] = defaultdict(dict)
@@ -91,10 +105,13 @@ def approved(
                     or not valid_output(title, text)
                 ):
                     continue
+                key = review_key(lang, model, title, text)
                 rough = None
-                if lang in assessments:
+                if key in out:
+                    pass  # a language's approval is an average; this line was read
+                elif lang in assessments:
                     rough = assessments[lang].rough_for(model)
-                elif review_key(lang, model, title, text) in exact:
+                elif key in exact:
                     rough = False
                 if rough is not None:
                     result[lang][title] = Gloss(text, model, rough)
@@ -112,10 +129,15 @@ def reviewed_lookup(
             lang: Assessment(**study) for lang, study in review.get("assessments", {}).items()
         }
         exact = set(review.get("reviewed_outputs", []))
-    except (OSError, ValueError, TypeError, AttributeError):
+        judgments = review.get("judgments", [])
+        if not isinstance(judgments, list):
+            raise ValueError("judgments must be a list")
+        out = rejected(cast(list[dict[str, str]], judgments))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
         assessments = {}
         exact = set[str]()
-    glosses = approved(drafts, exact, assessments)
+        out = set[str]()
+    glosses = approved(drafts, exact, assessments, out)
 
     def lookup(title: Title) -> Gloss | None:
         if not policy.permits(title):
