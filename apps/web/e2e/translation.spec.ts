@@ -143,19 +143,24 @@ test("a language the browser cannot translate is named", async ({ page }) => {
   await expect(row("ar").getByRole("button", { name: "Translate" })).toHaveCount(0);
 });
 
-test("the pinned map card and worldwide results offer the same line", async ({ page }) => {
-  await translator(page, { ar: "available", ja: "available" });
-  await page.route("**/terms-*.json", route => route.fulfill({ json: { dispatch: [0] } }));
-  await page.route("**/rows-0.json", async route => {
-    const [original] = await (await route.fetch()).json() as [object];
-    await route.fulfill({ json: [{ ...original, title: "地元の図書館で新しい展示", language: 255, url: null }] });
-  });
+test("the pinned map card offers the same line", async ({ page }) => {
+  await translator(page, { ar: "available" });
   const { row } = await open(page);
   await row("ar").getByRole("button", { name: /Show on map|Map ·/ }).click();
   const pin = page.getByRole("complementary", { name: "Place tagged by GDELT" });
   await pin.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(pin.locator("p[lang=en]")).toContainText("Machine translation · device");
-  await page.keyboard.press("Escape");
+});
+
+test("worldwide results offer the same line", async ({ page }) => {
+  await translator(page, { ja: "available" });
+  await page.route("**/terms-*.json", route => route.fulfill({ json: { dispatch: [0] } }));
+  await page.route("**/rows-0.json", async route => {
+    const [original] = await (await route.fetch()).json() as [object];
+    await route.fulfill({ json: [{ ...original, title: "地元の図書館で新しい展示", language: 255, url: null }] });
+  });
+  // The standing feed has a worldwide search index. The one with several scripts has none.
+  await page.goto("/?ll=20,30");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page.getByRole("searchbox").fill("dispatch");
   await page.getByRole("button", { name: "Search worldwide" }).click();
