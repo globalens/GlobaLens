@@ -104,7 +104,7 @@ test("a slip of one letter offers the nearest place, and a short or distant word
 test("a real place that is not in the list gets no other place offered", () => {
   // Each is one letter from a listed place, or from its name in another language.
   for (const word of ["Taos", "Davos", "Okhla", "Nile", "Shap", "Hubei", "Rampur", "Greene", "Hainan", "Samaria",
-    "Charlestown", "Montpelier", "Rayleigh", "Chiang Rai", "Zhangjiang"]) expect(nearestPlace(word), word).toBeNull();
+    "Charlestown", "Montpelier", "Rayleigh", "Chiang Rai", "Zhangjiang", "Yunlin", "Indre", "Guigang", "Icheon", "Palanga", "media"]) expect(nearestPlace(word), word).toBeNull();
   // One letter from Niger is a slur, so that country is never offered.
   expect(nearestPlace("Nigerr")?.name).not.toBe("Niger");
 });
@@ -260,6 +260,23 @@ test("a town answers to its native spelling, and carries GDELT's country", () =>
   for (const [typed, name] of [["Saint-Louis, Senegal","Saint-Louis, Senegal"], ["Mandera","Mandera, Kenya"], ["Yevpatoria","Yevpatoria, Ukraine"]] as const) {
     expect(searchPlaces(typed, null, towns)[0], typed).toMatchObject({name, exact:true});
   }
+});
+
+test("a name that nobody means by itself is listed, but Enter does not go there", () => {
+  for (const [typed, name] of [["Florida","Florida, Uruguay"], ["Manhattan","Manhattan, United States"], ["luck","Lutsk, Ukraine"], ["elk","Ełk, Poland"],
+    ["campaña","Campana, Argentina"], ["campana","Campana, Argentina"], ["Cómo","Como, Italy"], ["como","Como, Italy"], ["paro","Paro, Bhutan"]] as const) {
+    const found = searchPlaces(typed, everyName("latin"), towns);
+    expect(found.map(place => place.name), typed).toContain(name);
+    expect(found.filter(place => place.exact), typed).toEqual([]);
+  }
+  // Written as only the city is, or with its country, it is the place.
+  for (const [typed, name] of [["Łuck","Lutsk, Ukraine"], ["Ełk","Ełk, Poland"], ["Florida, Uruguay","Florida, Uruguay"]] as const) {
+    expect(searchPlaces(typed, everyName("latin"), towns)[0], typed).toMatchObject({name, exact:true});
+  }
+});
+
+test("Saint-Georges in French Guiana shows no Brazilian state", () => {
+  expect(searchPlaces("Saint-Georges", null, towns).map(place => place.name)).toEqual(expect.arrayContaining(["Saint-Georges, French Guiana", "Saint-Georges, Québec, Canada"]));
 });
 
 test("the towns' files have one row per town and stay small", () => {

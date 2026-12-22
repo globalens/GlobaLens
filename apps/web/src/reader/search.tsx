@@ -9,6 +9,9 @@ import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
 
+/** How long Enter waits for the place files. After that it goes on with the names it has. */
+const ENTER_WAIT_MS = 10_000;
+
 export function Search({done,resume,worldwide=false}: {done:()=>void; resume:WorldSearchReturn | null; worldwide?:boolean}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
@@ -76,15 +79,16 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   /** Enter goes to a place only when the text is a whole name of it. Other words search the headlines. */
   async function submit() {
     if (!text) return;
-    // "kiev" and Enter can arrive before the other spellings do. There is no time limit: a slow phone
-    // would search headlines for a place it was about to find. The choices below work meanwhile.
+    // "kiev" and Enter can arrive before the other spellings do. The choices below work meanwhile.
     setWaiting(text);
-    const known = await placeNames(text)?.catch(() => null) ?? names;
+    const late = new Promise<null>(resolve => window.setTimeout(resolve,ENTER_WAIT_MS,null));
+    const inTime = <T,>(file: Promise<T> | null) => Promise.race([file?.catch(() => null) ?? null,late]);
+    const known = await inTime(placeNames(text)) ?? names;
     let [first] = searchPlaces(text,known);
     // A city comes before a town of the same name, so only other words wait for the towns.
     if (!first?.exact) {
-      const [all, every] = await Promise.all([placeTowns().catch(() => towns), allPlaceNames(text)?.catch(() => known)]);
-      [first] = searchPlaces(text,every ?? known,all);
+      const [all, every] = await Promise.all([inTime(placeTowns()), inTime(allPlaceNames(text))]);
+      [first] = searchPlaces(text,every ?? known,all ?? towns);
     }
     if (latest.current !== text) return;
     setWaiting(null);
