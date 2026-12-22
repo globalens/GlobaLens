@@ -1,5 +1,5 @@
-"""From a commit to a proposed lock, with a real Git repository, a dict for the registry and a
-recorder for GitHub's API. No engine and no network."""
+"""From a commit to a proposed lock, with a real Git repository and recorders for the registry and
+GitHub's API. No engine and no network."""
 
 import base64
 import hashlib
@@ -95,99 +95,96 @@ def test_the_inputs_are_what_the_dockerfiles_copy() -> None:
             assert (ROOT / path).exists(), path
 
 
-def test_only_an_image_whose_inputs_changed_gets_a_new_name(repo: Path) -> None:
-    before = release.references(repo)
-    assert set(before) == set(NAMES)
-    assert all(
-        re.fullmatch(rf"ghcr\.io/globalens/{name}:inputs-[0-9a-f]{{20}}", ref)
-        for name, ref in before.items()
-    )
-    commit(repo, **{"apps/web/page.tsx": "b"})
-    assert release.references(repo) == before
-    commit(repo, **{"db/roles.sql": "changed"})
-    after = release.references(repo)
-    assert {name for name in NAMES if after[name] != before[name]} == {"migrate"}
-    (repo / "db/roles.sql").write_text("not committed")
-    assert release.references(repo) == after
-
-
-def test_a_release_is_proposed_only_when_something_that_ships_changed(repo: Path) -> None:
+def test_only_an_image_whose_inputs_changed_is_built_again(repo: Path) -> None:
     source = git(repo, "rev-parse", "HEAD")
-    assert release.changed_since(repo, None)
     locked = Release(source, digests())
-    assert not release.changed_since(repo, locked)
+    assert release.plan(repo, None) == (True, list(NAMES)), "the first release needs all four"
+    assert release.plan(repo, locked) == (False, [])
     commit(repo, **{"deploy/prod.lock": release.proposal(OWNER, locked), "docs/note.md": "x"})
-    assert not release.changed_since(repo, locked), "merging a release would propose another"
+    assert release.plan(repo, locked) == (False, []), "merging a release would propose another"
     commit(repo, **{"apps/web/page.tsx": "b"})
-    assert release.changed_since(repo, locked)
+    assert release.plan(repo, locked) == (True, []), "the site ships without a new image"
+    commit(repo, **{"db/roles.sql": "changed"})
+    assert release.plan(repo, locked) == (True, ["migrate"])
+    commit(repo, **{"uv.lock": "changed"})
+    assert release.plan(repo, locked) == (True, ["migrate", "worker", "edge"])
 
 
 # --- the registry ----------------------------------------------------------------------------
 
 
-def index(*platforms: str) -> bytes:
+def part(name: str) -> str:
+    return "sha256:" + hashlib.sha256(name.encode()).hexdigest()
+
+
+def half(arch: str, *images: str) -> dict[str, Any]:
+    return {image: {"containerimage.digest": part(image + arch)} for image in images}
+
+
+def index(image: str, *arches: str, **swapped: str) -> bytes:
     manifests = [
-        {"platform": {"os": "linux", "architecture": arch}, "digest": "sha256:" + "0" * 64}
-        for arch in platforms
+        {"platform": {"os": "linux", "architecture": a}, "digest": swapped.get(a, part(image + a))}
+        for a in arches
     ]
     return json.dumps({"schemaVersion": 2, "manifests": manifests}).encode()
 
 
 class Registry:
-    def __init__(self, **served: bytes) -> None:
+    def __init__(self, served: bytes) -> None:
         self.served = served
         self.commands: list[list[str]] = []
 
     def __call__(self, command: list[str], *, stdin: bytes | None = None) -> bytes:
         self.commands.append(command)
-        assert command[:3] == ["docker", "buildx", "imagetools"]
-        if command[3] == "create":
-            return b""
-        image = command[-1].removeprefix("ghcr.io/globalens/").split(":")[0]
-        if image not in self.served:
-            raise subprocess.CalledProcessError(1, command)
-        return self.served[image]
+        return self.served if "inspect" in command else b""
 
 
-REFS = {name: f"ghcr.io/globalens/{name}:inputs-{'0' * 20}" for name in NAMES}
-
-
-def test_a_digest_is_worked_out_from_the_bytes_the_registry_serves() -> None:
-    raw = index("arm64", "amd64")
-    found = release.digest(REFS["worker"], call=Registry(worker=raw))
-    assert found == "sha256:" + hashlib.sha256(raw).hexdigest()
+def test_the_two_builds_are_joined_by_digest() -> None:
+    raw = index("worker", "amd64", "arm64")
+    registry = Registry(raw)
+    built = [half("amd64", "worker"), half("arm64", "worker")]
+    digest = hashlib.sha256(raw).hexdigest()
+    assert release.join(built, "1" * 40, call=registry) == {
+        "worker": f"ghcr.io/globalens/worker@sha256:{digest}"
+    }
+    assert registry.commands[0][-2:] == [
+        "ghcr.io/globalens/worker@" + part("worker" + arch) for arch in ("amd64", "arm64")
+    ]
 
 
 @pytest.mark.parametrize(
     "raw",
-    [index("amd64"), index("amd64", "arm64", "arm"), json.dumps({"config": {}}).encode(), b"[]"],
-    ids=["one platform", "a third platform", "not an index", "not an object"],
+    [
+        index("worker", "amd64"),
+        index("worker", "amd64", "arm64", "riscv64"),
+        index("worker", "amd64", "arm64", arm64=part("someone else's")),
+        json.dumps({"config": {}}).encode(),
+        b"[]",
+    ],
+    ids=["one platform", "a third", "a moved tag", "not an index", "not an object"],
 )
-def test_an_image_without_exactly_both_architectures_is_refused(raw: bytes) -> None:
-    with pytest.raises(ValueError, match=r"linux/arm64|not an index|JSON object"):
-        release.digest(REFS["worker"], call=Registry(worker=raw))
-    assert "worker" in release.missing(REFS, call=Registry(worker=raw))
+def test_an_index_that_is_not_exactly_what_was_built_is_refused(raw: bytes) -> None:
+    built = [half("amd64", "worker"), half("arm64", "worker")]
+    with pytest.raises(ValueError, match="exactly the two images|JSON object"):
+        release.join(built, "1" * 40, call=Registry(raw))
 
 
-def test_only_images_the_registry_lacks_are_built() -> None:
-    both = index("amd64", "arm64")
-    assert release.missing(REFS, call=Registry(postgres=both, migrate=both)) == ["worker", "edge"]
+def test_both_architectures_must_have_built_the_same_images() -> None:
+    registry = Registry(b"")
+    with pytest.raises(ValueError, match="different images"):
+        release.join([half("amd64", "worker", "edge"), half("arm64", "worker")], "1", call=registry)
+    assert registry.commands == []
 
 
-def test_each_architecture_is_pushed_under_the_name_the_join_reads() -> None:
-    pushed = {
-        tag
-        for arch in ("amd64", "arm64")
-        for target in json.loads(release.bake_override(REFS, arch))["target"].values()
-        for tag in target["tags"]
-    }
-    registry = Registry(worker=index("amd64", "arm64"))
-    release.join(REFS, ["worker"], "1" * 40, call=registry)
-    created = registry.commands[0]
-    assert created[created.index("--tag") + 1] == REFS["worker"]
-    assert set(created[-2:]) <= pushed and len(set(created[-2:])) == 2
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_a_build_pushes_by_digest_and_leaves_no_tag(arch: str) -> None:
+    targets = json.loads(release.bake_override(arch))["target"]
+    assert set(targets) == set(NAMES)
+    for name, target in targets.items():
+        assert target["platforms"] == [f"linux/{arch}"] and target["tags"] == []
+        assert f"name=ghcr.io/globalens/{name},push=true,push-by-digest=true" in target["output"][0]
     with pytest.raises(ValueError, match="architecture"):
-        release.bake_override(REFS, "riscv64")
+        release.bake_override("riscv64")
 
 
 # --- the lock --------------------------------------------------------------------------------
@@ -228,69 +225,91 @@ def test_an_incomplete_release_is_no_lock(change: str) -> None:
 class GitHub:
     """Answers the few API calls `request` makes and keeps every write."""
 
-    def __init__(self, tip: str, branch: bool = False, number: str = "") -> None:
+    def __init__(self, tip: str, branch: bool = False, number: int = 0) -> None:
         self.tip, self.branch, self.number = tip, branch, number
-        self.writes: list[tuple[str, Any]] = []
+        self.writes: dict[str, Any] = {}
+        self.reads: list[str] = []
 
     def __call__(self, command: list[str], *, stdin: bytes | None = None) -> bytes:
-        words = " ".join(command)
-        body = json.loads(stdin) if stdin else None
-        if body is not None:
-            method = "PATCH " if "PATCH" in command else ""
-            target = next(word for word in command if word.startswith("repos/"))
-            self.writes.append((method + target.split("GlobaLens/")[1], body))
+        assert command[:2] == ["gh", "api"]
+        target = next(word for word in command if word.startswith("repos/"))
+        target = target.removeprefix("repos/globalens/GlobaLens/")
+        method = command[command.index("--method") + 1] + " " if "--method" in command else ""
+        if stdin or method:
+            self.writes[method + target] = json.loads(stdin) if stdin else None
             return b"f" * 40
-        if "commits/main" in words:
+        self.reads.append(target)
+        if target == "commits/main":
             return self.tip.encode()
-        if "matching-refs" in words:
+        if "matching-refs" in target:
             found = [{"ref": "refs/heads/deploy/next-release"}] if self.branch else []
             return json.dumps([*found, {"ref": "refs/heads/deploy/next-release-notes"}]).encode()
-        if command[1:3] == ["pr", "list"]:
-            return self.number.encode()
-        assert command[1:3] == ["pr", "create"], command
-        self.writes.append(("pr create", command))
-        return b"https://github.com/globalens/GlobaLens/pull/1"
+        assert target.startswith("pulls?")
+        return json.dumps([{"number": self.number}] if self.number else []).encode()
 
 
 def test_the_first_release_opens_one_pull_request_that_changes_only_the_lock(repo: Path) -> None:
     source = git(repo, "rev-parse", "HEAD")
-    candidate = release.proposal(OWNER, Release(source, digests()))
     github = GitHub(source)
-    assert release.request(repo, candidate, call=github).endswith("/pull/1")
-    writes = dict(github.writes)
-    assert base64.b64decode(writes["git/blobs"]["content"]).decode() == candidate
+    assert release.request(repo, digests(), call=github).startswith("opened")
+    writes = github.writes
+    candidate = base64.b64decode(writes["git/blobs"]["content"]).decode()
+    assert candidate == release.proposal(OWNER, Release(source, digests()))
     assert [entry["path"] for entry in writes["git/trees"]["tree"]] == ["deploy/prod.lock"]
     assert writes["git/trees"]["base_tree"] == git(repo, "rev-parse", "HEAD^{tree}")
     assert writes["git/commits"]["parents"] == [source]
     assert writes["git/refs"]["ref"] == "refs/heads/deploy/next-release"
-    assert "Approve workflows to run" in writes["pr create"][-1]
+    assert writes["pulls"]["head"] == "deploy/next-release" and writes["pulls"]["base"] == "main"
+    assert "Approve workflows to run" in writes["pulls"]["body"]
 
 
-def test_the_next_release_moves_the_same_pull_request_in_one_step(repo: Path) -> None:
+def test_the_next_release_moves_the_same_pull_request_and_keeps_approved_digests(
+    repo: Path,
+) -> None:
     before = Release(git(repo, "rev-parse", "HEAD"), digests())
     locked = release.proposal(OWNER, before)
-    source = commit(repo, **{"deploy/prod.lock": locked, "apps/web/page.tsx": "b"})
-    images = {**digests(), "worker": digests("next ")["worker"]}
-    candidate = release.proposal(locked, Release(source, images))
-    github = GitHub(source, branch=True, number="7")
-    assert release.request(repo, candidate, call=github) == "refreshed pull request 7"
-    writes = dict(github.writes)
-    assert writes["PATCH git/refs/heads/deploy/next-release"] == {"sha": "f" * 40, "force": True}
+    source = commit(repo, **{"deploy/prod.lock": locked, "db/roles.sql": "changed"})
+    built = {"migrate": digests("next ")["migrate"]}
+    github = GitHub(source, branch=True, number=7)
+    assert release.request(repo, built, call=github) == "refreshed pull request 7"
+    writes = github.writes
+    images = tomllib.loads(base64.b64decode(writes["git/blobs"]["content"]).decode())["images"]
+    assert images == {**digests(), **built}
+    moved = writes["PATCH git/refs/heads/deploy/next-release"]
+    assert moved == {"sha": "f" * 40, "force": True}
     body = writes["PATCH pulls/7"]["body"]
-    assert "| `worker` | **new** |" in body and body.count("unchanged") == 3
+    assert "| `migrate` | **new** |" in body and body.count("unchanged") == 3
     assert f"compare/{before.source}...{source}" in body
 
 
+def test_a_forks_pull_request_from_the_same_branch_name_is_never_touched(repo: Path) -> None:
+    """GitHub filters by branch name alone unless the owner is part of the question."""
+    github = GitHub(git(repo, "rev-parse", "HEAD"), branch=True)
+    release.request(repo, digests(), call=github)
+    asked = [read for read in github.reads if read.startswith("pulls?")]
+    assert asked == ["pulls?state=open&base=main&head=globalens:deploy/next-release"]
+
+
+@pytest.mark.parametrize("branch", [True, False])
+def test_main_back_at_the_locked_release_withdraws_the_proposal(repo: Path, branch: bool) -> None:
+    locked = Release(git(repo, "rev-parse", "HEAD"), digests())
+    commit(repo, **{"deploy/prod.lock": release.proposal(OWNER, locked)})
+    commit(repo, **{"apps/web/page.tsx": "a mistake"})
+    source = commit(repo, **{"apps/web/page.tsx": "a"})
+    github = GitHub(source, branch=branch, number=7)
+    assert "already releases" in release.request(repo, {}, call=github)
+    wanted = {"DELETE git/refs/heads/deploy/next-release": None} if branch else {}
+    assert github.writes == wanted
+
+
 def test_a_run_that_main_has_overtaken_proposes_nothing(repo: Path) -> None:
-    source = git(repo, "rev-parse", "HEAD")
     github = GitHub("9" * 40)
-    candidate = release.proposal(OWNER, Release(source, digests()))
-    assert "moved on" in release.request(repo, candidate, call=github)
-    assert github.writes == []
+    assert "moved on" in release.request(repo, digests(), call=github)
+    assert github.writes == {}
 
 
-def test_a_candidate_for_another_commit_is_refused(repo: Path) -> None:
+def test_a_release_with_an_image_missing_is_refused(repo: Path) -> None:
     github = GitHub(git(repo, "rev-parse", "HEAD"))
-    with pytest.raises(LockError):
-        release.request(repo, release.proposal(OWNER, Release("1" * 40, digests())), call=github)
-    assert github.writes == []
+    with pytest.raises(ValueError, match="needs"):
+        release.request(repo, {"worker": digests()["worker"]}, call=github)
+    assert github.writes == {}

@@ -1,17 +1,18 @@
 """What CI runs to turn a commit on main into a release waiting for approval. No deployment.
 
-    release.py plan      which images this commit needs, which are not in the registry yet, and
-                         whether anything that ships changed since the locked release
-    release.py bake      the Bake override that builds the missing images for one architecture
+    release.py plan      whether anything that ships changed since the locked release, and which
+                         images have to be built for it
+    release.py bake      the Bake override that builds images for one architecture
     release.py join      one two-architecture image out of the two single ones
-    release.py propose   the candidate prod.lock, with the digests the registry serves
-    release.py request   open or refresh the one pull request that carries it
+    release.py request   open or refresh the one pull request that carries the release, or
+                         withdraw it when main is back at what the lock already says
     release.py compose   resolve an approved checkout's Compose model
 
-An image is named after its inputs: the tag is a hash of the committed files that go into it
-(INPUTS). Files that did not change give the same tag, so the same digest, so a release that only
-changes the site restarts nothing on the node. .github/workflows/images.yml runs these in order;
-docs/adr/0036-publishing-images.md says why.
+An image is rebuilt only if a committed file that goes into it (INPUTS) differs from the locked
+release. The others keep the digest that the owner already approved, so a release that only
+changes the site restarts nothing on the node. No tag in the registry is ever believed: digests
+come from the approved lock or from this run's own builds. .github/workflows/images.yml runs
+these in order; docs/adr/0036-publishing-images.md says why.
 """
 
 import argparse
@@ -27,7 +28,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
-from worker.prodlock import IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
+from worker.prodlock import DIGEST, IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
 
 REPOSITORY = "globalens/GlobaLens"
 URL = f"https://github.com/{REPOSITORY}"
@@ -115,80 +116,67 @@ def head(checkout: Path) -> str:
 # --- the images ------------------------------------------------------------------------------
 
 
-def references(checkout: Path) -> dict[str, str]:
-    """Each image's name in the registry, tagged with a hash of the files it is built from."""
-    names: dict[str, str] = {}
-    for image, paths in INPUTS.items():
-        listing = git(checkout, "ls-tree", "-r", "HEAD", "--", *paths)
-        key = hashlib.sha256(image.encode() + b"\0" + listing).hexdigest()[:20]
-        names[image] = f"{IMAGE_PREFIX}{image}:inputs-{key}"
-    return names
+def changed(checkout: Path, since: str, *paths: str) -> bool:
+    return bool(git(checkout, "diff", "--name-only", since, "HEAD", "--", *paths).strip())
 
 
-def changed_since(checkout: Path, release: Release | None) -> bool:
-    """Whether anything that ships differs between the locked release and this commit."""
-    if release is None:
-        return True
-    spec = [".", *(f":(exclude){path}" for path in NOT_SHIPPED)]
-    return bool(git(checkout, "diff", "--name-only", release.source, "HEAD", "--", *spec).strip())
+def plan(checkout: Path, locked: Release | None) -> tuple[bool, list[str]]:
+    """Whether this commit is a release, and the images it cannot take from the locked one."""
+    if locked is None:
+        return True, list(IMAGES)
+    shipped = changed(checkout, locked.source, ".", *(f":(exclude){p}" for p in NOT_SHIPPED))
+    build = [image for image in IMAGES if changed(checkout, locked.source, *INPUTS[image])]
+    return shipped, build if shipped else []
 
 
-def digest(reference: str, *, call: Run = run) -> str:
-    """The digest of the two-architecture index the registry serves under this name, worked out
-    from the bytes themselves."""
-    raw = call(["docker", "buildx", "imagetools", "inspect", "--raw", reference])
-    entries = record(json.loads(raw)).get("manifests")
-    if not isinstance(entries, list):
-        raise ValueError(f"{reference} is one image, not an index of two architectures")
-    found = [
-        (platform.get("os"), platform.get("architecture"))
-        for platform in (record(record(e).get("platform")) for e in cast("list[object]", entries))
-    ]
-    if sorted(found) != [("linux", arch) for arch in ARCHITECTURES]:
-        raise ValueError(f"{reference} must hold exactly linux/amd64 and linux/arm64")
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
-
-
-def missing(names: dict[str, str], *, call: Run = run) -> list[str]:
-    """The images to build. One the registry does not answer for counts as missing: building it
-    again costs a few minutes and changes nothing that is already approved."""
-    absent: list[str] = []
-    for image, reference in names.items():
-        try:
-            digest(reference, call=call)
-        except (subprocess.CalledProcessError, ValueError):
-            absent.append(image)
-    return absent
-
-
-def bake_override(names: dict[str, str], arch: str) -> str:
-    """docker-bake.hcl's targets for one architecture, sent to the registry under the names
-    `join` expects. The label is what links a new package to this repository on GitHub."""
+def bake_override(arch: str) -> str:
+    """docker-bake.hcl's targets for one architecture, pushed by digest and without a tag. The
+    label is what links a new package to this repository on GitHub."""
     if arch not in ARCHITECTURES:
         raise ValueError(f"an architecture is one of {ARCHITECTURES}, not {arch!r}")
+    push = "push=true,push-by-digest=true,name-canonical=true,oci-mediatypes=true"
     targets = {
         image: {
             "platforms": [f"linux/{arch}"],
-            "tags": [f"{reference}-{arch}"],
+            "tags": cast("list[str]", []),
             "labels": {"org.opencontainers.image.source": URL},
-            "output": ["type=registry,oci-mediatypes=true"],
+            "output": [f"type=image,name={IMAGE_PREFIX}{image},{push}"],
         }
-        for image, reference in names.items()
+        for image in IMAGES
     }
     return json.dumps({"target": targets}, indent=2) + "\n"
 
 
-def join(names: dict[str, str], images: Iterable[str], source: str, *, call: Run = run) -> None:
-    for image in images:
-        reference = names[image]
+def join(built: Iterable[dict[str, Any]], source: str, *, call: Run = run) -> dict[str, str]:
+    """One image for both architectures out of each pair in Bake's two metadata files. Returns
+    the digests to lock, each worked out from the bytes the registry serves, which must hold
+    the two images this run built and nothing else."""
+    amd64, arm64 = built
+    if set(amd64) != set(arm64) or not set(amd64) <= set(IMAGES):
+        raise ValueError("the two architectures built different images")
+    digests: dict[str, str] = {}
+    for image in sorted(amd64):
+        parts = [str(record(half[image])["containerimage.digest"]) for half in (amd64, arm64)]
+        if not all(DIGEST.fullmatch(part) for part in parts):
+            raise ValueError(f"Bake reported no digest for {image}")
+        name = f"{IMAGE_PREFIX}{image}"
         about = {"source": URL, "revision": source, "title": image}
         notes = [f"index:org.opencontainers.image.{key}={value}" for key, value in about.items()]
         call(
-            ["docker", "buildx", "imagetools", "create", "--tag", reference]
-            + [part for note in notes for part in ("--annotation", note)]
-            + [f"{reference}-{arch}" for arch in ARCHITECTURES]
+            ["docker", "buildx", "imagetools", "create", "--tag", f"{name}:{source}"]
+            + [word for note in notes for word in ("--annotation", note)]
+            + [f"{name}@{part}" for part in parts]
         )
-        digest(reference, call=call)
+        raw = call(["docker", "buildx", "imagetools", "inspect", "--raw", f"{name}:{source}"])
+        entries = record(json.loads(raw)).get("manifests")
+        held = [
+            (record(entry.get("platform")).get("architecture"), entry.get("digest"))
+            for entry in map(record, cast("list[object]", entries or []))
+        ]
+        if set(held) != set(zip(ARCHITECTURES, parts, strict=True)) or len(held) != 2:
+            raise ValueError(f"{name}:{source} does not hold exactly the two images built here")
+        digests[image] = f"{name}@sha256:{hashlib.sha256(raw).hexdigest()}"
+    return digests
 
 
 # --- the lock --------------------------------------------------------------------------------
@@ -227,8 +215,9 @@ def proposal(original: str, release: Release) -> str:
     return candidate
 
 
-def request(checkout: Path, candidate: str, *, call: Run = run) -> str:
-    """Put the candidate lock on BRANCH and make sure one pull request carries it.
+def request(checkout: Path, built: dict[str, str], *, call: Run = run) -> str:
+    """Leave exactly the right pull request open: one from BRANCH, in this repository, that puts
+    this commit in the lock, or none if the lock already says what main ships.
 
     The commit is made through GitHub's API on top of main, and the branch moves to it in one
     step, so the pull request never passes through an empty state that would close it."""
@@ -238,41 +227,47 @@ def request(checkout: Path, candidate: str, *, call: Run = run) -> str:
     def gh(*args: str, body: object = None) -> str:
         data = None if body is None else json.dumps(body).encode()
         extra = [] if body is None else ["--input", "-"]
-        return call(["gh", *args, *extra], stdin=data).decode().strip()
+        return call(["gh", "api", *args, *extra], stdin=data).decode().strip()
 
-    if gh("api", api + "commits/main", "--jq", ".sha") != source:
+    if gh(api + "commits/main", "--jq", ".sha") != source:
         return "main has moved on; its own run proposes the release"
-    release = parse_lock(candidate).release
-    if release is None or release.source != source:
-        raise LockError("the candidate does not release this commit")
     current = (checkout / "deploy/prod.lock").read_text(encoding="utf-8")
-    branches = json.loads(gh("api", api + f"git/matching-refs/heads/{BRANCH}"))
+    locked = parse_lock(current).release
+    shipped, needed = plan(checkout, locked)
+    branches = json.loads(gh(api + f"git/matching-refs/heads/{BRANCH}"))
     exists = any(entry["ref"] == f"refs/heads/{BRANCH}" for entry in branches)
+    if not shipped:
+        if exists:  # deleting the branch closes its pull request
+            gh("--method", "DELETE", api + f"git/refs/heads/{BRANCH}")
+        return "the lock already releases what main ships"
+    if set(built) != set(needed):
+        raise ValueError(f"this release needs {needed} built, not {sorted(built)}")
+    release = Release(source, {**(locked.images if locked else {}), **built})
+    candidate = proposal(current, release)
+
     title = f"chore(deploy): release {source[:7]}"
     content = {"content": base64.b64encode(candidate.encode()).decode(), "encoding": "base64"}
-    blob = gh("api", api + "git/blobs", "--jq", ".sha", body=content)
+    blob = gh(api + "git/blobs", "--jq", ".sha", body=content)
     entry = {"path": "deploy/prod.lock", "mode": "100644", "type": "blob", "sha": blob}
     base = git(checkout, "rev-parse", "HEAD^{tree}").decode().strip()
-    tree = gh("api", api + "git/trees", "--jq", ".sha", body={"base_tree": base, "tree": [entry]})
-    commit = gh(
-        "api",
-        api + "git/commits",
-        "--jq",
-        ".sha",
-        body={"message": title, "tree": tree, "parents": [source]},
-    )
+    tree = gh(api + "git/trees", "--jq", ".sha", body={"base_tree": base, "tree": [entry]})
+    made = {"message": title, "tree": tree, "parents": [source]}
+    commit = gh(api + "git/commits", "--jq", ".sha", body=made)
     if exists:
         moved = {"sha": commit, "force": True}
-        gh("api", "--method", "PATCH", api + f"git/refs/heads/{BRANCH}", body=moved)
+        gh("--method", "PATCH", api + f"git/refs/heads/{BRANCH}", body=moved)
     else:
-        gh("api", api + "git/refs", body={"ref": f"refs/heads/{BRANCH}", "sha": commit})
-    text = description(parse_lock(current).release, release)
-    listed = ["--repo", REPOSITORY, "--head", BRANCH, "--base", "main"]
-    number = gh("pr", "list", *listed, "--state", "open", "--json", "number", "--jq", ".[].number")
-    if number:
-        gh("api", "--method", "PATCH", api + f"pulls/{number}", body={"title": title, "body": text})
-        return f"refreshed pull request {number}"
-    return gh("pr", "create", *listed, "--title", title, "--body", text)
+        gh(api + "git/refs", body={"ref": f"refs/heads/{BRANCH}", "sha": commit})
+    text = {"title": title, "body": description(locked, release)}
+    # The owner-qualified head leaves out a fork's pull request from a branch of the same name.
+    owner = REPOSITORY.split("/")[0]
+    mine = f"pulls?state=open&base=main&head={owner}:{BRANCH}"
+    found = json.loads(gh(api + mine))
+    if found:
+        gh("--method", "PATCH", api + f"pulls/{found[0]['number']}", body=text)
+        return f"refreshed pull request {found[0]['number']}"
+    opened = {**text, "head": BRANCH, "base": "main"}
+    return "opened " + gh(api + "pulls", "--jq", ".html_url", body=opened)
 
 
 def description(before: Release | None, after: Release) -> str:
@@ -386,32 +381,22 @@ def main() -> int:
 
     command("plan")
     command("bake").add_argument("--arch", required=True, choices=ARCHITECTURES)
-    command("join").add_argument("--images", required=True, type=json.loads, metavar="JSON")
-    command("propose")
-    command("request").add_argument("--candidate", required=True, type=Path)
+    for name in ("join", "request"):
+        command(name).add_argument("--built", required=True, metavar="JSON")
     command("compose").add_argument("--env-file", required=True, type=Path)
     args = parser.parse_args()
     checkout: Path = args.checkout
     try:
-        lock = (checkout / "deploy/prod.lock").read_text(encoding="utf-8")
         if args.command == "plan":
-            names = references(checkout)
-            changed = changed_since(checkout, parse_lock(lock).release)
-            build = missing(names) if changed else []
-            result = f"release={json.dumps(changed)}\nbuild={json.dumps(build)}\n"
+            lock = (checkout / "deploy/prod.lock").read_text(encoding="utf-8")
+            shipped, build = plan(checkout, parse_lock(lock).release)
+            result = f"release={json.dumps(shipped)}\nbuild={json.dumps(build)}\n"
         elif args.command == "bake":
-            result = bake_override(references(checkout), args.arch)
+            result = bake_override(args.arch)
         elif args.command == "join":
-            join(references(checkout), args.images, head(checkout))
-            result = ""
-        elif args.command == "propose":
-            digests = {
-                image: f"{IMAGE_PREFIX}{image}@{digest(reference)}"
-                for image, reference in references(checkout).items()
-            }
-            result = proposal(lock, Release(head(checkout), digests))
+            result = json.dumps(join(json.loads(args.built), head(checkout))) + "\n"
         elif args.command == "request":
-            result = request(checkout, args.candidate.read_text(encoding="utf-8")) + "\n"
+            result = request(checkout, json.loads(args.built or "{}")) + "\n"
         else:
             result = compose(checkout, args.env_file)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
