@@ -9,8 +9,6 @@ import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
 
-const NAMES_WAIT_MS = 2_000;
-
 export function Search({done,resume,worldwide=false}: {done:()=>void; resume:WorldSearchReturn | null; worldwide?:boolean}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
@@ -26,6 +24,7 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   const [world,setWorld] = useState(cleanTopic(resume?.query ?? (worldwide ? topic : "")));
   const text = cleanTopic(query);
   const [names,setNames] = useState<PlaceNames | null>(null);
+  const [waiting,setWaiting] = useState<string | null>(null);
   const latest = useRef(text);
   useEffect(() => {
     latest.current = text;
@@ -64,11 +63,14 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   async function submit() {
     if (!text) return;
     let known = names;
+    // "kiev" and Enter can arrive before the other spellings do. There is no time limit: a slow phone
+    // would search headlines for a place it was about to find. The choices below work meanwhile.
+    setWaiting(text);
     try {
-      // "kiev" and Enter can arrive before the other spellings do.
-      known = await Promise.race([placeNames(text), new Promise<null>(resolve => {setTimeout(resolve,NAMES_WAIT_MS,null);})]) ?? names;
+      known = await placeNames(text) ?? names;
     } catch { /* The English names still work. */ }
     if (latest.current !== text) return;
+    setWaiting(null);
     const [first] = searchPlaces(text,known);
     if (first?.exact) choosePlace(first);
     else findTopic();
@@ -104,6 +106,7 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
         copy.locationUnavailable : locationStatus === "noCity" ? copy.noNearbyCity : ""}</div>
     </> : <>
       <p id="enter-does" hidden>{destination ? copy.enterPlace.replace("{place}",destination.name) : copy.enterTopic}</p>
+      <div role="status">{waiting === text && copy.checkingNames}</div>
       {destination ? <>{placeList}{headlines}</> : <>{headlines}{placeList}</>}
       {searchRoot && world && <section aria-label={copy.worldwide}><h3>{copy.worldwide}</h3>
         <WorldResults key={searchRoot + world} root={searchRoot} query={world} input={query} position={position} done={done}/></section>}

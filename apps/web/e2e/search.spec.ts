@@ -21,13 +21,15 @@ for (const word of ["war", "oil", "ai"]) {
 
 for (const [typed, latitude] of [["kiev", /^50\./], ["東京", /^35\./], ["القاهرة", /^30\./], ["Deutschland", /^52\./]] as const) {
   test(`Enter on "${typed}" goes to the place, even before its other names have loaded`, async ({ page }) => {
-    await page.route("**/place-names/*.json", async route => {
-      await new Promise(resolve => { setTimeout(resolve, 400); });
-      await route.continue();
-    });
+    let arrive = () => {};
+    const names = new Promise<void>(resolve => { arrive = resolve; });
+    await page.route("**/place-names/*.json", async route => { await names; await route.continue(); });
     await page.goto("/?ll=20,30");
     await type(page, typed);
     await page.getByRole("searchbox").press("Enter");
+    await expect(page.getByText("Checking place names…")).toBeVisible();
+    expect(at(page).get("ll")).toBe("20,30");
+    arrive();
     await expect.poll(() => at(page).get("ll")).toMatch(latitude);
     expect(at(page).has("q")).toBe(false);
   });
