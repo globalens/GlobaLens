@@ -548,6 +548,17 @@ def test_a_guard_that_refuses_only_after_the_switch_puts_the_good_release_back(
     assert machine.pings[-1][0] == MONITOR + "/log" and machine.state()["failed"] == ""
 
 
+def test_the_good_release_is_watched_after_such_a_refusal_too(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guards = [0, deploy.GUARD_REFUSED]
+    machine.crashing.add(image("worker", "one"))
+    assert machine.one_pass() == 1
+    url, text = machine.pings[-1]
+    assert url == MONITOR + "/fail" and "did not stay up" in text
+
+
 def test_the_new_images_own_guard_is_asked_before_and_after_the_switch(
     main: Main, machine: Machine, running: str
 ) -> None:
