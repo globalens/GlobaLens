@@ -227,6 +227,21 @@ test.each([
   expect(size([b,a])).toBe(2);
 });
 
+test("a site's long slogan behind a short headline is not the headline", () => {
+  const slogan = " | Port Ellery's first and favourite window on harbour life, sailing and weather";
+  const groups = (...titles: [string, string][]) => {
+    const news = new StoryGroups();
+    for (const [i, [title, outlet]] of titles.entries()) news.add(story(i + 1,title,outlet,{lang:en}));
+    return news.size;
+  };
+  // Two short, different headlines from one outlet.
+  expect(groups(["Ferry fares rise" + slogan,"ellery.example"], ["Orchid thief jailed" + slogan,"ellery.example"])).toBe(2);
+  // A long part that comes first is the headline, and so is one that two outlets share.
+  const headline = "Three bridges to close for repairs before the summer regatta";
+  expect(groups([headline + " | Ellery Life","ellery.example"], [headline + " | City desk","ellery.example"])).toBe(1);
+  expect(groups(["Ellery Life | " + headline,"ellery.example"], ["City desk | " + headline,"bracken.example"])).toBe(1);
+});
+
 test("near-identical wordings merge in other languages, and never across two", () => {
   expect(size(["Un jardinero de EE.UU. detenido en Londres por robar orquídeas", "Un jardinero de Estados Unidos detenido en Londres por robar orquídeas"], {lang:es})).toBe(1);
   expect(size(["Drei Brücken schließen vor der Regatta für Reparaturen", "Drei Brücken schließen vor der Regatta nicht für Reparaturen"], {lang:de})).toBe(2);

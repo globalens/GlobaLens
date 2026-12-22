@@ -103,12 +103,13 @@ function headlineParts(row: Published): string[] {
 }
 
 /** The long part of a title that a divider sets apart, when it is a whole headline by itself and
- * the short rest can't change it. The rest is mostly a paper whose address does not spell its name. */
-export function mainPart(row: Published, tag: string): string[] | null {
-  const parts = headlineParts(row).map(part => wording(part,tag)).sort((a,b) => b.length - a.length);
-  const [main = [], ...rest] = parts;
+ * the short rest can't change it. The rest is mostly a paper whose address does not spell its name.
+ * `leads` tells whether it comes first: behind a short headline it can be the site's slogan. */
+export function mainPart(row: Published, tag: string): {text: string; leads: boolean} | null {
+  const parts = headlineParts(row).map(part => wording(part,tag));
+  const [main = [], ...rest] = [...parts].sort((a,b) => b.length - a.length);
   const others = rest.flat();
-  return main.length < 8 || others.length > 6 || others.some(qualifies) ? null : main;
+  return main.length < 8 || others.length > 6 || others.some(qualifies) ? null : {text:main.join(" "), leads:main === parts[0]};
 }
 
 /** A page whose title is only its site, a section or a tag has no headline to list. In doubt it has one. */

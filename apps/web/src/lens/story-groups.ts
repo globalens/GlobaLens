@@ -21,7 +21,7 @@ interface Group {
   languages: Set<number>;
   outlets: Map<string, Omit<OutletCopies,"original"> & { linked?: {row: CityTitle; href: string} }>;
   /** The first title's own words, place and time. Every later wording is held against these. */
-  first: {words: string[]; main: string | null; iv: number; distanceKm: number | undefined};
+  first: {words: string[]; main: ReturnType<typeof mainPart>; outlet: string; iv: number; distanceKm: number | undefined};
 }
 
 const english = LANGS.findIndex(language => language.tag === "en");
@@ -43,6 +43,8 @@ export class StoryGroups {
   readonly #identities = new Set<string>();
   readonly #exact = new Map<string, Group>();
   readonly #phrases = new Map<string, Group[]>();
+  /** The latest report left out because its title only names a page. */
+  leftOut: CityTitle | null = null;
 
   get size() { return this.#groups.size; }
 
@@ -50,7 +52,7 @@ export class StoryGroups {
     const id = found.iv + "/" + found.key;
     if (this.#identities.has(id)) return;
     this.#identities.add(id);
-    if (isPageName(found)) return;
+    if (isPageName(found)) { this.leftOut = found; return; }
     // Some outlets state a time that lies ahead. Nothing was published after GDELT collected it.
     const row = found.t > found.iv * 15 ? {...found, t:found.iv * 15} : found;
     const published = publisherUrl(row.url);
@@ -67,7 +69,7 @@ export class StoryGroups {
       const tag = langByIndex(row.lang)?.tag ?? "und";
       const core = headlineCore(row);
       const words = wording(core, tag);
-      const first = {words, main:mainPart(row,tag)?.join(" ") ?? null, iv:row.iv, distanceKm};
+      const first = {words, main:mainPart(row,tag), outlet:row.outlet.trim(), iv:row.iv, distanceKm};
       group = this.#sameWording(first, turned(core,tag), row.lang);
       if (!group) {
         group = {representative:row, proximity, distanceKm, count:0, outlets:new Map(), languages:new Set(), first};
@@ -104,7 +106,7 @@ export class StoryGroups {
   }
 
   /** The group whose first title is this one, up to a few added words. The closest wins. */
-  #sameWording({words, main, iv, distanceKm}: Group["first"], turnedWords: string[] | null, lang: number): Group | undefined {
+  #sameWording({words, main, outlet, iv, distanceKm}: Group["first"], turnedWords: string[] | null, lang: number): Group | undefined {
     const candidates = new Map<Group, number>();
     for (const phrase of phrases(words)) {
       for (const group of this.#phrases.get(lang + "/" + phrase) ?? []) candidates.set(group, (candidates.get(group) ?? 0) + 1);
@@ -115,7 +117,9 @@ export class StoryGroups {
       const {first} = group;
       if (shared < Math.min(words.length, first.words.length) / 3 || Math.abs(first.iv - iv) > DAY ||
           Math.abs((first.distanceKm ?? 0) - (distanceKm ?? 0)) > NEARBY_KM) continue;
-      const added = main !== null && main === first.main ? 0 :
+      // One outlet's titles can share a long slogan behind different short headlines.
+      const sameMain = main && main.text === first.main?.text && (outlet !== first.outlet || (main.leads && first.main.leads));
+      const added = sameMain ? 0 :
         addedWords(words, first.words) ?? (turnedWords && addedWords(turnedWords, first.words));
       if (added !== null && added < fewest) [best, fewest] = [group, added];
     }
