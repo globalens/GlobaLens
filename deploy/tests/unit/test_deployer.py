@@ -1220,7 +1220,7 @@ def test_a_stop_taken_back_while_the_guard_works_leaves_nothing_behind(
     main.release("two")
     machine.guard_takes, machine.restores = 2300, True
     ordinary, wait = machine.up, machine.wait_for_the_guard
-    beside: list[deploy.Lock] = []
+    drills: list[Any] = []  # in the lock beside which `publish` was started
 
     def works(meanwhile: Callable[[], None]) -> None:
         began, mine = machine.now, len(machine.asked) + 1 == nth
@@ -1238,7 +1238,8 @@ def test_a_stop_taken_back_while_the_guard_works_leaves_nothing_behind(
 
     def up(names: list[str], images: dict[str, str]) -> None:
         if "publish" in names:
-            beside.append(deploy.parse_roles((machine.tree / "deploy/prod.lock").read_text()))
+            lock = deploy.parse_roles((machine.tree / "deploy/prod.lock").read_text())
+            drills.append(lock.drill)
         ordinary(names, images)
 
     def merge(asked: int) -> None:
@@ -1250,7 +1251,7 @@ def test_a_stop_taken_back_while_the_guard_works_leaves_nothing_behind(
     machine.wait_for_the_guard = works  # type: ignore[method-assign]
     machine.up = up  # type: ignore[method-assign]
     assert machine.one_pass() == 0
-    assert beside and all(lock.drill is None for lock in beside)
+    assert drills and not any(drills)
     assert machine.release() == {"two"} and machine.state()["failed"] == ""
 
 
