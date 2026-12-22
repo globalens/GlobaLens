@@ -33,6 +33,7 @@ test("the count range uses only the shared entries, including all timestamps in 
 test("a range names both days and whose clock it is, and one day only once", () => {
   const at = (day:number, hour:number, minute = 0) => Date.UTC(2026,10,day,hour,minute);
   expect(formatCollectionRange(at(9,23),at(10,15,45),"UTC")).toBe("9 Nov 23:00 to 10 Nov 15:45, your time");
+  expect(formatCollectionRange(at(10,0),at(10,0),"UTC")).toBe("10 Nov 00:00, your time");
   expect(formatCollectionRange(at(10,0),at(10,23,45),"UTC")).toBe("10 Nov 00:00 to 23:45, your time");
   expect(formatCollectionRange(at(10,0),at(10,23,45),"Europe/Kyiv")).toBe("10 Nov 02:00 to 11 Nov 01:45, your time");
 });

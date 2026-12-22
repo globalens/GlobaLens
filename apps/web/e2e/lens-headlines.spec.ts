@@ -77,7 +77,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
   const countScope = list.getByText(/Reports that name only a country, state or region/);
-  await expect(countScope).toContainText(/30 Nov.* 2:00/);
+  await expect(countScope).toContainText(/30 Nov 02:00, your time/);
   const readCount = reads.length;
   const sheet = await openAbout(page);
   await expect(sheet.getByText("1 more name only the country or region.")).toBeVisible();

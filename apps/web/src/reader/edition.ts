@@ -36,11 +36,14 @@ export function collectionRange(edition:Edition, latest:number, firstHour?:numbe
   return formatCollectionRange(start,end);
 }
 
-/** "9 Nov 23:00 to 10 Nov 15:45, your time". The second day is named only when it is another one. */
+/** "9 Nov 23:00 to 10 Nov 15:45, your time". The second day is named only when it is another one,
+ * and a single quarter-hour is one time. */
 export function formatCollectionRange(start:number, end:number, timeZone?:string) {
-  return copy.range.replace("{from}", formatMoment(start,timeZone))
-    .replace("{to}", formatClock(end,start,timeZone)).replace("{zone}", copy.yourTime);
+  const from = formatMoment(start,timeZone);
+  return (start === end ? from : copy.range.replace("{from}", from).replace("{to}", formatClock(end,start,timeZone)))
+    + IN_YOUR_TIME;
 }
+export const IN_YOUR_TIME = ", " + copy.yourTime;
 
 /** Bounds of the shared entries used for counts. Their timestamps may have gaps. */
 export function countCollectionRange(entries: readonly {stamps: readonly string[]}[], shared = entries.length) {

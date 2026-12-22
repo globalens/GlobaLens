@@ -51,6 +51,8 @@
     padding-inline: 4px;
     overflow-wrap: anywhere;
   }
+  /* Two short tags share a line. The button's name still says whose time it is. */
+  .zone { display: none; }
 }
 
 /* The lead has a line of its own, and so has a story of the place that no other one stands beside. */
