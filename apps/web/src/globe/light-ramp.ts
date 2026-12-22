@@ -31,33 +31,51 @@ export function lightLevel(reports: number, most: number): number {
   return Math.min(1, Math.log1p(Math.max(0, reports)) / Math.log1p(Math.max(most, QUIET_WINDOW)));
 }
 
-/** How crowded a window is, from 0 for a hundred places or fewer to 1 for ten thousand. */
-export const crowding = (places: number) => Math.max(0, Math.min(1, Math.log10(Math.max(1, places)) / 2 - 1));
+/** Pixels from a place to the next one: below the first there is no room for a clear dot, from the second there is. */
+const TIGHT = 2, ROOMY = 7;
+/** Radius of the globe in pixels, at the zoom at which the equator would be as large as the ground on screen. */
+export const globePixels = (scale: number) => 512 * 2 ** scale / (2 * Math.PI);
+/** How clear a place may be, from 0 to 1. `room` is its distance to the next place in radians (place-room.ts). */
+export const clarity = (room: number, scale: number) => Math.max(0, Math.min(1, (room * globePixels(scale) - TIGHT) / (ROOMY - TIGHT)));
+
+/** A lonely place starts this far up the colours, so one report still shows on the dark map. */
+const LONELY = 0.42;
+
+/** The light of a level where places crowd each other, and where each has room. */
+function ends(level: number): [crowded: Light, clear: Light] {
+  const color = (at: number) => {
+    const [from, to, t] = at < MIDDLE ? [0, 1, at / MIDDLE] as const : [1, 2, (at - MIDDLE) / (1 - MIDDLE)] as const;
+    const channel = (i: number) => mix(stops[from]?.[i] ?? 0, stops[to]?.[i] ?? 0, t);
+    return [channel(0), channel(1), channel(2)] as const;
+  };
+  const glow = 0.66 * level ** 1.3;
+  return [
+    {color:color(level), alpha:mix(0.16, 1, level ** 1.1), core:mix(0.55, 2.8, level ** 1.6), halo:mix(1.5, 20, level ** 1.7), glow},
+    {color:color(mix(LONELY, 1, level)), alpha:mix(0.92, 1, level), core:mix(1.5, 5.4, level ** 1.6), halo:mix(1.5, 38, level ** 1.7), glow},
+  ];
+}
 
 /**
- * The light of a level. `scale` is the zoom at which the equator would be as large as the ground on
- * screen. From far away in a crowded window a single report is a faint speck, so that a thousand of
- * them in Western Europe still leave its capitals standing out. Closer in, or in a window with few
- * places, each one is a clear dot.
+ * The light of a level. Where thousands of places touch, a single report is a faint speck, so that
+ * the capitals of Western Europe still stand out. A place with room around it is a clear dot, even
+ * with one report. The two are mixed by how clear the place may be, never by its reports.
+ * A place becomes visible sooner than it grows, so a loose group shows as separate dots.
  */
-export function lightAt(level: number, scale: number, crowd: number): Light {
-  const near = Math.max(1 - crowd, Math.min(1, (scale - 1.2) / 4.3));
-  const [from, to, t] = level < MIDDLE ? [0, 1, level / MIDDLE] as const : [1, 2, (level - MIDDLE) / (1 - MIDDLE)] as const;
-  const channel = (i: number) => mix(stops[from]?.[i] ?? 0, stops[to]?.[i] ?? 0, t);
+export function lightAt(level: number, clear: number): Light {
+  const [a, b] = ends(level);
+  const seen = Math.sqrt(clear);
   return {
-    color: [channel(0), channel(1), channel(2)],
-    alpha: mix(mix(0.16, 0.85, near), 1, level ** mix(1.1, 0.8, near)),
-    core: mix(mix(0.55, 1.5, near), mix(2.8, 5.4, near), level ** 1.6),
-    halo: mix(1.5, mix(20, 38, near), level ** 1.7),
-    glow: 0.66 * level ** 1.3,
+    color:[mix(a.color[0], b.color[0], seen), mix(a.color[1], b.color[1], seen), mix(a.color[2], b.color[2], seen)],
+    alpha:mix(a.alpha, b.alpha, seen), core:mix(a.core, b.core, clear), halo:mix(a.halo, b.halo, clear), glow:mix(a.glow, b.glow, clear),
   };
 }
 
-export function lightRamp(scale: number, crowd: number): Float32Array {
-  const ramp = new Float32Array(LIGHT_STEPS * LIGHT_STRIDE);
-  for (let step = 0; step < LIGHT_STEPS; step++) {
-    const {color, alpha, core, halo, glow} = lightAt(step / (LIGHT_STEPS - 1), scale, crowd);
-    ramp.set([...color, alpha, core, halo, glow, 0], step * LIGHT_STRIDE);
-  }
+/** Both ends of the ramp, for the shader to mix: first the crowded one, then the clear one. */
+export function lightRamp(): Float32Array {
+  const ramp = new Float32Array(2 * LIGHT_STEPS * LIGHT_STRIDE);
+  for (let step = 0; step < LIGHT_STEPS; step++) ends(step / (LIGHT_STEPS - 1)).forEach(({color, alpha, core, halo, glow}, end) => {
+    ramp.set([...color, alpha, core, halo, glow, 0], (end * LIGHT_STEPS + step) * LIGHT_STRIDE);
+  });
   return ramp;
 }
+export const CLARITY_PIXELS = [TIGHT, ROOMY] as const;

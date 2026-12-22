@@ -65,11 +65,13 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const atRest = webgl === "ready" && !moving && !flying;
   useSettleMoment(list, area || topic || !atRest ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
-  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
+  // The view that the rows on the page belong to. Another hour of it keeps them until it has its own.
+  const shownCap = useRef<LensCap | null>(null);
+  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal; hold: boolean} | null>(null);
   useLayoutEffect(() => {
     displayed.current = display;
     if (motion.current) {
-      finishRows(list.current, motion.current.positions, motion.current.signal);
+      finishRows(list.current, motion.current.positions, motion.current.signal, motion.current.hold);
       motion.current = null;
     }
   }, [display]);
@@ -79,15 +81,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     selection.busy = true;
     setStatus("busy");
     try {
-      const next = await selection.query.next(selection.abort.signal);
+      const hold = shownCap.current === cap && displayed.current.length > 0;
+      let next = await selection.query.next(selection.abort.signal);
+      // A replayed hour may need several reads before its first headline.
+      while (hold && next.more && !next.rows.length) next = await selection.query.next(selection.abort.signal);
       if (!selection.abort.signal.aborted) {
         const signal = selection.abort.signal;
-        // An incomplete first batch has no current rows yet. Clear the previous view as
+        // An incomplete first batch has no current rows yet. Clear another view's rows as
         // soon as that result arrives; keep motion only when there is a replacement ranking.
         const positions = next.more && !next.rows.length ? null :
-          await prepareRows(list.current, displayed.current, next.rows, signal);
+          await prepareRows(list.current, displayed.current, next.rows, signal, hold);
         if (signal.aborted) return;
-        motion.current = positions ? {positions, signal} : null;
+        motion.current = positions ? {positions, signal, hold} : null;
+        shownCap.current = cap;
         setPage(next);
         if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
         setClock(Date.now());
@@ -104,7 +110,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }
 
   useEffect(() => {
-    if (topic && !area) { setPage(null); setTopicPage(null); }
+    if (topic && !area) { if (shownCap.current !== cap) setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {

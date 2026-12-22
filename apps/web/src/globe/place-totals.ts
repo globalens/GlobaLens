@@ -1,5 +1,6 @@
 // One light per place. A window holds up to 300,000 reports, but far fewer places.
 import { vectorsFor, type CoverageEntry } from "./coverage";
+import { placeRoom } from "./place-room";
 
 export interface PlaceTotals {
   /** Every place's exact quantized position, as one number. */
@@ -7,6 +8,8 @@ export interface PlaceTotals {
   reports: Uint32Array;
   /** Unit vectors, in the frame that the Lens cap uses. */
   vectors: Float32Array;
+  /** Distance from each place to the next one, in radians. */
+  room: Float32Array;
   /** Where to find one report of each place: its entry and its row there. */
   entry: Uint16Array;
   row: Uint32Array;
@@ -37,6 +40,6 @@ export function totalPlaces(entries: readonly CoverageEntry[], language: number 
     vectors.set(vectorsFor(entries[entry[place] as number] as CoverageEntry).subarray(from, from + 3), 3 * place);
     most = Math.max(most, reports[place] as number);
   }
-  return {keys:Float64Array.from(keys), reports:Uint32Array.from(reports), vectors,
+  return {keys:Float64Array.from(keys), reports:Uint32Array.from(reports), vectors, room:placeRoom(vectors),
     entry:Uint16Array.from(entry), row:Uint32Array.from(row), most};
 }

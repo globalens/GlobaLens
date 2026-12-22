@@ -13,7 +13,7 @@ import {Instrument, type InstrumentHandle} from "../lens/instrument";
 import {areaGroups} from "../lens/areas";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
-import { EARTH_RADIUS_KM } from "./geometry";
+import { EARTH_RADIUS_KM, readableKm } from "./geometry";
 import { formatCoordinates } from "./news-point";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
@@ -168,7 +168,7 @@ export function GlobeStage() {
         </div>
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
-          <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
+          <span aria-label={strings.globe.radius}>{`≈ ${readableKm(camera.radiusKm)} km`}</span>
           <small>{strings.globe.auto}</small>
         </div>}
         {webgl === "ready" && camera && <div className={styles.zoom} role="group" aria-label={strings.globe.zoom}>

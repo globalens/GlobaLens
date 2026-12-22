@@ -3,7 +3,7 @@ import type { LensCap } from "@globalens/lens/cap";
 import type { Map as LibreMap } from "maplibre-gl";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { createLightLayer, FLOATS_PER_PLACE, groundScale } from "./light-layer";
-import { crowding, lightAt, lightLevel } from "./light-ramp";
+import { clarity, lightAt, lightLevel } from "./light-ramp";
 import { coordinatesAt } from "./news-point";
 import { swell } from "./settle-moment";
 import { totalPlaces, type PlaceTotals } from "./place-totals";
@@ -23,22 +23,23 @@ export function lightBuffer(shown: Float32Array, shownKeys: Float64Array, t: num
     if (t < 1 || (shown[at + PRESENCE + 2] as number) > 0) before.set(key, at);
   });
   const levelAt = (at: number) => (shown[at + 5] as number) + ((shown[at + 7] as number) - (shown[at + 5] as number)) * t;
+  const roomAt = (at: number) => (shown[at + 9] as number) + ((shown[at + 10] as number) - (shown[at + 9] as number)) * t;
   const presenceAt = (at: number) => (shown[at + PRESENCE] as number) + ((shown[at + PRESENCE + 2] as number) - (shown[at + PRESENCE] as number)) * t;
   const buffer: number[] = [], keys: number[] = [];
   totals.keys.forEach((key, place) => {
     const x = totals.vectors[3 * place] as number, y = totals.vectors[3 * place + 1] as number, z = totals.vectors[3 * place + 2] as number;
-    const level = lightLevel(totals.reports[place] as number, totals.most);
+    const level = lightLevel(totals.reports[place] as number, totals.most), room = totals.room[place] as number;
     const at = before.get(key);
     before.delete(key);
     keys.push(key);
     // Web Mercator from 0 to 1. Its ends are at 85° of latitude, where the flat map stops too.
     buffer.push(Math.atan2(y, x) / (2 * Math.PI) + 0.5, 0.5 - Math.atanh(Math.max(-0.99627, Math.min(0.99627, z))) / (2 * Math.PI),
-      x, y, z, at === undefined ? level : levelAt(at), at === undefined ? 0 : presenceAt(at), level, 1);
+      x, y, z, at === undefined ? level : levelAt(at), at === undefined ? 0 : presenceAt(at), level, 1, at === undefined ? room : roomAt(at), room);
   });
   for (const [key, at] of before) {
     keys.push(key);
-    const level = levelAt(at);
-    buffer.push(...shown.subarray(at, at + 5), level, presenceAt(at), level, 0);
+    const level = levelAt(at), room = roomAt(at);
+    buffer.push(...shown.subarray(at, at + 5), level, presenceAt(at), level, 0, room, room);
   }
   return {buffer:Float32Array.from(buffer), keys:Float64Array.from(keys)};
 }
@@ -50,7 +51,6 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
   let buffer = new Float32Array(), keys = new Float64Array();
   let waiting: Float32Array | null = null;
   let since = -Infinity;
-  let crowd = {from:0, to:0};
   let cap: [number, number, number, number] = [0, 0, 0, 0];
   let answering = [0, 0, 0] as [number, number, number];
   let answeredAt = -Infinity;
@@ -58,11 +58,9 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
     const t = Math.min(1, Math.max(0, (performance.now() - since) / CROSSFADE_MS));
     return t * t * (3 - 2 * t);
   };
-  const crowdNow = () => crowd.from + (crowd.to - crowd.from) * progress();
   map.addLayer(createLightLayer(LAYER, map, {
     upload() { const next = waiting; waiting = null; return next; },
     cap: () => cap,
-    crowd: crowdNow,
     answer: () => [...answering, swell(performance.now() - answeredAt)],
     progress,
   }), "graticule");
@@ -71,14 +69,12 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
     draw(next: readonly CoverageEntry[], lens: LensCap, selected: number | null) {
       cap = [...lens.center, lens.chordSquared];
       if (next !== entries || selected !== language) {
-        const before = progress(), crowded = crowdNow(), first = keys.length === 0;
+        const before = progress();
         entries = next;
         language = selected;
         totals = totalPlaces(next, selected);
         ({buffer, keys} = lightBuffer(buffer, keys, before, totals));
         waiting = buffer;
-        const target = crowding(totals.keys.length);
-        crowd = {from:first ? target : crowded, to:target};
         since = still() ? -Infinity : performance.now();
       }
       map.triggerRepaint();
@@ -98,7 +94,7 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
       if (!totals?.keys.length || !entries) return null;
       const {lng, lat} = map.unproject([x, y]);
       const scale = groundScale(map.getZoom(), map.getCenter().lat);
-      const reach = radius + lightAt(1, scale, crowd.to).core;
+      const reach = radius + lightAt(1, 1).core;
       // The ground covered by `reach`, with room for its foreshortening near the edge of the globe.
       const chord = 4 * reach * 2 * Math.PI / (512 * 2 ** scale);
       const across = Math.cos(lat * Math.PI / 180);
@@ -109,7 +105,8 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
         if (dx * dx + dy * dy + dz * dz > chord * chord) continue;
         const {longitude, latitude} = coordinatesAt(totals.vectors, place);
         const at = map.project([longitude + 360 * Math.round((lng - longitude) / 360), latitude]);
-        const edge = Math.hypot(at.x - x, at.y - y) - lightAt(lightLevel(totals.reports[place] as number, totals.most), scale, crowd.to).core;
+        const light = lightAt(lightLevel(totals.reports[place] as number, totals.most), clarity(totals.room[place] as number, scale));
+        const edge = Math.hypot(at.x - x, at.y - y) - light.core;
         if (edge < nearest) { nearest = edge; best = place; }
       }
       const entry = entries[totals.entry[best] ?? -1];

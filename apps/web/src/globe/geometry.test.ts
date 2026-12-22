@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-import { GLOBE_IMAGE_SCALE, globeRadiusPx, RING_PX, RING_TO_RADIUS, zoomForLimb } from "./geometry";
+import { GLOBE_IMAGE_SCALE, globeRadiusPx, readableKm, RING_PX, RING_TO_RADIUS, zoomForLimb } from "./geometry";
 
 const css = readFileSync(new URL("./stage.module.css", import.meta.url), "utf8");
 
@@ -24,4 +24,9 @@ test("the map's zoom gives its globe the placeholder's outline, whatever the lat
       expect(focal * sphere / Math.sqrt((focal + sphere) ** 2 - sphere ** 2)).toBeCloseTo(limb, 6);
     }
   }
+});
+
+test("a radius reads as a round number", () => {
+  expect([1, 1.4, 87.6, 99.7, 150, 222, 899.6, 996, 2516.4, 3000].map(readableKm))
+    .toEqual(["1", "1", "88", "100", "150", "220", "900", "1,000", "2,500", "3,000"]);
 });

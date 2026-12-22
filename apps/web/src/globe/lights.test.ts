@@ -9,12 +9,13 @@ import type { PlaceTotals } from "./place-totals";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-const totals = (places: [key: number, reports: number][]): PlaceTotals => ({
+const totals = (places: [key: number, reports: number][], room = 0.5): PlaceTotals => ({
   keys:Float64Array.from(places, p => p[0]), reports:Uint32Array.from(places, p => p[1]),
   vectors:Float32Array.from(places.flatMap(() => [1, 0, 0])), entry:new Uint16Array(places.length), row:new Uint32Array(places.length),
-  most:Math.max(0, ...places.map(p => p[1])),
+  room:new Float32Array(places.length).fill(room), most:Math.max(0, ...places.map(p => p[1])),
 });
-const change = (buffer: Float32Array, place: number) => [...buffer.subarray(place * FLOATS_PER_PLACE + 5, (place + 1) * FLOATS_PER_PLACE)];
+const change = (buffer: Float32Array, place: number) => [...buffer.subarray(place * FLOATS_PER_PLACE + 5, place * FLOATS_PER_PLACE + 9)];
+const roomOf = (buffer: Float32Array, place: number) => [...buffer.subarray(place * FLOATS_PER_PLACE + 9, (place + 1) * FLOATS_PER_PLACE)];
 
 test("a place in both windows goes straight from one level to the next, and the others fade", () => {
   const first = lightBuffer(new Float32Array(), new Float64Array(), 1, totals([[1, 100], [2, 10]]));
@@ -33,6 +34,16 @@ test("a change in the middle of another starts from what is on screen", () => {
   const first = lightBuffer(new Float32Array(), new Float64Array(), 1, totals([[1, 100]]));
   const half = lightBuffer(first.buffer, first.keys, 0.5, totals([[1, 100]]));
   expect(change(half.buffer, 0)).toEqual([1, 0.5, 1, 1]);
+});
+
+test("when neighbours arrive, a place gives up its room gradually", () => {
+  const alone = lightBuffer(new Float32Array(), new Float64Array(), 1, totals([[1, 1]], 0.5));
+  expect(roomOf(alone.buffer, 0)).toEqual([0.5, 0.5]);
+  const crowded = lightBuffer(alone.buffer, alone.keys, 1, totals([[1, 1], [2, 1]], 0.25));
+  expect(roomOf(crowded.buffer, 0)).toEqual([0.5, 0.25]);
+  const half = lightBuffer(crowded.buffer, crowded.keys, 0.5, totals([[2, 1]], 0.25));
+  // The place that leaves keeps the room it had on screen.
+  expect(roomOf(half.buffer, 1)).toEqual([0.375, 0.375]);
 });
 
 const entry = {ref:{key:"one", rows:2}, data:{points:{x:Int16Array.of(32767, 0), y:Int16Array.of(0, 32767), z:Int16Array.of(0, 0), lang:Uint16Array.of(0, 1)}}} as unknown as CoverageEntry;

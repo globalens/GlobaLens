@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { ATTENTION, crowding, LIGHT_STEPS, LIGHT_STRIDE, lightAt, lightLevel, lightRamp } from "./light-ramp";
+import { ATTENTION, clarity, LIGHT_STEPS, LIGHT_STRIDE, lightAt, lightLevel, lightRamp } from "./light-ramp";
 
 const counts = [0, 1, 2, 3, 5, 9, 19, 60, 129, 1000, 5395, 10302];
 
-test("more reports never look smaller or dimmer, at any distance", () => {
-  for (const crowd of [0, 0.5, 1]) for (const most of [1, 40, 10302]) for (let scale = -1; scale <= 17; scale += 0.25) {
-    let last = lightAt(0, scale, crowd);
+test("among places with the same room, more reports never look smaller or dimmer", () => {
+  for (let clear = 0; clear <= 1; clear += 0.125) for (const most of [1, 40, 10302]) {
+    let last = lightAt(0, clear);
     for (const count of counts.filter(count => count <= most)) {
-      const light = lightAt(lightLevel(count, most), scale, crowd);
+      const light = lightAt(lightLevel(count, most), clear);
       for (const part of ["alpha", "core", "halo", "glow"] as const) expect(light[part]).toBeGreaterThanOrEqual(last[part]);
       light.color.forEach((value, i) => { expect(value).toBeGreaterThanOrEqual((last.color[i] ?? 0) - 1e-9); });
       last = light;
@@ -16,12 +16,11 @@ test("more reports never look smaller or dimmer, at any distance", () => {
   }
 });
 
-test("the table the shader reads rises in every column", () => {
-  for (const crowd of [0, 1]) for (const scale of [0, 1.6, 3, 6, 12]) {
-    const ramp = lightRamp(scale, crowd);
-    for (let i = LIGHT_STRIDE; i < LIGHT_STEPS * LIGHT_STRIDE; i++)
-      expect(ramp[i]).toBeGreaterThanOrEqual((ramp[i - LIGHT_STRIDE] ?? 0) - 1e-6);
-  }
+test("both tables the shader reads rise in every column", () => {
+  const ramp = lightRamp(), table = LIGHT_STEPS * LIGHT_STRIDE;
+  expect(ramp).toHaveLength(2 * table);
+  for (const start of [0, table]) for (let i = start + LIGHT_STRIDE; i < start + table; i++)
+    expect(ramp[i]).toBeGreaterThanOrEqual((ramp[i - LIGHT_STRIDE] ?? 0) - 1e-6);
 });
 
 test("the brightest place is the most covered one, and a quiet window has no false capital", () => {
@@ -30,11 +29,20 @@ test("the brightest place is the most covered one, and a quiet window has no fal
   expect(lightLevel(2, 2)).toBeLessThan(0.4);
 });
 
-test("a single report is a clear dot in a quiet window and a faint speck in a crowded one", () => {
-  const far = 1.6;
-  expect(lightAt(lightLevel(1, 1), far, crowding(3)).alpha).toBeGreaterThan(0.8);
-  expect(lightAt(lightLevel(1, 10302), far, crowding(17_708)).alpha).toBeLessThan(0.35);
-  expect([crowding(0), crowding(100), crowding(1000), crowding(10_000), crowding(300_000)]).toEqual([0, 0, 0.5, 1, 1]);
+test("a single report is a clear dot where it has room and a faint speck where places crowd", () => {
+  const one = lightLevel(1, 10302);
+  expect(lightAt(one, 1).alpha).toBeGreaterThan(0.9);
+  expect(lightAt(one, 1).core).toBeGreaterThanOrEqual(1.5);
+  expect(lightAt(one, 0).alpha).toBeLessThan(0.35);
+});
+
+test("a place gets clearer as the map comes closer", () => {
+  const near = [1.6, 3, 5, 8].map(scale => clarity(0.002, scale));
+  expect(near[0]).toBe(0);
+  expect(near.at(-1)).toBe(1);
+  near.reduce((far, close) => { expect(close).toBeGreaterThanOrEqual(far); return close; });
+  // Nothing within 450 km, in the opening view.
+  expect(clarity(0.07, 1.6)).toBe(1);
 });
 
 test("the ramp uses the design system's attention colours", () => {

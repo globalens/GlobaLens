@@ -1,4 +1,5 @@
 import {expect, test, type Page} from "@playwright/test";
+import {readableKm} from "../src/globe/geometry";
 import {withoutWebGL2} from "./support";
 
 async function share(page: Page) {
@@ -38,7 +39,8 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   await page.goto(laptop.href);
   await expect(pin).toBeVisible();
   await expect(centre).toHaveText(/20\.00° N\s+28\.10° E/);
-  await expect(radius).toHaveText("≈ 222 km");
+  await expect(radius).toHaveText("≈ 220 km");
+  await expect(newspaper.getByText("Places mentioned within 220 km")).toBeVisible();
   await expect(headline).toHaveCount(1);
   await expect(newspaper.getByText("+1 copy · 2 outlets")).toBeVisible();
   const phone = await share(page);
@@ -55,16 +57,23 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
     history.pushState({}, "", url);
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, laptop.href);
-  await expect(radius).toHaveText("≈ 222 km");
+  await expect(radius).toHaveText("≈ 220 km");
   await expect(headline).toHaveCount(1);
   await page.goBack();
-  await expect(radius).toHaveText(`≈ ${Math.round(zoomed)} km`);
+  await expect(radius).toHaveText(`≈ ${readableKm(zoomed)} km`);
   await expect(headline).toHaveCount(0);
 });
 
 test("a static reader uses the shared radius to select nearby headlines", async ({page}) => {
   await withoutWebGL2(page);
   await page.goto("/?ll=20,28.1&z=5&r=222");
-  await expect(page.getByText("Showing reports that mention places within 222 km of the shared coordinates.")).toBeVisible();
+  await expect(page.getByText("Showing reports that mention places within 220 km of the shared coordinates.")).toBeVisible();
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
+
+test("the radius reads as a round number while the shared link keeps the exact one", async ({page}) => {
+  await page.goto("/?ll=20,30&r=2516.4");
+  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 2,500 km");
+  await expect(page.getByText("Places mentioned within 2,500 km")).toBeVisible();
+  expect(Number((await share(page)).searchParams.get("r"))).toBeCloseTo(2516.4, 1);
 });

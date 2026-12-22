@@ -326,3 +326,55 @@ test("replay keeps each hour's lights and headlines until the next hour is ready
   await expect(story).toBeAttached();
   expect(await page.evaluate(() => (window as unknown as {__empty:number}).__empty)).toBe(0);
 });
+
+test("replay keeps the last hour's headlines while the next hour needs a second read", async ({page}) => {
+  const root = new URL("./fixtures/lens-feed/", import.meta.url);
+  const read = (name: string) => readFileSync(new URL(name, root));
+  const pointer = JSON.parse(read("now.json").toString()), manifest = JSON.parse(read(pointer.manifest).toString());
+  await page.clock.setFixedTime(new Date("2026-11-30T09:10:00Z"));
+  const unit = manifest.open[0], title = unit.titles.cells["31"], stamp = "2026-11-30T07:00:00Z";
+  const hourly = (fill: string, ending: string) => `live/dt=2026-11-30/hour/${fill.repeat(32)}.${ending}`;
+  // An index that fills the first read to within a few bytes, so the headlines come with the second one.
+  const index = JSON.stringify({v:1, cells:{"31":{...title, key:hourly("b", "arrow")}}, country:null}).padEnd(249_995, " ");
+  const hours = JSON.stringify({v:1, cut:stamp, hours:[{hour:stamp, stamps:{english:[stamp]},
+    points:{...unit.points, key:hourly("a", "arrow")}, titles:{key:hourly("c", "json"), bytes:index.length, rows:0}}]});
+  const name = (body: string) => "live/dt=2026-11-30/manifest/" + createHash("sha256").update(body).digest("hex").slice(0, 32) + ".json";
+  const body = JSON.stringify({...manifest, hour:name(hours), open:[{...unit, stamp:"2026-11-30T06:00:00Z"}], written_at:stamp});
+  const serve = (key: string, contentType: string, content: string | Buffer) =>
+    page.route("**/data/" + key, route => route.fulfill({contentType, body:content}));
+  await serve(name(body), "application/json", body);
+  await serve(name(hours), "application/json", hours);
+  await serve("now.json", "application/json", JSON.stringify({...pointer, manifest:name(body), written_at:stamp, streams:{...pointer.streams, english:{stamp, listed_at:stamp}}}));
+  await serve(hourly("a", "arrow"), "application/octet-stream", read(unit.points.key));
+  await serve(hourly("c", "json"), "application/json", index);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ranges: string[] = [];
+  await page.route("**/data/" + hourly("b", "arrow"), async route => {
+    const range = route.request().headers()["range"] ?? "";
+    ranges.push(range);
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? [];
+    if (Number(from) > 0) await gate;
+    const all = read(title.key);
+    await route.fulfill({status:206, contentType:"application/octet-stream", body:all.subarray(Number(from), Number(to) + 1),
+      headers:{"Content-Range":`bytes ${from}-${to}/${all.length}`}});
+  });
+  await openMap(page, "/?ll=20,30&at=2026-11-30T06&span=1");
+  const story = page.getByRole("link", {name:"Synthetic city dispatch"});
+  await expect(story).toBeAttached();
+  await page.evaluate(() => {
+    let empty = 0;
+    new MutationObserver(() => { if (!document.querySelector("#reader-headlines li a")) empty++; })
+      .observe(document.body, {childList:true, subtree:true});
+    Object.defineProperty(window, "__empty", {get:() => empty});
+  });
+  await page.getByRole("button", {name:"Timeline", exact:true}).click();
+  await page.getByRole("button", {name:"Next hour", exact:true}).click();
+  await expect(page).toHaveURL(/at=2026-11-30T07/);
+  await expect.poll(() => ranges.length).toBe(2);
+  await expect(story).toBeAttached();
+  release();
+  await expect(page.locator('#reader-headlines [aria-busy="true"]')).toHaveCount(0);
+  await expect(story).toBeAttached();
+  expect(await page.evaluate(() => (window as unknown as {__empty:number}).__empty)).toBe(0);
+});

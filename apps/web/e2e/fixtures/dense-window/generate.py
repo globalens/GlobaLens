@@ -11,7 +11,9 @@ The browser server runs it into each run's temporary data directory, so no shard
 
 The immutable objects go under live/ and the pointer to dense-window/now.json. A second, small
 window in light-ladder/now.json has one place each with 1, 10, 100 and 1,000 reports, for the check
-that a more covered place is never drawn dimmer (city-lights.spec.ts).
+that a more covered place is never drawn dimmer (city-lights.spec.ts). A third window in
+lonely-village/now.json has a crowd of 12,000 places around a capital, and one village with a single
+report an ocean away, for the check that the crowd never hides the village.
 """
 
 import math
@@ -31,6 +33,8 @@ OUTLETS = 512
 # Four places in the open South Atlantic, away from labels and the 15-degree grid.
 LADDER = [(-27.0, 1), (-19.0, 10), (-11.0, 100), (-3.0, 1000)]
 LADDER_LATITUDE = -22.0
+VILLAGE = (-19.0, LADDER_LATITUDE)
+CROWD = 12_000
 LANGUAGES = ["eng", "ara", "hin", "tha", "jpn", "heb"]
 
 
@@ -50,6 +54,16 @@ def coordinates(rows: int) -> list[tuple[float, float]]:
         else:
             points.append((random() * 360 - 180, math.degrees(math.asin(random() * 2 - 1))))
     return points
+
+
+def crowd_and_village() -> list[tuple[float, float]]:
+    """A crowd within 12 degrees of 30° E, 20° N, a capital in it, and the village far away."""
+    side = math.ceil(math.sqrt(CROWD))
+    crowd = [
+        (30 + 24 * (n % side / side - 0.5), 20 + 24 * (n // side / side - 0.5))
+        for n in range(CROWD)
+    ]
+    return [*crowd, *([(30.0, 20.0)] * 1000), VILLAGE]
 
 
 def source_row(number: int, code: str, longitude: float, latitude: float) -> bytes:
@@ -101,6 +115,7 @@ def main(out: Path) -> None:
     write_window(out, "dense-window", coordinates(ROWS))
     ladder = [(longitude, LADDER_LATITUDE) for longitude, reports in LADDER for _ in range(reports)]
     write_window(out, "light-ladder", ladder)
+    write_window(out, "lonely-village", crowd_and_village())
 
 
 if __name__ == "__main__":

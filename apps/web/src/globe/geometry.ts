@@ -8,6 +8,11 @@
 export const EARTH_RADIUS_KM = 6371;
 export const MIN_APERTURE_KM = 1;
 export const MAX_APERTURE_KM = 3000;
+/** A radius as people read it: two figures from 100 km up. Counting and shared links keep the exact one. */
+export function readableKm(km: number): string {
+  const step = km < 100 ? 1 : km < 1000 ? 10 : 100;
+  return (Math.round(km / step) * step).toLocaleString("en-US");
+}
 /** A place search covers the same metropolitan area on every screen. */
 export const SEARCH_RADIUS_KM = 150;
 
