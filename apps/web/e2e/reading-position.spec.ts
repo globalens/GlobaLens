@@ -220,7 +220,7 @@ for (const [topic,answer] of [["nothing-like-this","No matching headlines in thi
 
 test("after a click on the live globe, the place in the list belongs to the new area", async ({page,isMobile}) => {
   test.skip(isMobile,"a full drawer covers the globe on a phone");
-  const {title,before} = await readTo26(page,isMobile);
+  const {title} = await readTo26(page,isMobile);
   const globe = page.getByRole("region",{name:"Interactive globe"});
   const box = await globe.boundingBox();
   if (!box) throw new Error("no globe");
@@ -231,6 +231,8 @@ test("after a click on the live globe, the place in the list belongs to the new 
     const {area} = (history.state as {glListPlace?:{area?:string}} | null)?.glListPlace ?? {};
     return area?.split("/")[0] === new URLSearchParams(location.search).get("ll");
   })).toBe(true);
+  // The new area can order its headlines differently, so the row is measured where it stands now.
+  const before = await top(page,title);
   await page.reload();
   await expect(list(page).getByRole("link",{name:title,exact:true})).toBeInViewport();
   await expect.poll(async () => Math.abs(await top(page,title) - before)).toBeLessThan(2);
