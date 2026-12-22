@@ -21,7 +21,7 @@ After this, a merged change under `infra/` is applied by GitHub Actions. How and
 
    | | `infrastructure-plan` | `production` |
    |---|---|---|
-   | Required reviewers | **You.** A pull request's own code runs beside these keys, so you look first | None: merging is the approval. Add yourself if you want a second look at each stack |
+   | Required reviewers | **You.** A pull request's own code runs beside these keys, so you look first. The workflow makes no plan without this | None: merging is the approval. Add yourself if you want a second look at each stack |
    | Deployment branches | No restriction | Selected branches: `main` only |
    | `INFRA_CLOUDFLARE_TOKEN` | the Plan token | the Apply token |
    | `INFRA_STATE_KEY_ID`, `INFRA_STATE_KEY_SECRET` | the Plan R2 token's two halves | the Apply R2 token's two halves |
@@ -35,7 +35,7 @@ After this, a merged change under `infra/` is applied by GitHub Actions. How and
 
 ## Every change after that
 
-1. Open the pull request. The run waits for you: read the changed files, then approve. The plan of every stack appears in the run's summary.
+1. Open the pull request. The run waits for you: read what it changes under `.github/` and `infra/`, then approve. The plan of every stack appears in the run's summary.
 2. Read the plan. Merge if it says what you want.
 3. The merge applies it, one stack after another. The run's summary says what was done.
 
