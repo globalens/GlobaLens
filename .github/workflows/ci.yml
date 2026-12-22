@@ -4,8 +4,8 @@
 # fails if any of them failed, was cancelled or was skipped. A new job in this file must be added to its
 # `needs` (.github/tests/test_workflows.py checks that, and the other rules of this file).
 #
-# The x64 check also builds the site and enforces its export budgets. The browser suite opens the same
-# build in Chrome, in four parts on four machines (ADR-0011, "The browser suite runs in parts").
+# The x64 check also builds the site and enforces its export budgets. The browser suite runs in four
+# parts on four machines, each on its own checked build (ADR-0011, "The browser suite runs in parts").
 name: ci
 
 on:
@@ -90,18 +90,24 @@ jobs:
       - name: Build the static site and check its headers, scripts, fonts and size budgets
         run: mise run web:check
 
-      # One line that must read the same in this job and in the others of the run.
+      # Each job builds for itself, and two builds need not give the same bytes: the log says
+      # which files each one had.
       - name: Digest of the built site
         working-directory: apps/web/out
-        run: find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+        run: |
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "${RUNNER_TEMP}/site.sha256"
+          echo "::group::Each file"
+          cat "${RUNNER_TEMP}/site.sha256"
+          echo "::endgroup::"
+          sha256sum < "${RUNNER_TEMP}/site.sha256"
 
       - name: Verify the same export in the local Cloudflare Static Assets runtime
         run: mise exec -- pnpm --filter @globalens/web exec playwright test --config playwright.hosting.config.ts
 
   browser:
     # A quarter of the desktop and phone viewport suites, one worker per machine: the globe is
-    # drawn in software. Each part builds the site itself, which takes less time than waiting for
-    # another job's copy, and the same commit builds the same files (ADR-0011).
+    # drawn in software. Each part builds the site itself and checks it as `check` does, which
+    # takes less time than waiting for another job's copy (ADR-0011).
     name: browser suite, part ${{ matrix.part }} of ${{ strategy.job-total }}
     strategy:
       fail-fast: false
@@ -151,13 +157,19 @@ jobs:
       - name: Install the dependencies exactly as locked (pnpm --frozen-lockfile, uv sync --locked)
         run: mise run install
 
-      - name: Build the static site
-        run: mise run web:build
+      - name: Build the static site and check its headers, scripts, fonts and size budgets
+        run: mise run web:check
 
-      # One line that must read the same in this job and in the others of the run.
+      # Each job builds for itself, and two builds need not give the same bytes: the log says
+      # which files each one had.
       - name: Digest of the built site
         working-directory: apps/web/out
-        run: find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+        run: |
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "${RUNNER_TEMP}/site.sha256"
+          echo "::group::Each file"
+          cat "${RUNNER_TEMP}/site.sha256"
+          echo "::endgroup::"
+          sha256sum < "${RUNNER_TEMP}/site.sha256"
 
       - name: Run this part of the desktop and phone viewport suites against that export
         env:

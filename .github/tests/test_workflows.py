@@ -417,7 +417,7 @@ def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> Non
     assert browser["runs-on"] == "ubuntu-24.04" and "if" not in browser
     listed = steps(browser, "browser")
     commands = [str(step.get("run", "")).strip() for step in listed]
-    build = commands.index("mise run web:build")
+    build = commands.index("mise run web:check")  # each part tests an export that passed
     suite = commands.index(f'{pnpm} --workers=1 --shard="${{PART}}/${{PARTS}}"')
     assert build < suite
     env = mapping(listed[suite]["env"], "browser environment")
