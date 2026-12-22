@@ -48,11 +48,11 @@
 /* Beside the list on a tablet the heading is narrow, so the country takes its own line. */
 @media (min-width:768px) {
   .country { display: block; margin: 5px 0 0; font-size: 16px; line-height: 1.2; }
-  .comma { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .comma { display: none; }
 }
 @container newspaper (min-width: 0px) {
   .country { display: inline; margin: 0; font-size: max(.5em, 14px); line-height: 1; }
-  .comma { position: static; clip-path: none; }
+  .comma { display: inline; }
 }
 .grab { display:none; }
 .frozen { opacity: .72; }
@@ -217,15 +217,15 @@
   .place { --room: calc(100vw - 142px); min-height: 52px; margin: 0; }
   .town { display: block; height: 34px; align-content: end; line-height: 1.08; font-size: clamp(15px, calc(var(--room) / (var(--letters, 1) * .47)), 30px); }
   .country { display: block; margin: 0; font-size: 14px; line-height: 18px; }
-  .comma { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .comma { display: none; }
 }
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) { .place { --room: calc(var(--gl-landscape-sheet) - 40px); } }
 @media (max-width:359px) { .country { font-size: 13px; } }
 
 .backToMap { display:none; }
 @media (max-width:767px) and (orientation:portrait) {
-  .backToMap { display:block; position:absolute; z-index:1; inset-block-start:0; inset-inline-end:96px; min-height:44px;
-    padding:4px 16px 0; border:0; background:transparent; color:var(--color-text-2);
+  .backToMap { display:block; position:absolute; z-index:1; inset-block-start:8px; inset-inline-end:100px; min-height:32px;
+    padding:0 8px; border:0; background:transparent; color:var(--color-text-2);
     font:var(--type-caption); font-weight:600; cursor:pointer; }
   .backToMap:focus-visible { outline:2px solid var(--color-lens-500); outline-offset:-3px; }
 }

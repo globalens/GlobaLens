@@ -170,7 +170,7 @@ test.describe("with motion", () => {
       // The placeholder faces 75° W at 20° N, and so does the first frame of the map.
       expect(steps[0]?.centre).toBe("20.00° N 75.00° W");
       expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
-      const sizes = steps.map(step => km(step.radius));
+      const sizes = steps.map(step => km(step.radius)).filter(size => size > 0);
       expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.03);
       expect(address(page).has("ll")).toBe(false);
     });

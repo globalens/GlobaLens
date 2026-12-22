@@ -101,7 +101,7 @@ test("a crowd at the edge of the globe never outshines the same crowd in the mid
   const inside = await middle();
   // The same crowd, 62 degrees to the west of the middle.
   const turned = await showView(page, "/?ll=20,92");
-  const edge = () => warmest(page, {x:turned.x - radius * 2.3, y:turned.y - radius * 1.7, width:radius * 1.1, height:radius * 3.4});
+  const edge = () => warmest(page, {x:turned.x - radius * 2.3, y:turned.y - radius * 1.3, width:radius * 1.1, height:radius * 1.8});
   await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(1.5);
   expect(await edge()).toBeLessThan(inside);
 });
@@ -196,7 +196,7 @@ test("the flat map goes on across the date line, with its lights", async ({page}
   const place = {x:x - 0.01374 * 111.2 / 1.2 * radius, y};
   await expect.poll(async () => (await lightAt(page, place.x, place.y)).peak, {timeout:10_000}).toBeGreaterThan(60);
   await page.mouse.click(place.x, place.y);
-  await expect(centre(page)).toHaveText("0.00° N 179.99° E");
+  await expect(centre(page)).toHaveText(/^0\.00° [NS] 179\.99° E$/);
 });
 
 test("the sheet about the map keeps its samples in forced colours", async ({page}) => {

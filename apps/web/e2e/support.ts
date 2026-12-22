@@ -95,11 +95,13 @@ export async function warmPixelsAt(page: Page, x: number, y: number): Promise<nu
 
 /** The reading sheet and masthead may grow with text size. Their edges frame the visible globe. */
 export async function visibleMap(page: Page) {
-  const header = await page.locator("header").first().boundingBox();
+  const header = await page.getByRole("banner").boundingBox();
   const panel = await page.getByRole("complementary").boundingBox();
   const size = page.viewportSize();
   if (!header || !panel || !size) throw new Error("Expected the masthead, reader and viewport");
   const top = header.y + header.height;
+  // From 16:10 up the reader stands beside the map, not below it.
+  if (panel.x > 1) return { x: panel.x / 2, y: (top + size.height) / 2, height: size.height - top, width: panel.x };
   return { x: size.width / 2, y: (top + panel.y) / 2, height: panel.y - top, width: size.width };
 }
 

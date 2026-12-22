@@ -32,7 +32,7 @@ a.title:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset
 /* Around the words the pointer still reaches the headline. */
 .meta p { pointer-events: none; }
 .meta p > * { pointer-events: auto; position: relative; min-width: 0; max-width: 100%; margin-inline-start: 14px; overflow-wrap: anywhere; }
-.meta p > *::after { content: "·"; position: absolute; inset-inline-start: -9px; inset-block-start: 0; color: var(--color-text-3); }
+.meta p > *::after { content: "·"; content: "·" / ""; position: absolute; inset-inline-start: -9px; inset-block-start: 0; color: var(--color-text-3); }
 .meta p > :first-child { color: var(--color-text-1); }
 
 .copies { position: relative; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;

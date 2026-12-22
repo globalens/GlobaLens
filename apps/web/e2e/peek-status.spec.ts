@@ -91,7 +91,7 @@ for (const scenario of cases) {
         if (scenario.english !== current) await expect(clock.getByText(/English articles since 00:00 UTC/)).toBeVisible();
         if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 00:15 UTC/)).toBeVisible();
       } else if (scenario.name === "publisher paused") {
-        await expect(clock.getByText(/live updates paused/i)).toBeVisible();
+        await expect(clock.getByText(/updates are paused/i)).toBeVisible();
       } else {
         fail = false;
         shardFailure = false;

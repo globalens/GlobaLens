@@ -158,7 +158,7 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     await expect(page.getByText(warning, {exact:true}).filter({visible:true})).toHaveCount(1);
 
     const marker = page.locator(".maplibregl-marker");
-    const credit = page.getByRole("link", {name:"Protomaps", exact:true});
+    const about = page.getByRole("button", {name:"About this map"});
     const onScreen = await marker.boundingBox();
     const cardBox = await card.boundingBox();
     if (!onScreen || !cardBox) throw new Error("Missing selected point or story card");
@@ -166,7 +166,7 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     expect(onScreen.y + onScreen.height).toBeLessThan(height);
     if (placement === "above") expect(cardBox.y + cardBox.height).toBeLessThan(onScreen.y);
     else expect(onScreen.y + onScreen.height).toBeLessThan(cardBox.y);
-    await expect.poll(() => hit(credit)).toBe(true);
+    await expect.poll(() => hit(about)).toBe(true);
     await close.tap();
     await expect(card).toBeHidden();
   });

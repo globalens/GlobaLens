@@ -188,7 +188,8 @@ for (const way of ["Back from another page","a reload","Back from another place"
     const {title,before} = await readTo26(page,isMobile);
     if (way === "a reload") await page.reload();
     else if (way === "Back from another page") {
-      await page.getByRole("link",{name:"Sources",exact:true}).first().click();
+      // Without scrolling to it: the link stands below the last headline.
+      await page.getByRole("link",{name:"Sources",exact:true}).evaluate(el => (el as HTMLElement).click());
       await expect(page.getByRole("heading",{level:1,name:"Sources and attributions"})).toBeVisible();
       await page.goBack();
     } else {

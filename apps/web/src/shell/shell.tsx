@@ -232,7 +232,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
               <p className={styles.reach}>
                 {reach}
               </p>
-              <h2 className={styles.place} style={placeName ? {"--letters": town.length} as CSSProperties : undefined}>
+              <h2 className={styles.place} aria-label={placeName ?? undefined} style={placeName ? {"--letters": town.length} as CSSProperties : undefined}>
                 {placeName ? <bdi lang="en" dir="ltr"><span className={styles.town}>{town}{country.length > 0 && <span className={styles.comma}>,</span>}</span>{country.length > 0 && <span className={styles.country}> {country.join(", ")}</span>}</bdi> : strings.panel.local}
               </h2>
             </div>

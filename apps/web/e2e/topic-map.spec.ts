@@ -87,7 +87,7 @@ test("a restored location and historical hour clear the preceding topic pin", as
       await expect(card.getByRole("link")).toBeAttached();
     } else {
       await expect(card).toHaveCount(0);
-      await expect(section.getByText(/^No headlines with “patch” here( yet)?\.$/)).toBeAttached();
+      await expect(section.getByText(/^No headlines with “dispatch” here( yet)?\.$/)).toBeAttached();
       await expect(pin).toHaveCount(0);
     }
   }

@@ -28,7 +28,7 @@
 
   .app[data-detent="half"] {
     --gl-inset-bottom: 50%;
-    --gl-ring: min(21vw, calc((50dvh - var(--gl-inset-top) - 12px) * .2268), 104px);
+    --gl-ring: min(21vw, calc((50dvh - var(--gl-inset-top) - 24px) * .2268), 104px);
   }
 
   .app[data-detent="full"] {
@@ -307,8 +307,9 @@
   }
   .app:has(dialog[open][data-tool="timeline"]) .viewport .story[data-pinned="true"] {
     padding-block: 4px;
-    max-height: max(0px, calc(var(--gl-pin-y) - 43px));
+    max-height: max(0px, calc(var(--gl-pin-y) - 34px));
   }
+  .app:has(dialog[open][data-tool="timeline"]) .marker::before, .app:has(dialog[open][data-tool="timeline"]) .marker::after { scale: .6; translate: 0 -19px; }
   .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {
     max-inline-size: calc(100% - 126px);
     font: var(--type-caption);
