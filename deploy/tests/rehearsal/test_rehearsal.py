@@ -377,6 +377,23 @@ def test_the_daily_reports_run_with_a_credential_the_server_made(server: Server)
     assert "charges_cents" in json.loads(server.get("cost.json"))
 
 
+def test_an_update_of_debians_firewall_package_cuts_nothing_off(server: Server) -> None:
+    """Debian restarts nftables.service after such an update."""
+
+    def rules() -> list[str]:
+        return sorted(server.out("nft", "-s", "list", "ruleset").splitlines())
+
+    before = rules()
+    assert any("docker" in line.lower() for line in before)
+    server.sh("systemctl", "restart", "nftables.service")
+    assert rules() == before
+    settings = server.out("apt-config", "dump")
+    assert 'Unattended-Upgrade::Automatic-Reboot "true";' in settings
+    assert 'APT::Periodic::Unattended-Upgrade "1";' in settings
+    # The deployer stops the database by its container, which must know how long that may take.
+    assert server.containers()["postgres"]["Config"]["StopTimeout"] == 60
+
+
 def test_a_release_during_an_outage_waits_and_changes_nothing(server: Server) -> None:
     main = server.main
     before = server.containers()

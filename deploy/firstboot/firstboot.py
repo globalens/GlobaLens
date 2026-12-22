@@ -16,7 +16,8 @@ in a release-specific directory (README.md, "Delivery on the paid VPS").
    file, loads it, and checks the loaded table rule for rule against the same file loaded in a
    throwaway network namespace. Nothing else happens until that check passes: a node whose
    firewall did not load takes no secret. Then nftables.service is enabled, so the table is
-   loaded at every boot before the network comes up.
+   loaded at every boot before the network comes up. A drop-in keeps that service from ever
+   clearing the tables of others, which Debian's does when it stops.
 2. **Boot-time check.** globalens-firewall-check.service runs the `firewall` command at every
    boot, and a drop-in makes docker.service require it: if the firewall is not the one in the
    repository, Docker does not start, and so no container does.
@@ -83,6 +84,7 @@ TABLE = ("inet", "globalens")
 NFTABLES_CONF = "etc/nftables.conf"
 CHECK_UNIT = "globalens-firewall-check.service"
 DOCKER_DROPIN = "etc/systemd/system/docker.service.d/globalens.conf"
+NFTABLES_DROPIN = "etc/systemd/system/nftables.service.d/globalens.conf"
 NODE_ENV = "etc/globalens/node.env"
 SECRETS_DIR = "etc/globalens/secrets"
 DONE = "var/lib/globalens/firstboot.json"
@@ -134,6 +136,15 @@ DOCKER_PACKAGES = {  # the same versions exist for amd64 and arm64
 }
 # unattended-upgrades: nobody can log in to patch Debian, so it patches itself. Docker is held.
 DEBIAN_PACKAGES = ("ca-certificates", "git", "unattended-upgrades")
+UPGRADES = "etc/apt/apt.conf.d/60globalens"
+UPGRADES_TEXT = """\
+// Written by the GlobaLens first boot. A new kernel only counts after a reboot, and nobody else
+// would do it. 04:30 is clear of the daily jobs, and the deployer finishes what a reboot cut off.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+"""
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2
@@ -371,9 +382,19 @@ DOCKER_DROPIN_TEXT = (
 )
 
 
+NFTABLES_DROPIN_TEXT = (
+    "# Written by the GlobaLens first boot. Debian restarts this service when it updates the\n"
+    "# package, and stopping it would flush every table. Docker's are among them, and nothing\n"
+    "# would bring those back: every container would lose its network.\n"
+    "[Service]\n"
+    "ExecStop=\n"
+)
+
+
 def install_units(root: Path, runner: Runner, live: bool, program: Path) -> None:
     write_file(root / "etc/systemd/system" / CHECK_UNIT, check_unit(program), 0o644)
     write_file(root / DOCKER_DROPIN, DOCKER_DROPIN_TEXT, 0o644)
+    write_file(root / NFTABLES_DROPIN, NFTABLES_DROPIN_TEXT, 0o644)
     if live:
         runner(systemctl(root, live, "daemon-reload"))
     runner(systemctl(root, live, "enable", "nftables.service", CHECK_UNIT))
@@ -677,6 +698,7 @@ def install_docker(root: Path, runner: Runner, fetch: Fetch) -> None:
     runner([*apt, "update"])
     runner([*apt, "install", "--yes", "--no-install-recommends", *wanted])
     runner(["apt-mark", "hold", *DOCKER_PACKAGES])
+    write_file(root / UPGRADES, UPGRADES_TEXT, 0o644)
     say(f"Docker {DOCKER_PACKAGES['docker-ce']} installed and held")
 
 
@@ -711,6 +733,24 @@ def install(
     say("the deployer is installed; it follows deploy/prod.lock from here")
 
 
+def tell(root: Path, text: str) -> None:
+    """One failure to the deployer's monitor, because no deployer is there yet to send it."""
+    with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
+        url = (root / SECRETS_DIR / "deploy_ping_url").read_text(encoding="utf-8").strip()
+        request = urllib.request.Request(f"{url}/fail", data=text.encode(), method="POST")
+        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT):
+            pass
+
+
+def install_or_tell(root: Path = Path("/"), step: Callable[..., None] = install) -> None:
+    try:
+        step(root=root)
+    except Exception as error:
+        why = str(error) if isinstance(error, BootError) else type(error).__name__
+        tell(root, f"the first boot stopped: {why}")
+        raise
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="firstboot.py", description="The first boot of a GlobaLens node."
@@ -730,7 +770,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.command == "run":
             first_boot(arguments.node, arguments.token_file)
         elif arguments.command == "install":
-            install()
+            install_or_tell()
         elif arguments.command == "firewall":
             apply_firewall(Path("/"))
         else:

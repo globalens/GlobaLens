@@ -418,6 +418,9 @@ def test_a_first_boot_locks_the_node_then_takes_its_secrets(
     dropin = (root / fb.DOCKER_DROPIN).read_text(encoding="utf-8")
     assert f"Requires={fb.CHECK_UNIT}" in dropin and f"After={fb.CHECK_UNIT}" in dropin
 
+    # Emptied, not replaced: systemd then has nothing to run when the service stops.
+    assert (root / fb.NFTABLES_DROPIN).read_text().endswith("[Service]\nExecStop=\n")
+
     env = (root / "etc/globalens/node.env").read_text(encoding="utf-8")
     assert dict(line.split("=", 1) for line in env.splitlines() if line[0] != "#") == {
         "GL_NODE": "paid",
@@ -582,6 +585,8 @@ def test_install_brings_swap_docker_the_checkout_and_the_deployer(locked: Path) 
     assert (locked / fb.DOCKER_KEY).read_bytes() == KEY
     source = (locked / fb.DOCKER_SOURCE).read_text()
     assert "Signed-By: /etc/apt/keyrings/docker.asc\n" in source and "Suites: trixie\n" in source
+    upgrades = (locked / "etc/apt/apt.conf.d/60globalens").read_text()
+    assert 'Unattended-Upgrade::Automatic-Reboot "true";\n' in upgrades
     assert (locked / "opt/globalens").is_dir() and (locked / fb.REPORT_INPUT).is_dir()
 
 
@@ -619,3 +624,32 @@ def test_nothing_is_installed_on_a_node_that_is_not_locked_down(root: Path) -> N
     with pytest.raises(fb.BootError, match="has not finished"):
         install(root, machine)
     assert machine.commands == []
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (fb.BootError("no Docker (HTTP 503)"), b"no Docker (HTTP 503)"),
+        (OSError(28, "private"), b"OSError"),
+    ],
+)
+def test_a_first_boot_that_stops_before_the_deployer_exists_tells_the_monitor(
+    root: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, said: bytes
+) -> None:
+    sent: list[tuple[str, bytes]] = []
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        sent.append((request.full_url, request.data))
+        raise OSError  # a monitor that is away must not hide the real error
+
+    def step(root: Path) -> None:
+        raise error
+
+    monkeypatch.setattr(fb.urllib.request, "urlopen", urlopen)
+    with pytest.raises(type(error)):
+        fb.install_or_tell(root, step)
+    assert sent == []  # no address: the ping is optional
+    fb.write_secret(fb.secrets_folder(root), "deploy_ping_url", "https://monitor.example/x")
+    with pytest.raises(type(error)):
+        fb.install_or_tell(root, step)
+    assert sent == [("https://monitor.example/x/fail", b"the first boot stopped: " + said)]

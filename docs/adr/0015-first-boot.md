@@ -10,6 +10,10 @@ Status: proposed · 2026-11-25 · Phase 1 (task 7, local half) · Spine: none
 > digest, the four packages by version. The bundle now holds every credential of the data plane and
 > two settings; only the tunnel token, the analytics token and the deployer's alarm are optional.
 > A change to the firewall reaches a node with a rebuild, not with a release.
+> Two things keep a server that nobody logs in to healthy. Debian's security updates may reboot it at
+> 04:30 UTC, because a new kernel only counts after that. And `nftables.service` no longer clears
+> every table when it stops, because an update of the package restarts it, and Docker's rules would
+> be gone until Docker itself starts again.
 
 ## Context: the requirement or measurement that forces a decision (link the metric/ledger entry)
 

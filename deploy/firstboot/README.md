@@ -20,7 +20,8 @@ In this order, every step safe to repeat (the program's docstring has the detail
    check fails, it stops there: a node whose firewall did not load takes no secret.
 2. Installs `globalens-firewall-check.service`, which runs `firstboot.py firewall` at every boot,
    and a drop-in that makes `docker.service` require it, so no container starts on a node whose
-   firewall is not this repository's.
+   firewall is not this repository's. Another keeps `nftables.service` from flushing every table
+   when an update of its package restarts it: Docker's rules are among them.
 3. Masks sshd. There is no SSH to a node; it changes only through CI.
 4. Generates the four database passwords, if missing. They never leave the node.
 5. Reads the one-time token, fetches the bundle it names over HTTPS, checks its SHA-256 and writes
@@ -33,11 +34,12 @@ In this order, every step safe to repeat (the program's docstring has the detail
 1. Adds 2 GB of swap.
 2. Installs Docker from Docker's own Debian repository. The signing key is checked against a digest
    and the four packages have exact versions, both in `firstboot.py`. They are held, so Debian's
-   automatic security updates leave Docker alone.
+   automatic security updates leave Docker alone. Those updates may reboot the server at 04:30 UTC.
 3. Clones main to `/opt/globalens`.
 4. Lets the [deployer](../deployer/deploy.py) install itself and its timer.
 
-A failure of the network is tried again for about two minutes. To move to a new Docker version,
+A failure of the network is tried again for about two minutes. If `install` stops, it says why to the
+deployer's monitor (`deploy_ping_url`), because no deployer is there yet to do it. To move to a new Docker version,
 change it in `firstboot.py` and rebuild the node.
 
 ## The token and the bundle
