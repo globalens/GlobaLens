@@ -8,7 +8,7 @@ async function type(page: Page, text: string) {
   await page.getByRole("searchbox").fill(text);
 }
 
-for (const word of ["war", "oil", "ai", "orange", "mary", "island"]) {
+for (const word of ["war", "oil", "ai", "orange", "mary", "island", "reading", "strike"]) {
   test(`Enter on "${word}" searches headlines and does not move the globe`, async ({ page }) => {
     await page.goto("/?ll=20,30");
     await type(page, word);
@@ -70,6 +70,36 @@ test("a topic with nothing in this area can be searched worldwide from the list"
   await page.getByRole("region", { name: "Headlines from this area" }).getByRole("button", { name: /Search worldwide/ }).click();
   await expect(page.getByRole("searchbox")).toHaveValue("nothing-like-this");
   await expect(page.getByText("No headlines with “nothing-like-this” anywhere in this day’s news.")).toBeVisible();
+});
+
+test("the towns load with the search box, and Enter goes to one", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", request => { if (request.url().includes("/place-names/")) asked.push(new URL(request.url()).pathname); });
+  await page.goto("/?ll=20,30");
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
+  expect(asked).toEqual([]);
+  await type(page, "Key West");
+  await expect(page.getByRole("button", { name: /^Key West, United States/ })).toBeVisible();
+  expect([...new Set(asked)].sort()).toEqual(["/place-names/latin.json", "/place-names/towns-latin.json", "/place-names/towns.json"]);
+  await page.getByRole("searchbox").press("Enter");
+  await expect.poll(() => at(page).get("ll")).toMatch(/^24\./);
+  expect(at(page).has("q")).toBe(false);
+});
+
+test("Enter goes to a city without waiting for the towns", async ({ page }) => {
+  await page.route("**/place-names/towns*.json", () => {/* Never answered. */});
+  await page.goto("/?ll=20,30");
+  await type(page, "Tokyo");
+  await page.getByRole("searchbox").press("Enter");
+  await expect.poll(() => at(page).get("ll")).toMatch(/^35\./);
+});
+
+test("towns with one name show their state", async ({ page }) => {
+  await page.goto("/?ll=20,30");
+  await type(page, "Springfield");
+  await expect(page.getByRole("button", { name: /^Springfield, Illinois, United States/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Springfield, Missouri, United States/ }).click();
+  await expect.poll(() => at(page).get("ll")).toMatch(/^37\./);
 });
 
 test("requests carry only the site's name, never the words in the address", async ({ page }) => {
