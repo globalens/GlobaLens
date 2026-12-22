@@ -1,7 +1,7 @@
 import {boundedBody, readJson} from "../data/point-window-http";
 import {publisherUrl} from "@globalens/ui";
 import {isTitleTemplate} from "../lens/display-title";
-import {articleUrl, syndicatedKey} from "../lens/story-identity";
+import {articleUrl, syndicatedKey} from "../lens/syndicated";
 
 export interface WorldHit {
   gloss?: {text:string;model:string;rough:boolean};

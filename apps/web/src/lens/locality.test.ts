@@ -38,8 +38,16 @@ test("does not apply aliases to a namesake in a different country", () => {
 
 test("requires the catalogued centre to be inside the ring and within the named-place radius", async () => {
   expect((await localityForCap(createLensCap(139.749,35.687,25/6371)))?.city).toBeTypeOf("function");
+  expect((await localityForCap(createLensCap(139.749,35.687,25/6371)))?.names).toEqual(["Tokyo","Tokio","東京","东京","Japan"]);
   expect(await localityForCap(createLensCap(139.6,35.687,1/6371))).toBeUndefined();
   expect(await localityForCap(createLensCap(-144,0,3000/6371))).toBeUndefined();
+});
+
+test("the states of a city's country are names of places too, but not their abbreviations", async () => {
+  const names = (await localityForCap(createLensCap(-87.63,41.88,25/6371)))?.names;
+  expect(names?.[0]).toBe("Chicago");
+  expect(names).toEqual(expect.arrayContaining(["United States of America","USA","Illinois","West Virginia"]));
+  for (const word of ["Ill.","Miss.","OR"]) expect(names).not.toContain(word);
 });
 
 test("a local festival can lead while a clearly qualified namesake cannot", () => {

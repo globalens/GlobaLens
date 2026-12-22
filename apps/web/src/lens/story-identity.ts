@@ -1,40 +1,4 @@
-export function articleUrl(url: URL | null): string | null {
-  if (!url || url.pathname === "/") return null;
-  url.hash = "";
-  for (const key of [...url.searchParams.keys()]) {
-    if (/^(utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
-  }
-  url.searchParams.sort();
-  return url.href;
-}
-
-export function headlineWords(text: string) {
-  return text.slice(0, 768).normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-}
-
-/** Match masthead suffixes only when the outlet hostname and article slug verify them. */
-export function syndicatedKey(row: {title:string;outlet:string;lang:number;t?:number}, url:URL | null) {
-  if (!url || row.title.length > 768) return null;
-  const parts = /^(.+) [-–—|] ([A-Za-z]+(?:[ -][A-Za-z]+){1,5})$/u.exec(row.title);
-  if (!parts) return null;
-  const host = url.hostname.replace(/^www\./,"");
-  if (row.outlet.toLowerCase().replace(/^www\./,"") !== host) return null;
-  const label = host.split(".")[0]?.replaceAll("-","");
-  const masthead = (parts[2] as string).toLowerCase().split(/[ -]/);
-  // The worldwide index has no publication minute, so require a dated path in its place.
-  const knownEdition = row.t === undefined ? /^\/\d{4}\/\d{2}\/\d{2}\//.test(url.pathname)
-    : masthead.some(word => /^(news|daily|weekly|press|post|tribune|sun|telegram|gazette|chronicle|journal|herald)$/.test(word));
-  if (!knownEdition) return null;
-  const last = masthead.at(-1) ?? "";
-  // Masthead in full, or its leading initials followed by a whole word.
-  if (last.length < 3 || (label !== masthead.join("") &&
-      label !== masthead.slice(0,-1).map(word => word[0]).join("") + last)) return null;
-  const headline = parts[1] as string;
-  const words = headlineWords(headline);
-  const slug = url.pathname.replace(/\/$/,"").split("/").at(-1) ?? "";
-  if (words.length < 7 || slug !== words.join("-")) return null;
-  return "syndicated:" + JSON.stringify([row.lang,row.t,url.pathname,url.search,headline]);
-}
+import {headlineWords} from "./syndicated";
 
 const list = (text: string) => new Set(text.split(" "));
 // Words that publishers add to their own names.
@@ -205,3 +169,54 @@ export function addedWords(a: readonly string[], b: readonly string[]): number |
   }
   return at === shorter.length ? added : null;
 }
+
+// Frequent words that say nothing about an event, in the languages with the most reports.
+const everyday = new Set(("the and for with from after over says said that this will have has was are not but his her its who how why what when all new one two " +
+  "out off can may now get got more than about into first year years week today news live latest update updates amid could would should " +
+  "been they your here there during before between while where which most best make makes made take takes back " +
+  "que los las del una por con sin más para como esta este tras sobre pero desde hasta entre también dos sus fue ser " +
+  "uma dos das não com mais pelo pela são foi após les des une par sur aux dans avec pour plus après sont cette leur qui son " +
+  "che per non gli dei nel della delle degli dopo alla sono come anche oltre nella più dal " +
+  "der die das den dem und von mit für auf ist nach über einer eine einen beim wird sind auch nicht mehr aus bei zum zur " +
+  "pentru după este sunt care peste din mai nie dla się przez jest oraz что как для под при его это после через может более від про " +
+  "της την τον των στο στη στην στις για που και από με bir için olan daha ile yang dengan untuk dari pada akan dalam " +
+  "được trong những người của với không các " +
+  // A region's name comes with one of these: "in the Example oblast".
+  "область области областью областной областная областного областях області областю обласна обласної район района районе районі")
+  // Word by word, because `wording` reads no further than a headline can be long.
+  .split(" ").flatMap(word => wording(word,"und")));
+const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+// These write no spaces either, but have too few letters: any two headlines share many pairs.
+const unspacedLetters = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+// "Example news digital", "Example prefecture's news site": Japanese papers sign their headlines so.
+const signature = /新聞(?:社|web|[ァ-ー]*)$|新報|民報|日報|ニュース|^web\p{sc=Han}/u;
+
+/** Cut so that "arrest" and "arrested", "Russia" and "Russian" agree. */
+export const eventStem = (word: string) => word.replace(/^ال/,"").slice(0,5);
+
+/** One word gives several pairs of characters, so a pair counts half. */
+export const markWeight = (mark: string) => unspaced.test(mark) ? .5 : 1;
+
+/** What can tell an event: its longer words, a short word with its neighbour ("Web
+ * Summit"), and pairs of characters where a language writes no spaces. The place's own names tell
+ * nothing: every report in its list can have them. */
+export function eventMarks(words: readonly string[], placeNames: ReadonlySet<string>): string[] {
+  const marks = new Set<string>();
+  let before = "";
+  for (const word of words) {
+    if (unspacedLetters.test(word) || signature.test(word)) continue;
+    // A date says nothing about an event.
+    if (unspaced.test(word)) for (const run of word.split(/\p{N}+[年月日]?/u)) for (let at = 0; at < run.length - 1; at++) marks.add(run.slice(at,at + 2));
+    // Numbers and the countries that `wording` has found are in too many reports.
+    if (word.length < 3 || /^\p{N}|_/u.test(word) || unspaced.test(word) || everyday.has(word)) continue;
+    const stem = eventStem(word);
+    if (placeNames.has(stem)) continue;
+    if (stem.length > 3) marks.add(stem);
+    if (before && Math.min(stem.length,before.length) === 3 && stem.length !== before.length) marks.add(before + " " + stem);
+    before = stem;
+  }
+  return [...marks];
+}
+
+/** Whether two headlines share enough marks to tell one event. `fewer` counts those of the one with fewer. */
+export const sameEvent = (shared: number, fewer: number) => shared >= (fewer <= 4 ? 2 : Math.max(3, fewer / 4));

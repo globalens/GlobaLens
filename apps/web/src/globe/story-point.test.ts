@@ -4,7 +4,8 @@ import { decodePointShard } from "@globalens/lens/point-shard";
 import * as tables from "@globalens/lens/title-table";
 import { TITLE_STEP_BYTES } from "@globalens/lens";
 import { TitleCache } from "../lens/title-cache";
-import { pointTitleQuery, storyId } from "./story-point";
+import { pointTitleQuery } from "./point-title";
+import { storyId } from "./story-point";
 
 test.each([
   {text:"Synthetic local dispatch", usable:true},
