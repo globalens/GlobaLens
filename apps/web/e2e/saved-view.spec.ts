@@ -73,7 +73,7 @@ test("a saved view ends when its oldest hour is deleted, which the share box say
   await page.route("**/data/now.json",route =>
     route.continue({url:new URL("moving-list/two-hours.json",route.request().url()).href}));
   await page.goto("/?ll=20,30");
-  await expect(page.getByRole("link",{name:"Synthetic dispatch number 1",exact:true})).toBeAttached();
+  await expect(page.getByRole("link",{name:"Synthetic dispatch number 60",exact:true})).toBeAttached();
   await page.getByRole("button",{name:"Share",exact:true}).click();
   await expect(page.getByRole("dialog").getByText(/It works for about a day\./)).toBeVisible();
   const link = await page.getByRole("textbox",{name:"View link"}).inputValue();

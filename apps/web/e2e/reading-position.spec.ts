@@ -188,7 +188,7 @@ for (const way of ["Back from another page","a reload","Back from another place"
     if (way === "a reload") await page.reload();
     else if (way === "Back from another page") {
       await page.getByRole("link",{name:"Sources",exact:true}).first().click();
-      await expect(page.getByRole("heading",{level:1})).toBeVisible();
+      await expect(page.getByRole("heading",{level:1,name:"Sources and attributions"})).toBeVisible();
       await page.goBack();
     } else {
       await page.getByRole("button",{name:"Search",exact:true}).click();
