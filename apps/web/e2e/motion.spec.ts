@@ -220,7 +220,7 @@ test("a held arrow key stays under Safari's limit on address updates", async ({p
   await expect(page.getByLabel("Lens centre")).toContainText(`${longitude.toFixed(2)}° E`);
 });
 
-test("the lights come back with the graphics context", async ({page}) => {
+test("the map and its lights come back with the graphics context", async ({page}) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await openMap(page, "/");
