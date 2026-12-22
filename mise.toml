@@ -112,6 +112,11 @@ description = "How late GDELT put its GKG files up over the last days, from resp
 depends = ["install"]
 run = "uv run --no-sync python bench/feed_lateness.py"
 
+[tasks."bench:restart"]
+description = "Memory of a cold restart over a full real day, every ingest role under its own limit on Linux. Pass the fixture week, --tag and --caps-mib after --."
+depends = ["install"]
+run = "uv run --no-sync python bench/capacity/restart.py"
+
 [tasks."bench:lens-selection"]
 description = "Browser timing of the typed Lens selection and dedicated worker on a frozen publisher window"
 run = "node bench/lens-selection.mjs"

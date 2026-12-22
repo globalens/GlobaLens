@@ -74,6 +74,10 @@ ENV PATH=/app/bin:$PATH \
     PYTHONPATH=/opt/globalens \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+# Memory that is freed goes back to the system. Arrow's own allocator and glibc both keep some for
+# every thread, which more than doubled a publisher that rebuilds a day (mise run bench:restart).
+ENV ARROW_DEFAULT_MEMORY_POOL=system \
+    MALLOC_ARENA_MAX=1
 USER 10001:10001
 ENTRYPOINT ["globalens-entrypoint", "node-worker"]
 

@@ -275,6 +275,18 @@ def test_the_poller_worker_and_publisher_are_connected_as_worker(stack: Stack) -
     assert running == ["fixture", "poll", "postgres", "publish", "work"]
 
 
+def test_arrow_gives_freed_memory_back_in_every_ingest_role(stack: Stack) -> None:
+    """Its own allocator keeps what it freed, for each thread. That more than doubled a publisher
+    that rebuilds a day, past its limit."""
+    show = (
+        "import os, pyarrow as pa;"
+        "print(pa.default_memory_pool().backend_name, os.environ['MALLOC_ARENA_MAX'])"
+    )
+    for service in ("work", "publish"):
+        found = stack.compose("exec", "-T", service, "python", "-c", show)
+        assert found.stdout.split() == ["system", "1"], found.stderr
+
+
 def test_nothing_is_published_and_nobody_is_root(stack: Stack) -> None:
     for container in stack.containers():
         # An image's EXPOSE shows here with published port 0; nothing may be bound to the host.
