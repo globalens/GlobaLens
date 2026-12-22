@@ -72,7 +72,10 @@ Nothing has been published. What ran, on 2026-12-21, on the owner's machine:
 
 That run found two defects the unit tests had missed, both fixed and now covered: the Worker's main file exported a constant, which stops the runtime from starting, and the redirect described above.
 
-Not shown: the address on Cloudflare's own network, the processor time per request there, and how many Worker requests one visit makes.
+- The built preview in Chrome on 21 December 2026, at 390×844, 1440×900 and 2560×1080: no failed request, no console error, no sideways scroll, and the label in view at each size. The look found two places that still spoke of the latest news. Both now speak of the saved day.
+- Opening the page made 20, 32 and 46 Worker requests at those sizes (research: one visit each, first 12 seconds, empty cache). At 46 each, the free 100,000 a day is about 2,100 openings. Moving the map and reading on add more.
+
+Not shown: the address on Cloudflare's own network, and the processor time per request there.
 
 ## Consequences
 
