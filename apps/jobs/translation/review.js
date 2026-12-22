@@ -46,7 +46,8 @@ document.getElementById("save").addEventListener("click", () => {
     reviewed_outputs: samples.filter(row => row.valid && decisions.get(row.key) === "adequate").map(row => row.key),
     assessments: {},
     judgments: samples.filter(row => decisions.has(row.key)).map(row => ({
-      language: row.language, model: row.model, key: row.key, judgment: decisions.get(row.key)
+      language: row.language, model: row.model, headline: row.headline, key: row.key,
+      judgment: decisions.get(row.key)
     }))
   };
   const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });

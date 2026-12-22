@@ -2,13 +2,15 @@
 
 import json
 import os
+import re
 import subprocess
+import sys
 from collections import defaultdict
 from collections.abc import Callable, Set
 from itertools import batched
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import cast
+from typing import Any, cast
 
 from glcore.untrusted import sanitize
 from worker.translation import Gloss, row_key
@@ -20,6 +22,7 @@ from .policy import Policies
 from .replay import Replay
 
 ENGINE = Path(__file__).with_name("translate.mjs")
+REVIEW_FIELDS = ("reviewed_outputs", "assessments", "judgments")
 
 
 def draft(
@@ -76,14 +79,43 @@ def draft(
     return len(ordered)
 
 
-def rejected(judgments: list[dict[str, str]]) -> set[str]:
-    """The lines a reviewer read and did not pass. "Unsure" is not a pass, and a line judged twice
-    needs both. An entry that cannot be read raises, which withholds everything: a lost "no" would
-    publish the line it was about."""
-    for item in judgments:
+def headline_key(lang: str, model: str, title: str) -> str:
+    """Names a headline and not one wording of its English line."""
+    return review_key(lang, model, title, "")
+
+
+def read_review(review: dict[str, Any]) -> tuple[dict[str, Assessment], set[str], set[str]]:
+    """What a review file approves by language, passes line by line, and keeps out.
+
+    The last set holds the key of every line a reviewer did not pass, and of its headline: a rerun
+    may word the same mistake differently. "Unsure" is not a pass, and a line judged twice needs
+    both. Whatever could hide a "no" raises, and then nothing is published at all.
+    """
+    for name, value in review.items():
+        if name not in REVIEW_FIELDS and isinstance(value, list | dict):
+            raise ValueError(f"unknown list {name!r}: put its entries in judgments, or remove it")
+    assessments = {
+        lang: Assessment(**study) for lang, study in review.get("assessments", {}).items()
+    }
+    if assessments and "judgments" not in review:
+        raise ValueError("assessments need the judgments they were made from")
+    judgments = review.get("judgments", [])
+    if not isinstance(judgments, list):
+        raise ValueError("judgments must be a list")
+    out: set[str] = set()
+    for item in cast(list[dict[str, str]], judgments):
         if item["judgment"] not in ("adequate", "misleading", "unsure"):
             raise ValueError("unknown judgment")
-    return {item["key"] for item in judgments if item["judgment"] != "adequate"}
+        key = item["key"]
+        if item["judgment"] == "adequate":
+            continue
+        out.add(key)
+        # Without an approved language only exact lines are published, and the key is enough.
+        if "headline" in item or assessments:
+            if not re.fullmatch("[0-9a-f]{64}", item["headline"]):
+                raise ValueError("a judgment names no headline")
+            out.add(item["headline"])
+    return assessments, set(review.get("reviewed_outputs", [])), out
 
 
 def approved(
@@ -107,8 +139,9 @@ def approved(
                     continue
                 key = review_key(lang, model, title, text)
                 rough = None
-                if key in out:
-                    pass  # a language's approval is an average; this line was read
+                refused = headline_key(lang, model, title) in out and key not in exact
+                if key in out or refused:
+                    pass  # a language's approval is an average; this headline's line was read
                 elif lang in assessments:
                     rough = assessments[lang].rough_for(model)
                 elif key in exact:
@@ -124,17 +157,10 @@ def reviewed_lookup(
     review_file: Path,
 ) -> Callable[[Title], Gloss | None]:
     try:
-        review = json.loads(review_file.read_text())
-        assessments = {
-            lang: Assessment(**study) for lang, study in review.get("assessments", {}).items()
-        }
-        exact = set(review.get("reviewed_outputs", []))
-        judgments = review.get("judgments", [])
-        if not isinstance(judgments, list):
-            raise ValueError("judgments must be a list")
-        out = rejected(cast(list[dict[str, str]], judgments))
-    except (OSError, ValueError, TypeError, AttributeError, KeyError):
-        assessments = {}
+        assessments, exact, out = read_review(json.loads(review_file.read_text()))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
+        print(f"The review file cannot be used, so nothing is published: {error}", file=sys.stderr)
+        assessments = dict[str, Assessment]()
         exact = set[str]()
         out = set[str]()
     glosses = approved(drafts, exact, assessments, out)
