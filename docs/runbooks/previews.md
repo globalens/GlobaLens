@@ -22,7 +22,7 @@ A pull request's page waits for your approval, and so does deleting it when the 
 
 - **Forks and bots get no page.** Their code would come near a key that can change the site.
 - **For pages without the click,** put them in a second, free Cloudflare account that holds nothing else. Its key could not touch the site. The workflow would need a second account ID and a small change.
-- The map uses OpenFreeMap's tiles, since the preview carries no map of its own. The page uses the Worker of `main`, so a change to `apps/web/free-preview/worker.ts` shows only after it is merged.
+- The map uses OpenFreeMap's tiles, since the preview carries no map of its own. So country shading is missing, and the browser's console shows two failed map requests. Both are expected here. The page uses the Worker of `main`, so a change to `apps/web/free-preview/worker.ts` shows only after it is merged.
 - The free plan holds 100 Workers. A page left behind by a failed run can be deleted in Workers & Pages.
 - Pages share the free 100,000 Worker requests a day with the free preview.
 
