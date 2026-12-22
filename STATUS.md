@@ -4,37 +4,33 @@
 
 On 21 December the owner asked the lead chat to take control of the project as its orchestrator. It plans, writes briefs and checks results; separate chats build, one track each. [The implementation plan](docs/3.0/implementation-plan.md) lists the tracks, the files each one owns and what each gate asks for. Claude has led since 19 December, with the authority Codex had: it pushes branches and opens pull requests, and merging stays with the owner. Codex's unfinished local work is saved outside the repository, in the owner's private fixtures folder (`codex-backup-2026-12-19`), with a README that explains how to restore it.
 
-### Merge first
+### Merges
 
-**Now: [#96 · Lens readout kernel](https://github.com/globalens/GlobaLens/pull/96).** It changes a depth kernel, so it needs the owner's line-by-line review. Use **Create a merge commit**, then press **Delete branch**.
+**[#96](https://github.com/globalens/GlobaLens/pull/96), the Lens readout kernel, merged on 21 December.** The owner had the lead chat merge it after an independent review found the counts right. The review asks for one more test: nothing yet counts more than four outlets. That test is written, and goes in with the landing. Main now has Vite 8.3.8, so a branch cut from it passes OSV-Scanner again.
 
-**Then: one landing pull request with everything else.** When Wave 1's reviews have passed, a join chat puts #98, #97, #99, #100 and every Wave 1 pull request on one branch, resolves what overlaps, runs the full checks on the result and opens one pull request to main. Nobody has to merge the small ones; they are for review, and they are closed when the landing has merged.
-
-To merge the older four sooner, take them in this order: [#98](https://github.com/globalens/GlobaLens/pull/98), [#97](https://github.com/globalens/GlobaLens/pull/97), [#99](https://github.com/globalens/GlobaLens/pull/99), [#100](https://github.com/globalens/GlobaLens/pull/100). Press **Delete branch** after each one, because GitHub then points the next pull request at main. Without that step, the next merge would land on the deleted PR's branch instead of on main.
-
-Main's lockfile still has Vite 8.3.6. A critical advisory published on 16 December (GHSA-p4f5-76q4-ffq7) affects that version, so OSV-Scanner fails any branch that has it. #96 moves the lockfile to Vite 8.3.8, and every later pull request in the series inherits the change. Until #96 merges, a new pull request cut from main fails that check.
+**Next: one landing pull request with everything else.** When Wave 1's reviews have passed, a join chat puts #98, #97, #99, #100 and every Wave 1 pull request on one branch, resolves what overlaps, runs the full checks on the result and opens one pull request to main. Nobody has to merge the small ones; they are for review, and they are closed when the landing has merged. Don't merge #98 by itself: it still targets #96's branch, so it would not reach main.
 
 Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would tag `v3.0.0-p1` before Phase 1 has closed.
 
 ### Where things stand
 
-- **Nothing is deployed.** The code that would put GlobaLens online is now written (tracks 1A and 1B) and in review. None of it has run against a real account or server.
+- **Nothing is deployed.** The code that would put GlobaLens online is written and reviewed (tracks 1A and 1B), and its builders are fixing what the reviews found. None of it has run against a real account or server.
 - **The old pull requests are closed.** On 21 December the owner agreed to close the 60 that newer work had replaced (#16 to #81, except [#30](https://github.com/globalens/GlobaLens/pull/30), whose monthly map rebuild waits for a decision). [#89](https://github.com/globalens/GlobaLens/pull/89) maps each one to the pull request that landed its work. Their branches still exist.
 - **Wave 1 is under way:**
 
 | Track | Pull requests | State on 21 December |
 |---|---|---|
-| 1A · Server path | [#101](https://github.com/globalens/GlobaLens/pull/101), [#105](https://github.com/globalens/GlobaLens/pull/105), [#112](https://github.com/globalens/GlobaLens/pull/112), [#118](https://github.com/globalens/GlobaLens/pull/118), [#121](https://github.com/globalens/GlobaLens/pull/121) | Written, and rehearsed end to end in CI on x64 and arm64. In review |
-| 1B · Site and storage path | [#104](https://github.com/globalens/GlobaLens/pull/104), [#110](https://github.com/globalens/GlobaLens/pull/110), [#113](https://github.com/globalens/GlobaLens/pull/113), [#116](https://github.com/globalens/GlobaLens/pull/116), [#119](https://github.com/globalens/GlobaLens/pull/119) | Written, and switched off until the owner sets up the accounts. In review |
+| 1A · Server path | [#101](https://github.com/globalens/GlobaLens/pull/101), [#105](https://github.com/globalens/GlobaLens/pull/105), [#112](https://github.com/globalens/GlobaLens/pull/112), [#118](https://github.com/globalens/GlobaLens/pull/118), [#121](https://github.com/globalens/GlobaLens/pull/121) | Rehearsed end to end in CI on x64 and arm64. Reviewed: land after fixes, which go into [#121](https://github.com/globalens/GlobaLens/pull/121) |
+| 1B · Site and storage path | [#104](https://github.com/globalens/GlobaLens/pull/104), [#110](https://github.com/globalens/GlobaLens/pull/110), [#113](https://github.com/globalens/GlobaLens/pull/113), [#116](https://github.com/globalens/GlobaLens/pull/116), [#119](https://github.com/globalens/GlobaLens/pull/119) | Switched off until the owner sets up the accounts. Reviewed: land after fixes, which go into [#119](https://github.com/globalens/GlobaLens/pull/119) |
 | 1C · Pipeline faults | [#103](https://github.com/globalens/GlobaLens/pull/103), [#109](https://github.com/globalens/GlobaLens/pull/109), [#120](https://github.com/globalens/GlobaLens/pull/120), [#122](https://github.com/globalens/GlobaLens/pull/122), [#111](https://github.com/globalens/GlobaLens/pull/111), [#115](https://github.com/globalens/GlobaLens/pull/115) | Being built |
-| 1D · Light and motion | [#108](https://github.com/globalens/GlobaLens/pull/108), [#114](https://github.com/globalens/GlobaLens/pull/114), [#117](https://github.com/globalens/GlobaLens/pull/117) | Being built |
-| 1E · Reading | [#102](https://github.com/globalens/GlobaLens/pull/102), [#106](https://github.com/globalens/GlobaLens/pull/106), [#107](https://github.com/globalens/GlobaLens/pull/107) | Being built; the reference screenshots are still to be made |
-| 1F · English at scale | [#123](https://github.com/globalens/GlobaLens/pull/123) | Research written, in review. ADR-0045 ends with five questions for the owner |
-| 1H · Hazard data check | – | Research started |
+| 1D · Light and motion | [#108](https://github.com/globalens/GlobaLens/pull/108), [#114](https://github.com/globalens/GlobaLens/pull/114), [#117](https://github.com/globalens/GlobaLens/pull/117) | Built. In review, while its builder fixes four faults the lead saw: quiet places too dim, the globe's edge too bright, headlines that blank during replay, and an unrounded ring label |
+| 1E · Reading | [#102](https://github.com/globalens/GlobaLens/pull/102), [#106](https://github.com/globalens/GlobaLens/pull/106), [#107](https://github.com/globalens/GlobaLens/pull/107) | Built. Its Linux reference screenshots are being remade from CI's own, because a container on the Mac spaces letters differently |
+| 1F · English at scale | [#123](https://github.com/globalens/GlobaLens/pull/123) | Reviewed and corrected. ADR-0045 ends with six questions for the owner |
+| 1H · Hazard data check | [#124](https://github.com/globalens/GlobaLens/pull/124) | Report written; its last checks are running |
 
-- **What the landing has to join.** Merging every track in memory showed overlaps in `.github/tests/test_workflows.py`, `docs/secrets.md`, `deploy/firstboot/firstboot.py`, `apps/web/src/globe/coverage.ts` and `apps/web/src/lens/results.tsx`. Track 1A's rebuild also refuses a server that has already published, until track 1C's restore is connected to it.
-- **A red browser check is not always your change.** Some browser tests fail at random on GitHub. The most frequent one, `screen-fit.spec.ts`, had a real cause: a close shared link waited for the public tile server before it showed the Lens. Track 1D fixed that in [#108](https://github.com/globalens/GlobaLens/pull/108). Track 1J takes the rest before the landing. Read the failing test before you run it again.
-- **Kernel files for the owner to read line by line:** the Lens readout in #96, and the ledger in #109, #115, #120 and #122.
+- **What the landing has to join.** Merging every track in memory showed overlaps in `.github/tests/test_workflows.py`, `docs/secrets.md`, `deploy/firstboot/firstboot.py`, `apps/web/src/globe/coverage.ts` and `apps/web/src/lens/results.tsx`. Track 1A's rebuild also refuses a server that has already published, until track 1C's restore is connected to it. Track 1D draws the lights without deck.gl (ADR-0042), so the lines here, in the master plan and in `docs/design/p1.md` that say the site uses it change with the landing.
+- **A red browser check is not always your change.** Some browser tests fail at random on GitHub. The most frequent one, `screen-fit.spec.ts`, had a real cause: a close shared link waited for the public tile server before it showed the Lens. Track 1D fixed that in [#108](https://github.com/globalens/GlobaLens/pull/108). Three phone tests still fail now and then, also on branches that never touch the web app: `lens-headlines.spec.ts:96`, `peek-status.spec.ts:22` and `mobile-drawer.spec.ts:198`. Nobody has found the cause. They may be faults a reader would meet, such as a tap that opens nothing or a list that closes by itself, so don't call them noise. Track 1J takes them before the landing. Read the failing test before you run it again.
+- **Kernel files still to review:** the ledger in #109, #115, #120 and #122. The working agreement asks for the owner's line-by-line review. For #96 the owner relied on an independent review instead; that choice covered #96 only, so ask again for these.
 
 ### Still open from the 10 December goal
 
@@ -57,10 +53,11 @@ The reader uses the cartography it already credits. When the rendered map has no
 
 ## What needs the owner
 
-- Review #96 and its [kernel walkthrough](packages/lens/src/kernel/WALKTHROUGH.md) line by line.
+- Decide how the ledger changes in #109, #115, #120 and #122 get reviewed before the landing: line by line, or by an independent chat as for #96.
+- Answer the six questions at the end of ADR-0045 ([#123](https://github.com/globalens/GlobaLens/pull/123)) about English lines. They hold up track 2F, not the landing.
 - For more reviewed English lines, use the existing pinned CPU models and private review worksheet on the next batch of eligible headlines that visitors actually see. Draft exact-title adequacy labels and ask the owner to spot-check names, numbers and meaning in languages they read. Keep failed or unreviewed pairs unpublished. This uses the existing Mac with no API fees or new service, plus review time. The private opening audit identifies which publishers need a fresh policy check before drafting.
 - Choose the reference Android handset and C4 controls for physical measurements. Decide the pending source-row identity proposal. The public seven-day run and hosted rebuild still need hosting, escrow, custodians and protected CI.
-- Decide whether one saved day may go up as a free public preview. Track 1B showed that it needs no card and no server. ADR-0037 in [#104](https://github.com/globalens/GlobaLens/pull/104) sets out what the owner would approve: third-party headlines shown the way a search engine shows them. It can go up after the landing.
+- Decide whether one saved day may go up as a free public preview. Track 1B showed that it needs no card and no server. ADR-0037 in [#104](https://github.com/globalens/GlobaLens/pull/104) sets out what the owner would approve: third-party headlines shown the way a search engine shows them. It can go up after the landing. The owner also has to agree to the way out it offers outlets, a public opt-out form on GitHub.
 - Look at the CodeQL alert on [#121](https://github.com/globalens/GlobaLens/pull/121). OVH defines its request signature with SHA-1, so the code cannot avoid it. If you agree, dismiss it as "won't fix".
 - Renew the login of the automatic Claude review, or leave it off. GitHub's copy (`CLAUDE_CODE_OAUTH_TOKEN`) was refused on 21 December, so that check fails on every pull request marked ready. It is not a required check, and separate review chats do that work now.
 - Spending, production changes and publication stay with the owner.
