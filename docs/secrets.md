@@ -69,7 +69,9 @@ names below are the ones those tasks use.
 |---|---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude review of each pull request | A GitHub Actions secret of the repository | Task 5 (pull request 14) |
 | The OpenTofu state passphrase (`state_passphrase`) | Encrypting OpenTofu state and plans client-side | With the owner, escrowed | Task 6 |
-| Cloudflare API tokens | OpenTofu's `storage`, `edge` and `web` stacks | With the owner for the one-time bootstrap; then secrets of CI's protected `production` environment (plan §9) | Task 6 |
+| `INFRA_CLOUDFLARE_TOKEN` | OpenTofu's stacks, from `infrastructure.yml` (ADR-0038). For plans, Workers R2 Storage: Read. For applies, Workers R2 Storage: Edit, which can change or empty any bucket. 90 days | Two values: the `infrastructure-plan` environment holds the read-only one, `production` the other | Task 6, task 16 |
+| `INFRA_STATE_KEY_ID`, `INFRA_STATE_KEY_SECRET` | The encrypted OpenTofu state. An R2 token for the bucket `globalens-tofu-state` alone: read-only for plans, read and write for applies. 90 days | As above | Task 16 |
+| `INFRA_STATE_PASSPHRASE` | CI's copy of the OpenTofu state passphrase above. With the state bucket's key, it reads every stack's state | The same value in both environments | Task 16 |
 | OVH API credentials | The `node-paid` stack and the rebuild workflow | A secret of the protected `production` environment | The rest of task 7 |
 | `CLOUDFLARE_PREVIEW_TOKEN` | Publishing and deleting the free preview (ADR-0037). Workers Scripts: Edit on the one account, 90 days. It can change any Worker there, and no storage, billing or DNS | A secret of the protected `free-preview` environment, read by `free-preview.yml` | The free preview |
 | `PREVIEW_EDITION_TOKEN` | Reading the packed day. A fine-grained GitHub token for one private repository, Contents: Read-only, 90 days | The same environment | The free preview |

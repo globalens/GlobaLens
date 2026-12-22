@@ -33,6 +33,7 @@ EXPECTED_WORKFLOWS = {
     "claude-review.yml",
     "codeql.yml",
     "free-preview.yml",
+    "infrastructure.yml",
     "release-please.yml",
 }
 
@@ -451,3 +452,31 @@ def test_the_free_preview_needs_a_person_the_switch_and_a_protected_environment(
     assert [str(upload["path"]).split() for upload in uploads] == [
         ["apps/web/out", "apps/web/site.config.json"]
     ]
+
+
+def test_infrastructure_changes_only_from_main_and_one_stack_at_a_time() -> None:
+    workflow = by_name("infrastructure.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "plan", "apply"}
+    # Without the setup, and for a fork, the run is a notice: this job holds no key and names no
+    # environment, which GitHub would otherwise create unprotected.
+    assert "environment" not in jobs["ready"] and "secrets." not in str(jobs["ready"])
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "INFRASTRUCTURE" in look and "HEAD_REPO" in look and "::notice" in look
+    assert expression(jobs["plan"]["if"]) == "needs.ready.outputs.go == 'true'"
+    # A pull request never meets the production keys.
+    environment = expression(mapping(jobs["plan"]["environment"], "plan")["name"])
+    assert environment == (
+        "github.event_name == 'pull_request' && 'infrastructure-plan' || 'production'"
+    )
+    assert "stacks.py plan" in str(steps(jobs["plan"], "plan")[-1]["run"])
+    apply = jobs["apply"]
+    condition = expression(apply["if"])
+    assert "github.event_name != 'pull_request'" in condition
+    assert "github.ref == 'refs/heads/main'" in condition
+    assert mapping(apply["environment"], "apply")["name"] == "production"
+    strategy = mapping(apply["strategy"], "strategy")
+    assert strategy["max-parallel"] == 1 and strategy["fail-fast"] is True
+    # A run that is changing something is never cancelled half way.
+    concurrency = mapping(workflow.doc["concurrency"], "concurrency")
+    assert "github.event_name == 'pull_request'" in str(concurrency["cancel-in-progress"])

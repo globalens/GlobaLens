@@ -1,0 +1,195 @@
+# Cloudflare's side of GlobaLens, changed only from here (docs/adr/0038-production-through-ci.md,
+# docs/runbooks/infrastructure.md).
+#
+# - A pull request that touches a stack gets a plan of every stack, in the run's summary.
+# - Merging it is the owner's approval. main plans again, then applies one stack at a time in the
+#   environment `production`, which only main may use. infra/policy refuses any plan that destroys,
+#   and an apply stops if its plan is no longer the one its run showed.
+#
+# Until the repository variable INFRASTRUCTURE is "on", the first job says what is missing and the
+# rest is skipped. A pull request from a fork is skipped too: it never meets a key.
+name: infrastructure
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/infrastructure.yml
+      - infra/**
+      # The storage stack reads the site's hosts from here.
+      - apps/web/site.config.json
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/infrastructure.yml
+      - infra/**
+      - apps/web/site.config.json
+  workflow_dispatch:
+
+permissions: {}
+
+# On main a run that is applying is never cancelled. Each run plans every stack, so a run that
+# GitHub drops from the queue leaves nothing behind: the next one picks its changes up.
+concurrency:
+  group: infrastructure-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+  DO_NOT_TRACK: "1"
+  MISE_USE_VERSIONS_HOST_TRACK: "false"
+  CHECKPOINT_DISABLE: "1"
+
+jobs:
+  ready:
+    name: is everything in place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      go: ${{ steps.look.outputs.go }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            github.com:443
+
+      - name: Look for the switch and the account
+        id: look
+        env:
+          SWITCH: ${{ vars.INFRASTRUCTURE }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          missing=()
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable INFRASTRUCTURE to on")
+          [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          if [ "${EVENT}" = "pull_request" ]; then
+            [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no plan")
+          else
+            [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::notice title=infrastructure::Skipped: ${item} (docs/runbooks/infrastructure.md)."
+            done
+            exit 0
+          fi
+          echo "go=true" >> "${GITHUB_OUTPUT}"
+
+  plan:
+    # A pull request plans with read-only keys, and waits for the owner first: its own code runs
+    # next to the passphrase that decrypts the state. main has been reviewed, so it does not wait.
+    name: plan every stack
+    needs: ready
+    if: needs.ready.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'infrastructure-plan' || 'production' }}
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.cloudflare.com:443
+            api.github.com:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            objects.githubusercontent.com:443
+            registry.opentofu.org:443
+            release-assets.githubusercontent.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.r2.cloudflarestorage.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install OpenTofu and Conftest as pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu conftest
+          cache: false
+
+      - name: Plan, and check each plan against infra/policy
+        id: plan
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.INFRA_CLOUDFLARE_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.INFRA_STATE_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.INFRA_STATE_KEY_SECRET }}
+          TF_VAR_state_passphrase: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+          TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 -I infra/ci/stacks.py plan
+
+  apply:
+    name: apply ${{ matrix.change.stack }}
+    needs: [ready, plan]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.plan.outputs.changed != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # In order, and a stack that fails stops the ones after it.
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        change: ${{ fromJSON(needs.plan.outputs.changed) }}
+    environment:
+      name: production
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.cloudflare.com:443
+            api.github.com:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            objects.githubusercontent.com:443
+            registry.opentofu.org:443
+            release-assets.githubusercontent.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.r2.cloudflarestorage.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install OpenTofu and Conftest as pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu conftest
+          cache: false
+
+      - name: Apply the plan that was shown
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.INFRA_CLOUDFLARE_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.INFRA_STATE_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.INFRA_STATE_KEY_SECRET }}
+          TF_VAR_state_passphrase: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+          TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          STACK: ${{ matrix.change.stack }}
+          DIGEST: ${{ matrix.change.digest }}
+        run: python3 -I infra/ci/stacks.py apply "${STACK}" --digest "${DIGEST}"
