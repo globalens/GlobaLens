@@ -500,6 +500,7 @@ while is still published once, under its first number.
 |---|---|---|
 | Before a PUT | the mark and a lease | after 5 minutes another worker starts again |
 | Between the PUTs, or before the commit | good objects, the mark and a lease | the same; the PUTs repeat with the same bytes |
+| At a PUT the store refuses, because the file was damaged after the name was chosen | the mark and a lease | after 5 minutes the next repair chooses another name |
 | After the commit | nothing | the next pass shows the interval |
 
 ## `journal.py`

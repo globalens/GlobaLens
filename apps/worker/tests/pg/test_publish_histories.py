@@ -584,6 +584,14 @@ class Histories(RuleBasedStateMachine):
             return None
         except StopIteration as done:
             outcome: Mended = done.value
+        except ValueError as refused:
+            # The file was damaged after the repair chose its name, and the store replaces nothing.
+            # The worker logs it and goes on. The lease runs out, and the next repair chooses again.
+            if "different bytes" not in str(refused):
+                raise
+            self.repair = None
+            self.env.tally["repairs refused by the store"] += 1
+            return None
         self.repair = None
         self.env.tally[f"repairs {outcome}"] += 1
         if outcome is Mended.RESTORED:
