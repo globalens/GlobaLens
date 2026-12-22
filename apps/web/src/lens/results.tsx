@@ -51,7 +51,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {topicPage,answerStory,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -61,7 +61,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  useSettleMoment(list, area || topic ? null : topicPage, answerStory);
+  // Headlines can arrive before the globe does. The moment belongs to its arrival.
+  const atRest = webgl === "ready" && !moving && !flying;
+  useSettleMoment(list, area || topic || !atRest ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
   const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
   useLayoutEffect(() => {

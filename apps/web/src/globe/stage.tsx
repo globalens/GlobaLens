@@ -29,7 +29,7 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { topicPage, areaCodes, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
+  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
@@ -38,17 +38,16 @@ export function GlobeStage() {
   const toggleTiming = useCallback(() => setTiming(open => !open), []);
   const [camera, setCamera] = useState<CameraSample | null>(null);
   // On the way to a chosen place the newspaper already shows it, while the readout follows the ring.
-  const [flying, setFlying] = useState(false);
   const onCamera = useCallback((next: CameraSample, phase: CameraPhase) => {
     instrument.current?.sample(next);
     setCamera(next);
     setFlying(phase === "flying");
     if (phase !== "flying") publishCamera(next, phase === "turning");
-  }, [publishCamera]);
+  }, [publishCamera, setFlying]);
   const onDestination = useCallback((next: CameraSample) => {
     setFlying(true);
     publishCamera(next, false);
-  }, [publishCamera]);
+  }, [publishCamera, setFlying]);
   const windowData = coverage.windowData;
   // Every count on the map and in the reader covers the entries that phones and desktops
   // share, so a shared link reads the same numbers on both. A desktop draws its older extra

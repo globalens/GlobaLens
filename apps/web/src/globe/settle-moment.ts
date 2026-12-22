@@ -23,10 +23,10 @@ export function useSettleMoment(list: RefObject<HTMLElement | null>, page: {cap:
     if (!page || !lead || answered.current === page.cap) return;
     let animation: Animation | undefined;
     const timer = window.setTimeout(() => {
-      answered.current = page.cap;
       if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const row = list.current?.firstElementChild;
       if (!row || !answer(lead)) return;
+      answered.current = page.cap;
       const rest = {backgroundColor:"transparent"};
       animation = row.animate([rest, {backgroundColor:TINT}, rest], {id:"settle-moment", duration:ANSWER_MS, easing:"ease-in-out"});
     }, ANSWER_DELAY_MS);

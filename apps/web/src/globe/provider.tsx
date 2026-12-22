@@ -82,6 +82,9 @@ export interface GlobeStageApi {
   setWebGL(status: WebGLStatus): void;
   settled: CameraSample | null;
   moving: boolean;
+  /** On the way to a chosen place, which the newspaper already shows. */
+  flying: boolean;
+  setFlying(flying: boolean): void;
   onCamera(sample: CameraSample, moving: boolean): void;
   mapMode: BasemapMode;
   setMapMode(mode: BasemapMode): void;
@@ -284,6 +287,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const reading = phone && detent === "full";
   const [settled, setSettled] = useState<CameraSample | null>(null);
   const [moving, setMoving] = useState(false);
+  const [flying, setFlying] = useState(false);
   const [mapMode, setMapMode] = useState<BasemapMode>("full");
   const onCamera = useCallback((next: CameraSample, moving: boolean) => {
     const changed = (old: CameraSample | null) => old?.latitude === next.latitude && old.longitude === next.longitude &&
@@ -301,8 +305,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<GlobeStageApi>(
     () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
-      detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
-    [topicPage, lon, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
+      detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, flying, setFlying, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
+    [topicPage, lon, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (
