@@ -1,4 +1,4 @@
-import { readerStrings, Badge, dataAgeLabel, LANGS, strings } from "@globalens/ui";
+import { readerStrings, Badge, dataAgeLabel, interpolate, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
@@ -39,10 +39,18 @@ export function LanguageControls() {
   );
 }
 
+/** "2026-11-10" as the badge and as a sentence write it. */
+function utcDay(day: string) {
+  const at = Date.parse(day + "T00:00:00Z");
+  const format = (month: "short" | "long") =>
+    new Intl.DateTimeFormat("en-GB", { day: "numeric", month, year: "numeric", timeZone: "UTC" }).format(at);
+  return {short: format("short"), long: format("long")};
+}
+
 type FeedWarning = Extract<PanelBlock, {kind: "stale" | "paused" | "failed"}>;
 
-export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, coverageFailed, retryCoverage}: {
-  ref?: Ref<HTMLElement>; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode;
+export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, retry, coverageFailed, retryCoverage}: {
+  ref?: Ref<HTMLElement>; savedDay: string | null; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode;
   warnings: FeedWarning[]; retry: () => void; coverageFailed: boolean; retryCoverage: () => void;
 }) {
   const { language, coverage } = useGlobeStage();
@@ -56,7 +64,8 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
   const oldEdition = clock.latest !== null && nowMs - clock.latest >= 86_400_000;
-  const dateLabel = oldEdition && clock.latest !== null
+  const saved = savedDay === null ? null : utcDay(savedDay);
+  const dateLabel = saved ? saved.short : oldEdition && clock.latest !== null
     ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(clock.latest)
     : null;
   const warning = warnings[0];
@@ -76,15 +85,16 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
       </Link>
       {children}
       <span className="visually-hidden" role="status">{noticeText}</span>
-      <details data-archive={oldEdition || undefined} className={styles.clocks} onKeyDown={event => {
+      <details data-archive={(!saved && oldEdition) || undefined} data-saved={savedDay ?? undefined} className={styles.clocks} onKeyDown={event => {
         if (event.key === "Escape" && event.currentTarget.open) {
           event.currentTarget.open = false;
           summary.current?.focus({preventScroll: true});
         }
       }}>
         <summary ref={summary} id="data-clock-summary">
-        <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
-          {dateLabel && <span className={styles.archive} aria-hidden="true">{readerStrings.archive} · </span>}
+        <Badge tone={saved || notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
+          {saved ? <strong className={styles.saved}>{copy.savedDay}, {copy.notLive}</strong>
+            : dateLabel && <span className={styles.archive} aria-hidden="true">{readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
           {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}
@@ -92,6 +102,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}
           role={warning || coverageFailed ? "region" : undefined} aria-labelledby="data-clock-summary">
+          {saved && <p><strong>{interpolate(copy.savedHelp, {day: saved.long})}</strong></p>}
           {clock.latest !== null && <p>{copy.through} <time dateTime={new Date(clock.latest).toISOString()}>
             {new Date(clock.latest).toISOString().slice(0,16).replace("T"," ")} UTC
           </time></p>}

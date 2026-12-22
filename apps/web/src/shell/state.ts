@@ -26,16 +26,18 @@ export interface PanelInput {
   webgl: WebGLState;
   /** Set by the Lens (task 14) when the ring holds no located coverage. */
   lensEmpty?: boolean;
+  /** A saved day says so in the top bar, so it is never reported as late or paused. */
+  saved?: boolean;
 }
 
-export function panelBlocks({ data, nowMs, webgl, lensEmpty = false }: PanelInput): PanelBlock[] {
+export function panelBlocks({ data, nowMs, webgl, lensEmpty = false, saved = false }: PanelInput): PanelBlock[] {
   const blocks: PanelBlock[] = [];
   if (data.phase === "loading") {
     if (nowMs - data.since >= LOADING_QUIET_MS) blocks.push({ kind: "loading" });
   } else if (data.phase === "failed") {
     blocks.push({ kind: "failed", lastDataAt: data.lastGood ? lastDataTime(data.lastGood) : null });
   } else {
-    const state = staleness(data.now, nowMs);
+    const state = saved ? {kind: "fresh"} as const : staleness(data.now, nowMs);
     if (state.kind === "gdelt") {
       const {english, translated} = data.now.streams;
       if (state.streams.length === 2 && english && translated && english.stamp !== translated.stamp) {

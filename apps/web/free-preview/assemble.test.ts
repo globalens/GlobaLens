@@ -1,0 +1,96 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+import { headersFor, parseHeadersFile } from "../scripts/lib/headers.ts";
+import { readSiteConfig } from "../scripts/lib/site.ts";
+import { assemble, previewHeaders } from "./assemble.ts";
+import { approvedDay, previewConfig, readEditionPin } from "./configure.ts";
+import { PART_BYTES, partPath } from "./parts.ts";
+
+const DAY = "2026-11-10";
+const HASH = "c3".repeat(16);
+const map = Buffer.from(Uint8Array.from({ length: PART_BYTES + 77 }, (_, i) => i % 253));
+const sha256 = createHash("sha256").update(map).digest("hex");
+const pin = { key: `basemap/${sha256.slice(0, 32)}.pmtiles`, sha256, bytes: map.length, minzoom: 0, maxzoom: 6 };
+const siteHeaders = readFileSync(fileURLToPath(new URL("../public/_headers", import.meta.url)), "utf8");
+
+let root = "";
+const put = (path: string, body: string | Buffer) => {
+  const target = join(root, path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, body);
+};
+const run = (day = DAY) =>
+  assemble({ site: join(root, "site"), edition: join(root, "edition"), out: join(root, "dist"), day, maps: [pin] });
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "globalens-assemble-"));
+  put("site/index.html", "<h1>GlobaLens</h1>");
+  put("site/_headers", siteHeaders);
+  put("edition/now.json", JSON.stringify({ streams: { english: null, translated: { stamp: `${DAY}T23:45:00Z` } } }));
+  put(`edition/live/dt=${DAY}/titles/${HASH}.arrow`, "shard");
+  put(`edition/reader-search/v1/${HASH}/rows-0.json`, "[]");
+  put(`edition/${pin.key}`, map);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+test("the site, the day and the map in parts come out as static files", () => {
+  put("dist/left-over.html", "from an earlier run");
+  const { files } = run();
+  expect(files).toBe(7);
+  expect(readFileSync(join(root, "dist/index.html"), "utf8")).toContain("GlobaLens");
+  expect(readFileSync(join(root, `dist/data/live/dt=${DAY}/titles/${HASH}.arrow`), "utf8")).toBe("shard");
+  const parts = [0, 1].map((part) => readFileSync(join(root, "dist", partPath(pin, part))));
+  expect(parts.map((part) => part.length)).toEqual([PART_BYTES, 77]);
+  expect(Buffer.concat(parts).equals(map)).toBe(true);
+});
+
+test("a bundle for another day, or with another map, is refused", () => {
+  expect(() => run("2026-11-11")).toThrow(/shows 2026-11-10.*approved day is 2026-11-11/);
+  put(`edition/${pin.key}`, "not the map");
+  expect(() => run()).toThrow(/not the pinned map/);
+});
+
+test("a file the reader never asks for is refused, and so is a link", () => {
+  put("edition/live/notes.txt", "working notes");
+  expect(() => run()).toThrow(/does not use: live\/notes.txt/);
+  rmSync(join(root, "edition/live/notes.txt"));
+  symlinkSync(join(root, "site/index.html"), join(root, `edition/live/dt=${DAY}/titles/${"d4".repeat(16)}.arrow`));
+  expect(() => run()).toThrow(/not a file/);
+});
+
+test("the headers keep the site's rules, stay out of search engines and hold hashed data", () => {
+  const rules = parseHeadersFile(previewHeaders(siteHeaders));
+  const page = new Map(headersFor(rules, "/"));
+  expect(page.get("X-Robots-Tag")).toBe("noindex");
+  expect(page.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+  expect(new Map(headersFor(rules, "/data/now.json")).get("Cache-Control")).toBe("no-cache");
+  expect(new Map(headersFor(rules, `/data/reader-search/v1/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
+});
+
+test("the committed files approve nothing: no day, and a site that is not a preview", () => {
+  expect(() => approvedDay(readEditionPin())).toThrow(/no approved day/);
+  expect(readSiteConfig().savedDay).toBeNull();
+});
+
+test("an approval needs a real day, the bundle's hash and its size", () => {
+  const good = { day: DAY, sha256, bytes: 5 };
+  expect(approvedDay(good)).toBe(DAY);
+  for (const bad of [{ day: "2026-02-30" }, { day: "10 November" }, { sha256: null }, { sha256: "abc" }, { bytes: 0 }]) {
+    expect(() => approvedDay({ ...good, ...bad })).toThrow();
+  }
+});
+
+test("the preview reads its data from its own address and nowhere else", () => {
+  const host = "globalens-preview.example.workers.dev";
+  const config = previewConfig(readSiteConfig(), host, DAY);
+  expect(config.production).toEqual({ site: host, dataPlane: `https://${host}/data/` });
+  expect(config.savedDay).toBe(DAY);
+  for (const bad of ["", "example.com", "a.workers.dev", "x.y.workers.dev/path", "x.y.workers.dev.evil.example"]) {
+    expect(() => previewConfig(readSiteConfig(), bad, DAY)).toThrow(/not a workers.dev host/);
+  }
+});

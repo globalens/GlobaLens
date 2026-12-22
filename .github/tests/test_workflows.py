@@ -32,6 +32,7 @@ EXPECTED_WORKFLOWS = {
     "ci.yml",
     "claude-review.yml",
     "codeql.yml",
+    "free-preview.yml",
     "release-please.yml",
 }
 
@@ -422,3 +423,31 @@ def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
     host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
     build = by_name("basemap.yml").jobs()["build"]
     assert host in endpoints(steps(build, "build")[0])
+
+
+def test_the_free_preview_needs_a_person_the_switch_and_a_protected_environment() -> None:
+    workflow = by_name("free-preview.yml")
+    assert set(workflow.triggers()) == {"workflow_dispatch"}
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "publish", "remove"}
+    # The first job holds no key and names no environment, so a run without the setup is a notice
+    # and does not make GitHub create the environment unprotected.
+    assert "environment" not in jobs["ready"] and "secrets." not in str(jobs["ready"])
+    assert "environment" not in jobs["build"] and "secrets." not in str(jobs["build"])
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "FREE_PREVIEW" in look and "::notice" in look and "refs/heads/main" in look
+    for name, output in (("publish", "publish"), ("remove", "remove")):
+        assert mapping(jobs[name]["environment"], name)["name"] == "free-preview"
+        assert expression(jobs[name]["if"]) == f"needs.ready.outputs.{output} == 'true'"
+    names = [str(step.get("name")) for step in steps(jobs["publish"], "publish")]
+    order = ["Fetch the approved day and check its hash", "Publish", "Check it from outside"]
+    assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
+    # The day is third-party text: it goes to Cloudflare, never into a public build artifact.
+    uploads = [
+        mapping(step["with"], "upload with")
+        for _, step in uses_steps(workflow)
+        if str(step["uses"]).startswith("actions/upload-artifact@")
+    ]
+    assert [str(upload["path"]).split() for upload in uploads] == [
+        ["apps/web/out", "apps/web/site.config.json"]
+    ]

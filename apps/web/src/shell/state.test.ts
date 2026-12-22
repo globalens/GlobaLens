@@ -20,6 +20,13 @@ const ready: DataState = { phase: "ready", now: NOW };
 const kinds = (blocks: ReturnType<typeof panelBlocks>) => blocks.map((b) => b.kind);
 
 describe("panelBlocks: the plain P1 states of frame 2, column C", () => {
+  test("a saved day is never late or paused, but a failed load still says so", () => {
+    const nowMs = at("2026-12-21T12:00:00Z");
+    expect(kinds(panelBlocks({ data: ready, nowMs, webgl: "available" }))).toEqual(["paused"]);
+    expect(panelBlocks({ data: ready, nowMs, webgl: "available", saved: true })).toEqual([]);
+    expect(kinds(panelBlocks({ data: { phase: "failed", lastGood: NOW }, nowMs, webgl: "available", saved: true }))).toEqual(["failed"]);
+  });
+
   test("loading shows nothing for the first second, then a skeleton", () => {
     const loading: DataState = { phase: "loading", since: 1_000 };
     expect(panelBlocks({ data: loading, nowMs: 1_000 + LOADING_QUIET_MS - 1, webgl: "unknown" })).toEqual([]);
