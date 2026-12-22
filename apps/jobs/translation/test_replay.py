@@ -238,13 +238,15 @@ def test_lake_input_can_prepare_glosses_before_a_reader_pointer_exists(tmp_path:
     line[26] = "<PAGE_TITLE>El parque abre</PAGE_TITLE>"
     parsed = parse_gkg(("\t".join(line) + "\n").encode())
     facts, display = lake.build(parsed.rows, parsed.stats)
-    keys = lake_keys(Stream.TRANSLATED, DATE, facts, display)
-    for key, data in zip(keys, (facts, display), strict=True):
-        path = tmp_path / key
-        path.parent.mkdir(parents=True)
-        path.write_bytes(data)
-    source = LakeIntervals([tmp_path / keys[0]])
-    assert list(source.titles()) == [Title("es", TITLE, "ok.example", "https://ok.example/news")]
+    for copy in (1, 0):
+        keys = lake_keys(Stream.TRANSLATED, DATE, facts, display, copy=copy)
+        for key, data in zip(keys, (facts, display), strict=True):
+            path = tmp_path / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        source = LakeIntervals([tmp_path / keys[0]])
+        titles = [Title("es", TITLE, "ok.example", "https://ok.example/news")]
+        assert list(source.titles()) == titles
     (tmp_path / keys[1]).write_bytes(b"changed display")
     with pytest.raises(ValueError, match="content key"):
         list(source.titles())

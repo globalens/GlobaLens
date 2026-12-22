@@ -36,6 +36,7 @@ __all__ = [
     "PointerVersion",
     "PointerWriteError",
     "valid_key",
+    "write_once",
 ]
 
 _KEY = re.compile(r"[A-Za-z0-9._=-]+(/[A-Za-z0-9._=-]+)*")
@@ -48,6 +49,12 @@ def valid_key(key: str) -> bool:
 
 
 POINTER_KEY = "cdn/now.json"
+
+
+def write_once(key: str) -> bool:
+    """True for an object that is named after its content. R2 is asked to refuse a second PUT, so
+    such an object is never replaced, not even a damaged one by the right bytes."""
+    return not key.startswith("cdn/") or key.startswith(("cdn/live/", "cdn/journal/"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +93,8 @@ class ObjectStore(Protocol):
         ...
 
     def put(self, key: str, data: bytes) -> None:
-        """Store `data` under `key`, replacing what was there."""
+        """Store `data` under `key`, replacing what was there. In R2 a `write_once` object is not
+        replaced: the same bytes change nothing, and other bytes raise ValueError."""
         ...
 
     def get(self, key: str) -> bytes | None:
@@ -173,7 +181,7 @@ class FolderStore:
 
 
 class MemoryStore:
-    """Objects in a dict. For tests."""
+    """Objects in a dict. For tests, so it refuses what R2 refuses."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
@@ -195,6 +203,8 @@ class MemoryStore:
         if not valid_key(key):
             raise ValueError(f"not an object key: {key!r}")
         with self._lock:
+            if write_once(key) and self.objects.get(key, data) != data:
+                raise ValueError("immutable object contains different bytes")
             self.objects[key] = data
 
     def get(self, key: str) -> bytes | None:

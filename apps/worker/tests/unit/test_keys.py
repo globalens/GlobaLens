@@ -43,6 +43,15 @@ def test_the_name_is_a_hash_of_both_files() -> None:
     assert facts_key == f"lake/facts/gkg/v1/dt=2026-11-20/english-20261120013000-{inner}.parquet"
 
 
+def test_a_copy_has_its_own_name_and_proves_the_same_content() -> None:
+    names = [keys.lake_keys(Stream.ENGLISH, STAMP, b"F", b"D", copy=n) for n in range(3)]
+    assert names[0] == keys.lake_keys(Stream.ENGLISH, STAMP, b"F", b"D")
+    assert len({key for pair in names for key in pair}) == 6
+    for facts_key, display_key in names:
+        assert keys.display_key(facts_key) == display_key
+        assert keys.holds(facts_key, b"F", b"D") and not keys.holds(facts_key, b"F", b"")
+
+
 def test_changing_either_file_changes_both_keys() -> None:
     base = keys.lake_keys(Stream.ENGLISH, STAMP, b"facts", b"display")
     other_facts = keys.lake_keys(Stream.ENGLISH, STAMP, b"facts!", b"display")

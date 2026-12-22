@@ -159,6 +159,24 @@ def _fault(held: Repair, facts_key: str, facts: bytes | None, display: bytes | N
     return None
 
 
+_COPIES = 8
+"""How many names one repair looks at. Each damaged name is one time that the store damaged this
+file, so more than a few mean that it is the store."""
+
+
+def _free_keys(
+    store: ObjectStore, held: Repair, facts: bytes, display: bytes
+) -> tuple[str, str] | None:
+    """The first pair of keys where neither object would replace another: each is absent, or has
+    these bytes already. It depends on the store alone, so a repair that starts again after a
+    crash finds the same pair."""
+    for copy in range(_COPIES):
+        facts_key, display_key = keys.lake_keys(held.stream, held.stamp, facts, display, copy=copy)
+        if store.get(facts_key) in (None, facts) and store.get(display_key) in (None, display):
+            return facts_key, display_key
+    return None
+
+
 def mend(
     conn: Connection,
     store: ObjectStore,
@@ -167,8 +185,8 @@ def mend(
     clock: Callable[[], datetime | None] = lambda: None,
 ) -> Generator[Step, None, Mended]:
     """Rebuild the lake files of one file that is set aside. A generator for the property test,
-    like tier 1's `walk`. The same zip gives the same bytes, so the damaged objects are written
-    over with what they should have been; a release that writes them differently gives new keys.
+    like tier 1's `walk`. The same zip gives the same bytes, so files that were lost come back under
+    their old name. No object is replaced: files that were damaged come back under a new one.
     """
     held = lease(conn, now=clock())
     if held is None:
@@ -200,7 +218,10 @@ def mend(
     rows = len(parsed.rows)
     facts, display = lake.build(parsed.rows, parsed.stats)
     del parsed
-    facts_key, display_key = keys.lake_keys(held.stream, held.stamp, facts, display)
+    free = _free_keys(store, held, facts, display)
+    if free is None:
+        return (yield from failed("every name for the rebuilt files holds a damaged file"))
+    facts_key, display_key = free
     store.put(display_key, display)
     yield Step.STORED
     store.put(facts_key, facts)
