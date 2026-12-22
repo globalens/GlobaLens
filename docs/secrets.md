@@ -75,3 +75,4 @@ names below are the ones those tasks use.
 | OVH API credentials | The `node-paid` stack and the rebuild workflow | A secret of the protected `production` environment | The rest of task 7 |
 | `CLOUDFLARE_PREVIEW_TOKEN` | Publishing and deleting the free preview (ADR-0037). Workers Scripts: Edit on the one account, 90 days. It can change any Worker there, and no storage, billing or DNS | A secret of the protected `free-preview` environment, read by `free-preview.yml` | The free preview |
 | `PREVIEW_EDITION_TOKEN` | Reading the packed day. A fine-grained GitHub token for one private repository, Contents: Read-only, 90 days | The same environment | The free preview |
+| `CLOUDFLARE_SITE_TOKEN` | Putting the site up and going back, from `site.yml` (ADR-0038). Workers Scripts: Edit on the one account, 90 days. It can change any Worker there, and no storage, billing or DNS | A secret of the protected `production` environment | Task 16 |

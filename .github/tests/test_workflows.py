@@ -35,6 +35,7 @@ EXPECTED_WORKFLOWS = {
     "free-preview.yml",
     "infrastructure.yml",
     "release-please.yml",
+    "site.yml",
 }
 
 # GitHub's permission scopes for GITHUB_TOKEN, and the only write access any job may hold.
@@ -480,3 +481,29 @@ def test_infrastructure_changes_only_from_main_and_one_stack_at_a_time() -> None
     # A run that is changing something is never cancelled half way.
     concurrency = mapping(workflow.doc["concurrency"], "concurrency")
     assert "github.event_name == 'pull_request'" in str(concurrency["cancel-in-progress"])
+
+
+def test_the_site_is_built_from_the_lock_checked_and_put_back_when_it_fails() -> None:
+    workflow = by_name("site.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "deploy"}
+    push = mapping(workflow.triggers()["push"], "push")
+    assert push["branches"] == ["main"] and "deploy/prod.lock" in cast(list[str], push["paths"])
+    for name in ("ready", "build"):
+        assert "environment" not in jobs[name] and "secrets." not in str(jobs[name])
+    assert mapping(jobs["deploy"]["environment"], "deploy")["name"] == "production"
+    # The page, the checks and the tools all come from the commit the lock approves.
+    for name in ("build", "deploy"):
+        checkout = next(s for s in steps(jobs[name], name) if "checkout" in str(s.get("uses")))
+        ref = expression(mapping(checkout["with"], "checkout with")["ref"])
+        assert ref == "needs.ready.outputs.source"
+    listed = steps(jobs["deploy"], "deploy")
+    names = [str(step.get("name")) for step in listed]
+    order = [
+        "Note the version that is live now",
+        "Put the release up",
+        "Check it from outside",
+        "Go back to the version before, when a check failed",
+    ]
+    assert names[-4:] == order
+    assert expression(listed[-1]["if"]) == "failure() && steps.deploy.outcome != 'skipped'"
