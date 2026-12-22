@@ -105,7 +105,6 @@ jobs:
         run: mise exec -- pnpm --filter @globalens/web exec playwright test --config playwright.hosting.config.ts
 
   browser:
-    if: github.event_name == 'never'
     # A quarter of the desktop and phone viewport suites, one worker per machine: the globe is
     # drawn in software. Each part builds the site itself and checks it as `check` does, which
     # takes less time than waiting for another job's copy (ADR-0011).
