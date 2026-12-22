@@ -169,9 +169,10 @@
 }
 @keyframes hint { 0% { opacity: 0; } 6%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 
-/* The place itself keeps its light and its name. The pin, the list's own sign, stands just above both. */
+/* The pin, the list's own sign, stands on its light: the turned square's corner is 12 px below its
+   middle. The map leaves room for it and writes the name under the light (pin-label.ts). */
 .marker { width: 17px; height: 17px; pointer-events: none; }
-.marker::before, .marker::after { content: ""; position: absolute; border-radius: 50%; translate: 0 -26px; }
+.marker::before, .marker::after { content: ""; position: absolute; border-radius: 50%; translate: 0 -13px; }
 .marker::before { inset: 0; border-end-start-radius: 0; rotate: -45deg; background: var(--color-lens-500); box-shadow: 0 0 0 2px var(--color-canvas); }
 .marker::after { inset: 5.5px; background: var(--color-canvas); }
 @media (forced-colors: active) { .marker::before { forced-color-adjust: none; } }
@@ -254,12 +255,13 @@
   .story[data-pinned="true"] {
     display: flex;
     flex-direction: column;
-    max-height: max(0px, calc(var(--gl-pin-y) - 52px));
+    max-height: max(0px, calc(var(--gl-pin-y) - 40px));
     overflow: hidden;
   }
   .viewport[data-pin-card="below"] .story[data-pinned="true"] {
-    inset-block-start: calc(var(--gl-pin-y) + 20px);
-    max-height: max(0px, calc(100% - var(--gl-pin-y) - 84px));
+    /* Below the light and the name written under it. */
+    inset-block-start: calc(var(--gl-pin-y) + 32px);
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 96px));
   }
   /* A compact pinned card already occupies the floating notice's corner. */
   .viewport:has(.story[data-pinned="true"]) .lowDetailNotice { display: none; }
@@ -311,7 +313,7 @@
     padding-block: 4px;
     max-height: round(down, max(0px, calc(var(--gl-pin-y) - 34px)), 1px);
   }
-  .app:has(dialog[open][data-tool="timeline"]) .marker::before, .app:has(dialog[open][data-tool="timeline"]) .marker::after { scale: .6; translate: 0 -19px; }
+  .app:has(dialog[open][data-tool="timeline"]) .marker::before, .app:has(dialog[open][data-tool="timeline"]) .marker::after { scale: .6; translate: 0 -8px; }
   .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {
     max-inline-size: calc(100% - 126px);
     font: var(--type-caption);
@@ -323,7 +325,7 @@
     border: 0;
   }
   .app:has(dialog[open][data-tool="timeline"]) .viewport[data-pin-card="below"] .story[data-pinned="true"] {
-    max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 72px));
   }
 }
 

@@ -1,6 +1,7 @@
 import type {GeoJSONSource, Map as LibreMap} from "maplibre-gl";
 import type {Place} from "./places";
 import labels from "./country-labels.json";
+import {PIN_LABEL} from "./pin-label";
 
 /** The pinned low-zoom archive omits its places layer on the whole planet. */
 export function addGlobeLabels(map: LibreMap) {
@@ -44,6 +45,6 @@ export function labelCentreCity(map: LibreMap, place: Place | null) {
         "text-size":13,"text-padding":4,"text-anchor":"bottom","text-offset":[0,-0.75]},
       // As wide as the glyphs allow: it keeps the letters readable over thousands of lights.
       paint:{"text-color":"#fff9e9","text-halo-color":"#0a1015","text-halo-width":3.2},
-    });
+    }, map.getLayer(PIN_LABEL) ? PIN_LABEL : undefined);
   }
 }

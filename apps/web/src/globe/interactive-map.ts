@@ -11,6 +11,7 @@ import { easeFlight, easeNudge, flightCurve, flightDuration } from "./flight";
 import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
+import { createPinLabel } from "./pin-label";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
 import { dismissListPlace } from "../reader/world-history";
@@ -156,6 +157,15 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   let pinned = false;
   let hoverTimer: number | undefined;
   let marker: Marker | null = null;
+  const pinLabel = createPinLabel(map);
+
+  /** Names come and go with the zoom and the tiles, so this follows every rest of the map. */
+  function labelPin() {
+    if (!loaded) return;
+    if (!marker) { pinLabel.hide(); return; }
+    const {lng, lat} = marker.getLngLat();
+    pinLabel.show(lng, lat);
+  }
 
   function placePinnedCard() {
     if (!pinned || !marker) return;
@@ -166,7 +176,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   }
 
   function highlight(point: StoryPoint | null) {
-    if (!point) { marker?.remove(); marker = null; return; }
+    if (!point) { marker?.remove(); marker = null; labelPin(); return; }
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
     if (!marker) {
       const element = document.createElement("div");
@@ -174,6 +184,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       element.setAttribute("aria-hidden","true");
       marker = new Marker({element, opacityWhenCovered:"0"}).setLngLat([longitude, latitude]).addTo(map);
     } else marker.setLngLat([longitude, latitude]);
+    labelPin();
   }
   function inspect(point: StoryPoint | null, pin: boolean) {
     window.clearTimeout(hoverTimer);
@@ -362,6 +373,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       camera = sample();
     }
     placePinnedCard();
+    labelPin();
     // A layout change solves for the previous geographic radius on the resized canvas.
     // Retain the intended aperture when the projection reaches its five-metre tolerance.
     if (sharedRadiusKm !== null && Math.abs(camera.radiusKm - sharedRadiusKm) <= 0.005) camera.radiusKm = sharedRadiusKm;
