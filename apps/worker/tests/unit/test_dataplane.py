@@ -370,8 +370,8 @@ def test_a_pass_is_due_for_ready_intervals_or_a_new_cut() -> None:
 
 
 def test_split_units_and_compactions_reserve_room_for_retries() -> None:
-    """With the compaction's own five other objects, the pass manifest and now.json, the cut's
-    pass then stays within the plan's 65 writes an hour."""
+    """With the compaction's own four other objects, the pass manifest, the journal and
+    now.json, the cut's pass then stays within the plan's 65 writes an hour."""
     centres: list[tuple[float, float]] = [
         h3.cell_to_latlng(cell)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         for cell in sorted(h3.get_res0_cells())  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportUnknownArgumentType]
@@ -402,9 +402,9 @@ def test_split_units_and_compactions_reserve_room_for_retries() -> None:
     cut = run(ledger, plane, [], 2, HOUR + timedelta(hours=1, minutes=15))
     kinds = [p.kind for p in cut.puts]
     _, index = manifest.read_title_index(ledger.store.objects["cdn/" + cut.hours[0].titles.key])
-    assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 57
+    assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 56
     assert kinds.count("hour-titles") <= dataplane.HOURLY_TITLE_SHARDS
-    assert len(cut.puts) + 1 + 2 <= 65  # pointer, plus two extra attempts
+    assert len(cut.puts) + 2 + 2 <= 65  # journal and pointer, plus two extra attempts
 
 
 def test_new_and_revoked_translation_catalogues_rebuild_the_reader_without_model_work() -> None:

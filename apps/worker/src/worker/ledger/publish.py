@@ -17,9 +17,11 @@ A pass:
    compactions, title indexes, the hourly manifest, the pass manifest, each after everything it
    names. Every key must be the hash of its bytes; an object already in the store is not PUT
    again.
-5. Reads the public pointer and its ETag together, checks the newest pass, then exposes its
+5. PUTs the journal: the rows it is about to publish (`worker.ledger.journal`), for the day the
+   database is lost. The pointer names it.
+6. Reads the public pointer and its ETag together, checks the newest pass, then exposes its
    pointer with an atomic compare-and-replace (create-only when no pointer exists).
-6. Commits, in one transaction: the ready intervals become `published` with the pass's `seq`
+7. Commits, in one transaction: the ready intervals become `published` with the pass's `seq`
    and `published_at`, and the pass records its manifest and its writes. Both statements name
    the pass number: they change rows only while no later pass exists.
 
@@ -33,8 +35,8 @@ but this one is on another table, which a statement reads as it was when the sta
 Both transactions run at READ COMMITTED, stated as their first statement, so that the statements
 after the lock read what was committed before it was granted.
 
-A crash anywhere leaves the ledger as the last commit made it. Before step 5, `now.json` still
-names the last complete pass; between steps 5 and 6, it names this pass, whose objects all
+A crash anywhere leaves the ledger as the last commit made it. Before step 6, `now.json` still
+names the last complete pass; between steps 6 and 7, it names this pass, whose objects all
 exist, and the intervals are still `loaded`: the next pass publishes them again under a new
 number, with the same shard keys.
 
@@ -52,7 +54,7 @@ The walkthrough is WALKTHROUGH.md, beside this file.
 
 import logging
 from collections.abc import Callable, Generator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, LiteralString
@@ -65,11 +67,10 @@ from worker.dataplane import (
     DataPlane,
     Interval,
     Plan,
-    floor_hour,
     is_content_key,
     window_start,
 )
-from worker.ledger import fence
+from worker.ledger import fence, journal
 from worker.ledger.fence import Connection
 from worker.manifest import read_now
 from worker.store import ObjectStore
@@ -440,7 +441,7 @@ _MAX_POINTER_WRITES = 3
 
 
 def _expose(
-    conn: Connection, store: ObjectStore, plan: Plan, seq: int, writes: Writes
+    conn: Connection, store: ObjectStore, pointer: bytes, seq: int, writes: Writes
 ) -> Generator[At, None, bool]:
     previous_seq = -1
     for attempt in range(_MAX_POINTER_WRITES + 1):
@@ -450,16 +451,16 @@ def _expose(
         if not is_newest(conn, seq) or existing > seq:
             return False
         if existing == seq:
-            if observed is None or observed.data != plan.now:
+            if observed is None or observed.data != pointer:
                 raise ValueError("public pointer already has this sequence with different bytes")
             return True
         if existing <= previous_seq or attempt == _MAX_POINTER_WRITES:
             raise RuntimeError("public pointer did not converge after a rejected conditional write")
         previous_seq = existing
         yield At(Point.CHECKED, seq)
-        result = store.put_pointer_if(plan.now, observed.etag if observed else None)
+        result = store.put_pointer_if(pointer, observed.etag if observed else None)
         for _ in range(result.attempts):
-            writes.put("now", len(plan.now))
+            writes.put("now", len(pointer))
         if result.applied:
             return True
     raise AssertionError("unreachable pointer retry state")
@@ -514,14 +515,21 @@ def run_pass(
             store.put(put.key, put.data)
             writes.put(put.kind, len(put.data))
         yield At(Point.STORED, seq, put.key)
+
+    entry_key, entry = journal.entry(conn, seq, intervals, plan, now)
+    store.put(entry_key, entry)
+    writes.put("journal", len(entry))
+    entry_name = entry_key.removeprefix("cdn/")
+    pointer = replace(read_now(plan.now), journal=entry_name).bytes()
     yield At(Point.WRITTEN, seq)
 
-    if not (yield from _expose(conn, store, plan, seq, writes)):
+    if not (yield from _expose(conn, store, pointer, seq, writes)):
         return Result(Outcome.FENCED, seq, writes=writes)
     yield At(Point.COMMIT, seq)
 
     record = writes.json()
-    record["compaction_hour"] = (floor_hour(plan.cut) - timedelta(hours=1)).isoformat()
+    record["compaction_hour"] = journal.compaction_hour(plan).isoformat()
+    record["journal"] = entry_name
     if not commit(conn, seq, intervals, plan.manifest_key, record, now=clock()):
         return Result(Outcome.FENCED, seq, writes=writes)
     plane.committed(plan)

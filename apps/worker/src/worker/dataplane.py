@@ -81,13 +81,13 @@ hour's last stamp has had that long to be published."""
 NOW_KEY = POINTER_KEY
 """The one object that is written over: always last in a pass."""
 
-HOURLY_TITLE_SHARDS = 57
-"""A scheduled hour can write 57 cell title objects plus six other objects: its point shard,
-country titles, title index, hourly manifest, pass manifest and pointer. The two remaining
+HOURLY_TITLE_SHARDS = 56
+"""A scheduled hour can write 56 cell title objects plus seven other objects: its point shard,
+country titles, title index, hourly manifest, pass manifest, journal and pointer. The two remaining
 writes below the design ceiling of 65 allow a bounded retry."""
 
 # A split stamp can have two separate passes. Each may need its own point, country,
-# index, hourly manifest, pass manifest and pointer.
+# index, hourly manifest, pass manifest, journal and pointer.
 _SINGLE_STREAM_TITLE_SHARDS = 25
 _PAIRED_TITLE_SHARDS = 58
 

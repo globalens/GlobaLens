@@ -10,6 +10,9 @@ Two kinds of publisher run. A proper one takes the advisory lock first, and a se
 must fail to take it while the first lives. A rogue one skips the lock, as a bug or a second
 process with another lock would: the pass number is the fence that has to make it harmless.
 
+The database can be lost as well, with every publisher on it. It is rebuilt from the newest backup
+the history made, or from none, and from the journal; the history then goes on.
+
 Checked after every step, and again once one clean publisher has published everything:
 
 5a. `now.json`'s `seq` never goes down.
@@ -20,6 +23,9 @@ Checked after every step, and again once one clean publisher has published every
     other bytes.
 5e. Every published interval in the window is reachable from `now.json`, and nothing that is
     not published or loaded is.
+5g. A rebuilt ledger has every interval that was published, with the same number and the same
+    columns; nothing is published in it that `now.json` does not name; and every file it has yet
+    to load is listed.
 5f. Every published interval names a pass that finished; numbers are never reused.
 
 At the end, every loaded interval is published exactly once, and the data plane is what a
@@ -38,8 +44,9 @@ import os
 import time
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
 
 import psycopg
@@ -56,7 +63,7 @@ from hypothesis.stateful import (
     run_state_machine_as_test,
 )
 from psycopg.rows import dict_row
-from worker import dataplane, lake, manifest
+from worker import backup, dataplane, lake, manifest, recovery
 from worker.dataplane import NOW_KEY, DataPlane
 from worker.feed import FetchError
 from worker.ledger import aside, keys, publish
@@ -91,7 +98,11 @@ def names(data: bytes) -> set[str]:
         if isinstance(value, dict):
             items: dict[str, Any] = value  # pyright: ignore[reportUnknownVariableType]
             for key, item in items.items():
-                if key in ("key", "hour", "manifest") and isinstance(item, str) and "/" in item:
+                if (
+                    key in ("key", "hour", "manifest", "journal", "previous")
+                    and isinstance(item, str)
+                    and "/" in item
+                ):
                     found.add("cdn/" + item)
                 else:
                     walk(item)
@@ -174,6 +185,29 @@ class Env:
         raise FetchError("HTTP 404")
 
 
+class Nights:
+    """The backups of one history, newest first. Not encrypted: test_recovery.py covers that."""
+
+    def __init__(self) -> None:
+        self.kept: dict[str, bytes] = {}
+
+    def names(self) -> list[str]:
+        return sorted(self.kept, reverse=True)
+
+    def get(self, name: str) -> bytes:
+        return self.kept[name]
+
+    def put(self, name: str, data: bytes) -> None:
+        self.kept[name] = data
+
+
+# What a row must still say after the database was lost. `published_at` is the pass's time then.
+KEPT = (
+    "url", "size", "md5", "state", "seq", "rows", "raw_key", "parquet_key", "listed_at",
+    "loaded_at",
+)  # fmt: skip
+
+
 class Histories(RuleBasedStateMachine):
     env: ClassVar[Env]
 
@@ -197,6 +231,7 @@ class Histories(RuleBasedStateMachine):
         # and not yet shown again. The value is the newest pass when the repair landed.
         self.absent: dict[Key, int | None] = {}
         self.repair: Generator[Step, None, Mended] | None = None
+        self.nights = Nights()
 
     # --- helpers --------------------------------------------------------------------------
 
@@ -319,7 +354,7 @@ class Histories(RuleBasedStateMachine):
         counts = {kind: amounts[0] for kind, amounts in result.writes.puts.items()}
         hourly = sum(count for kind, count in counts.items() if kind.startswith("hour-"))
         if not result.published:
-            hourly += counts.get("manifest", 0) + counts.get("now", 0)
+            hourly += sum(counts.get(kind, 0) for kind in ("manifest", "journal", "now"))
         # An hour that loses or regains a damaged file is rebuilt, whatever the cut.
         if not self.harmed:
             self.check(counts.get("hour-index", 0) <= 1, "a cut rebuilt two source hours")
@@ -365,6 +400,11 @@ class Histories(RuleBasedStateMachine):
         file = self.env.file(*key)
         self.store.objects[file.facts_key] = file.facts
         self.store.objects[file.display_key] = file.display
+        self.insert_loaded(key)
+        self.loaded.add(key)
+
+    def insert_loaded(self, key: Key) -> None:
+        stream, file = key[0], self.env.file(*key)
         self.env.admin.execute(
             """
             insert into ingest.interval
@@ -382,7 +422,6 @@ class Histories(RuleBasedStateMachine):
                 file.facts_key,
             ),
         )
-        self.loaded.add(key)
 
     @rule(stream=SOME_STREAM, index=SOME_STAMP)
     def load_another(self, stream: Stream, index: int) -> None:
@@ -394,12 +433,15 @@ class Histories(RuleBasedStateMachine):
         key = (stream, STAMPS[index])
         if key in self.loaded or key in self.finished:
             return
+        self.insert_finished(key, state)
+        self.finished[key] = state
+
+    def insert_finished(self, key: Key, state: str) -> None:
         self.env.admin.execute(
             "insert into ingest.interval (stream, stamp, url, state, listed_at)"
             " values (%s::ingest.stream, %s, 'https://gdelt.test/x', %s::ingest.state, %s)",
-            (stream.value, key[1], state, key[1]),
+            (key[0].value, key[1], state, key[1]),
         )
-        self.finished[key] = state
 
     @rule(
         delta=st.sampled_from(
@@ -556,6 +598,63 @@ class Histories(RuleBasedStateMachine):
         self.repair = None
         self.env.tally["repairs abandoned"] += 1
 
+    @precondition(lambda self: bool(self.committed))
+    @rule()
+    def back_up(self) -> None:
+        self.nights.put(f"{len(self.nights.kept):04d}", backup.pack(self.env.mender))
+        self.env.tally["backups"] += 1
+
+    @precondition(lambda self: bool(self.committed))
+    @rule(with_backup=st.booleans())
+    def lose_the_database(self, with_backup: bool) -> None:
+        """The database is gone, and every process on it. The guard rebuilds it."""
+        before = self.rows()
+        for slot, publisher in enumerate(self.slots):
+            if publisher is not None:
+                if publisher.steps is not None:
+                    publisher.steps.close()
+                self.close(publisher.conn)
+                self.slots[slot] = None
+        self.repair = None
+        self.env.admin.execute("truncate ingest.interval, ingest.publish_pass")
+        used = with_backup and bool(self.nights.kept)
+        self.env.tally[f"databases lost with {'a backup' if used else 'the journal alone'}"] += 1
+        recovery.recover(
+            self.env.mender, self.store, self.nights if with_backup else None, Path("unused")
+        )
+        visible = manifest.read_now(self.store.objects[NOW_KEY]).seq
+        after = self.rows()
+        for key in self.committed:
+            kept = {name: before[key][name] for name in KEPT}
+            found = {name: after[key][name] for name in KEPT} if key in after else None
+            self.check(found == kept, f"{key} was {kept} and is {found}")
+        published = {k: r["seq"] for k, r in after.items() if r["state"] == "published"}
+        extra = {seq for key, seq in published.items() if key not in self.committed}
+        self.check(extra <= {visible}, f"passes {extra} published more than now.json names")
+        for stream in STREAMS:
+            newest = max((k[1] for k in after if k[0] is stream), default=T0 - timedelta(days=1))
+            first = min((k[1] for k in after if k[0] is stream), default=T0)
+            wanted = {k for k in before if k[0] is stream and first <= k[1] <= newest}
+            self.check(wanted <= set(after), f"never asked for again: {wanted - set(after)}")
+        self.committed = published
+        # A mark that the backup kept is a file left out; every other repair is over.
+        for key in [*self.absent]:
+            self.absent[key] = visible
+        self.note_aside()
+        # The poller and tier 1 do again what was not published.
+        for key in [*self.loaded, *self.finished]:
+            state = self.finished.get(key, "loaded")
+            if key in published or (key in after and after[key]["state"] == state):
+                continue
+            self.env.admin.execute(
+                "delete from ingest.interval where (stream, stamp) = (%s::ingest.stream, %s)",
+                (key[0].value, key[1]),
+            )
+            if state == "loaded":
+                self.insert_loaded(key)
+            else:
+                self.insert_finished(key, state)
+
     # --- after every step -----------------------------------------------------------------
 
     @invariant()
@@ -639,7 +738,7 @@ class Histories(RuleBasedStateMachine):
                 seq=now.seq, now=now.written_at, ready=[], published=published
             )
             self.check(
-                fresh.now == self.store.objects[NOW_KEY],
+                fresh.now == replace(now, journal=None).bytes(),
                 "a fresh publisher builds another data plane from the same ledger",
             )
 
@@ -676,8 +775,16 @@ def quiet() -> Iterator[None]:
 
 @pytest.fixture
 def env(
-    admin: Connection, connect: Callable[[], Connection], gkg_file: Build, zipped: Build
+    admin: Connection,
+    connect: Callable[[], Connection],
+    gkg_file: Build,
+    zipped: Build,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Env:
+    def as_it_is(data: bytes, key: Path) -> bytes:
+        return data
+
+    monkeypatch.setattr(backup, "unseal", as_it_is)
     return Env(admin=admin, connect=connect, gkg_file=gkg_file, zipped=zipped, mender=connect())
 
 
@@ -720,6 +827,8 @@ def test_the_histories_keep_every_invariant(env: Env, capsys: pytest.CaptureFixt
     assert tally["passes set aside"] > 0
     assert tally["repairs restored"] > 0
     assert tally["repairs abandoned"] > 0
+    assert tally["databases lost with a backup"] > 0
+    assert tally["databases lost with the journal alone"] > 0
 
 
 def test_without_the_fence_the_same_histories_find_a_violation(
