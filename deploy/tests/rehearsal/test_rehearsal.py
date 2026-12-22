@@ -440,8 +440,10 @@ def test_a_broken_release_undoes_itself_and_is_not_tried_again(server: Server) -
     assert server.running() == SERVICES
     # Its migration worked before its start failed. It stays, and release 2 publishes on top.
     assert server.psql("select to_regclass('ingest.rehearsal_3') is not null") == "t"
-    passes = server.sequence()
-    wait_for("release 2 publishes again", lambda: server.sequence() > passes, 180)
+    # A publisher that restarts finishes a pass at once, and the next with the quarter hour.
+    started = server.containers()["publish"]["State"]["StartedAt"]
+    since = f"select max(finished_at) > '{started}' from ingest.publish_pass"
+    wait_for("release 2 publishes again", lambda: server.psql(since) == "t", 180)
 
     before = {name: item["Id"] for name, item in server.containers().items()}
     assert server.follow() != 0  # it goes on telling the monitor, until the lock changes
