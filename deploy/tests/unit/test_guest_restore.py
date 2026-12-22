@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from worker.prodlock import Release
 
 from db.rebuild.checkpoint import capture_pointer, store_checkpoint
 from db.tests.checkpoint_bucket import Bucket as ArchiveOrigin
@@ -15,9 +16,9 @@ from deploy.rebuild.cutover import CutoverEvidence
 from deploy.rebuild.guest import planned_guest_restore
 from deploy.rebuild.journal import Checkpoint, Journal
 from deploy.rebuild.receipts import ExportsReceipts, ReceiptError
-from deploy.tests.docker.test_release import git
+from deploy.release import proposal
 from deploy.tests.unit.test_rebuild_receipts import CASE, NOW, TASK, Authority, Bucket
-from deploy.tests.unit.test_release import evidence, run
+from deploy.tests.unit.test_release import digests, git
 
 HELD = ("poll", "work", "publish", "cloudflared", "reports")
 
@@ -34,12 +35,7 @@ def approval(path: Path, held: tuple[str, ...] = HELD, *, reports: bool = True) 
     source = git(path, "rev-parse", "HEAD")
     lock = path / "deploy/prod.lock"
     lock.write_text(f'primary = "paid"\n[drill]\nnode = "paid"\nservices = {json.dumps(held)}\n')
-    blobs = path / "evidence"
-    blobs.mkdir()
-    evidence(blobs, source)
-    proposed = run("propose", "--lock", lock, "--source", source, "--evidence", blobs)
-    assert proposed.returncode == 0
-    lock.write_text(proposed.stdout)
+    lock.write_text(proposal(lock.read_text(), Release(source, digests())))
     git(path, "add", "deploy/prod.lock")
     git(path, "commit", "-qm", "approve held release")
     return git(path, "rev-parse", "HEAD")
