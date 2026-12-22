@@ -504,6 +504,8 @@ def test_the_free_preview_needs_a_person_the_switch_and_a_protected_environment(
     )
     # Taking it down installs nothing, so nothing can stand in its way.
     assert "mise" not in str(steps(jobs["remove"], "remove")[1:])
+    delete = named(jobs["remove"], "Delete the preview and every file in it")["run"]
+    assert delete == "python3 -I infra/ci/workers.py delete globalens-preview"
     # The day is third-party text: it goes to Cloudflare, never into a public build artifact.
     uploads = [
         mapping(step["with"], "upload with")
@@ -582,7 +584,8 @@ def test_the_site_is_built_from_the_lock_checked_and_put_back_when_it_fails() ->
         "Turn the run red when the news is old",
     ]
     check = str(listed[-3]["run"])
-    assert '--commit "${SOURCE}"' in check and "--max-age-minutes 90" in check
+    assert '--commit "${SOURCE}"' in check
+    assert re.findall(r"--max-age-minutes (\S+)", check) == ["90"]
     assert expression(listed[-2]["if"]) == (
         "(failure() || cancelled()) && steps.deploy.outcome != 'skipped'"
     )
