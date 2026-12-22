@@ -1,7 +1,8 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
-import {addedWords, articleUrl, eventMarks, eventStem, headlineCore, headlineWords, isPageName, mainPart, markWeight, sameEvent, turned, wording} from "./story-identity";
+import {addedWords, eventMarks, eventStem, headlineCore, isPageName, mainPart, markWeight, sameEvent, turned, wording} from "./story-identity";
+import {articleUrl, headlineWords} from "./syndicated";
 
 export interface RankedTitle extends CityTitle {
   namesPlace?: boolean;
