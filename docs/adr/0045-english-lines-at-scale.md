@@ -35,7 +35,7 @@ Publish Mozilla's machine translation, unattended, for a headline when **all fou
 
 A weekly random sample of published lines goes to a private sheet. A language whose sample falls under 70% is switched off, with no release needed.
 
-The translator is one process with one language loaded, one thread and a 640 MB limit. It starts on the paid server and moves to the free one when that opens. Hy-MT3 is the second step, on the free server only, for Korean and Traditional Chinese, once each passes the floor.
+The translator is one process with one language loaded, one thread and an 800 MB limit (Spanish peaked at 596 MB in a Linux container; research). It starts on the paid server and moves to the free one when that opens. Hy-MT3 is the second step, on the free server only, for Korean and Traditional Chinese, once each passes the floor.
 
 ## Evidence
 

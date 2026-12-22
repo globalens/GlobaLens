@@ -7,14 +7,14 @@
 1. **Permission: replace "reviewed record per host" with an opt-out rule per outlet.** A weekly job reads `robots.txt` for the 2,000 busiest outlets. An outlet is left out if the file reserves AI use in a signal or in words, or shuts out every crawler. An outlet whose file could not be read waits. Nobody approves outlets by hand.
 2. **Model: Mozilla's Firefox models for the whole feed**, in 19 of the 20 busiest languages. Korean, and Chinese in Traditional characters, fail the 70% floor and stay off.
 3. **Gate languages, not lines.** A language is on or off by its measured score. Cheap automatic checks remove garbage. They do **not** catch a fluent wrong translation, so every line says it is a machine translation, and "rough translation" until 200 labels with a human check reach 90%.
-4. **Second step, when the free server exists: Tencent's Hy-MT3 1.8B** (Apache-2.0) for Korean and Traditional Chinese only, about 7,000 headlines a day. It scored 78% and 75% there, not yet clear of the floor.
+4. **Second step, when the free server exists: Tencent's Hy-MT3 1.8B** (Apache-2.0) for Korean and Traditional Chinese only, about 7,000 headlines a day. It scored 76% and 75% there, not yet clear of the floor.
 5. **Cost: $0 more a month.** Claude polish stays an option inside the plan's existing line, about $2.43 a month for some 9,100 headlines a day.
 
 **What a visitor would see:** an English line under about **58%** of all foreign headlines, against 25 of 429 (6%) in the 21 December check. Reading 3,000 outlets makes it about 64%. Korean and Traditional Chinese would add about 3 points, and the next 15 languages up to 7, if they pass. About 9 in 10 lines would carry the right facts; a little under 6 in 10 would read well.
 
 ## By language
 
-*Share* is the language's part of all foreign headlines. *Gets a line* is the part of that language's headlines that would carry one (top 2,000 outlets, less reserved and unreadable ones). *Adequate* means the right facts, even if clumsy; the range is the 90% interval, on 50 headlines a language (68 Simplified and 63 Traditional Chinese). *Good* also reads as English.
+*Share* is the language's part of all foreign headlines. *Gets a line* is the part of that language's headlines that would carry one (top 2,000 outlets, less reserved and unreadable ones). *Adequate* means the right facts, even if clumsy; the range is the 90% interval, on 50 headlines a language (100 for Korean, 68 Simplified and 63 Traditional Chinese). *Good* also reads as English.
 
 | Language | Share | Gets a line | Adequate, Mozilla | Good, Mozilla | Adequate, Hy-MT3 | At launch |
 |---|---:|---:|---:|---:|---:|---|
@@ -33,7 +33,7 @@
 | Romanian | 2.4% | 69% | 98% (92–100) | 84% | 94% | on |
 | Ukrainian | 2.1% | 72% | 94% (86–98) | 60% | 100% | on |
 | Serbian | 1.8% | 82% | 94% (86–98) | 60% | 82% | on |
-| Korean | 1.7% | – | 48% (37–59) | 26% | 78% | **off** |
+| Korean | 1.7% | – | 48% (40–56) | 22% | 76% | **off** |
 | Indonesian | 1.7% | 83% | 88% (78–94) | 36% | 96% | on |
 | Albanian | 1.3% | 65% | 96% (89–99) | 76% | 82% | on |
 | Croatian | 1.3% | 80% | 96% (89–99) | 78% | 90% | on |
@@ -74,9 +74,9 @@ Written reservations are a mostly German-language habit (14 of 21 such outlets s
 
   The cheap checks earn their place on garbage: across all 20 languages, before Chinese was routed by script, they caught 9 of 63 wrong lines, every one Chinese or Korean. A fluent mistake passes all of them.
 
-**Speed and memory. Speed was not measured.** The Mac was never quiet enough (load average 50 to 270, against a limit of 11). What the logs do support: one process with one launch language peaked at 234 to 489 MB on macOS, and used 0.04 to 0.15 seconds of processor time a headline on that crowded machine. Keeping up needs 0.49 seconds or less on average, and 0.22 in the busiest quarter-hour, on one thread. That leaves room, but this Mac can't say how fast the servers' processors are, how other services slow them, or what Hy-MT3 does on two cores. The build must measure on the real server before it turns the timer on.
+**Speed and memory. Speed was not measured.** The Mac was never quiet enough (load average 50 to 270, against a limit of 11). What the logs do support: in an arm64 Linux container the Spanish process peaked at 596 MB, and the Traditional Chinese one was killed at a 640 MB limit. The other launch languages were measured only on macOS, at 234 to 489 MB (Spanish: 438). A headline used 0.04 to 0.15 seconds of processor time on that crowded machine. Keeping up needs 0.49 seconds or less on average, and 0.22 in the busiest quarter-hour, on one thread. That leaves room, but this Mac can't say how fast the servers' processors are, how other services slow them, or what Hy-MT3 does on two cores. The build must measure on the real server before it turns the timer on.
 
-**Where it can run.** The feed brings about 175,000 distinct titles a day: 2 a second on average, 4,145 rows in the busiest quarter-hour. One process with one language loaded should fit the paid 4 GB server today, whose containers are capped at about 2.1 GB, but not the 0.35 GB the plan leaves free once every service runs. So start there, capped at one thread and 640 MB, and move to the free server when it opens. Hy-MT3 needs the free server: its file alone is 1.35 GB. GitHub's runners are free for a public repository, but their terms limit them to building and testing the project, and their schedules slip.
+**Where it can run.** The feed brings about 175,000 distinct titles a day: 2 a second on average, 4,145 rows in the busiest quarter-hour. One process with one language loaded should fit the paid 4 GB server today, whose containers are capped at about 2.1 GB, but not the 0.35 GB the plan leaves free once every service runs. So start there, capped at one thread and 800 MB, and move to the free server when it opens. Hy-MT3 needs the free server: its file alone is 1.35 GB. Its memory on Linux was not measured, because the test container lacked a library it needs. GitHub's runners are free for a public repository, but their terms limit them to building and testing the project, and their schedules slip.
 
 **Claude.** Haiku 5.5 on Batch costs $0.05 in and $0.25 out per million tokens. All 175,000 titles would be about $46 a month, over the whole budget. Quality was not measured: no API key.
 
