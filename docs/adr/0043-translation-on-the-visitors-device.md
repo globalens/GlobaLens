@@ -24,6 +24,8 @@ Use the browser's Translator API, and say plainly when it is missing.
 - A headline with no English line offers "Translate" where the line would be. If a language pack is needed, the row gives its size and asks first. The download shows its progress and can be stopped.
 - After one translation has worked, one choice covers every headline. Only that choice is stored, in `localStorage`. Lines are kept in memory for the visit.
 - Rows are translated shortly before they scroll into view, one at a time for each language. A row that leaves the page before its turn is dropped.
+- A headline has 15 seconds. After that the row offers "Try again", the translator is closed, and the next headline gets a new one, because the browser answers in turn and one stuck title would hold up its whole language.
+- With every headline chosen, a row whose pack is missing says so and offers that pack. In a browser without a translator the note above the list says it once, and the rows say nothing.
 - The output is untrusted text. It becomes one line of at most 600 characters without control or direction characters, and React renders it as a text node with `lang="en"` and `dir="ltr"`. It carries the mark "Machine translation · device".
 - A title whose language is unconfirmed (`und`, `und-Arab`) is not translated, because no language pair can be chosen honestly.
 - The model runs for a reader who asked for it, on a title the page already shows. Nothing is stored or published, so the publisher reservations that gate ADR-0034 are not a gate here.

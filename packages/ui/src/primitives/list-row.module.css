@@ -147,6 +147,9 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .lang::after { content: "·"; margin-inline-start: 6px; }
 @media (max-width: 767px) {
   .row { padding: 10px 14px; }
+  /* The arrow keeps a place at the end of the last line, so it never takes a line of its own. */
+  .meta { position: relative; padding-inline-end: 20px; }
+  .out { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: center; min-height: 24px; }
   .row:first-child:where(:not([data-remote-mention])) .title { font-size: 18px; line-height: 1.33; }
 }
 

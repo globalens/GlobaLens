@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { cleanLine, DeviceTranslations, type TranslatorFactory } from "./device-translation";
+import { cleanLine, DeviceTranslations, LINE_MS, type TranslatorFactory } from "./device-translation";
 
 type Availability = Awaited<ReturnType<TranslatorFactory["availability"]>>;
 
@@ -126,6 +126,79 @@ test("a headline that leaves the page before its turn is not translated", async 
   open.get("es")?.finish();
   await settle();
   expect(translated).toEqual(["Segundo"]);
+});
+
+test("a headline the translator never answers is given up, and the ones behind it still get their lines", async () => {
+  const { factory, destroyed } = browser({ ar: "available" });
+  // Like the browser, one translator answers in turn: behind a stuck title nothing else comes out.
+  const stuck = { ...factory, create: async (options: Parameters<TranslatorFactory["create"]>[0]) => {
+    const made = await factory.create(options);
+    let blocked = false;
+    return { ...made, translate: (text: string) => {
+      blocked ||= text === "عالق";
+      return blocked ? new Promise<string>(() => {}) : made.translate(text);
+    } };
+  } };
+  const store = new DeviceTranslations(() => stuck, memory().storage);
+  store.present("ar");
+  store.want("ar", "عالق");
+  store.want("ar", "عنوان");
+  await vi.advanceTimersByTimeAsync(LINE_MS - 1);
+  expect(store.line("ar", "عالق")).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(store.line("ar", "عالق")).toBeNull();
+  expect(store.line("ar", "عنوان")).toBe("English of عنوان");
+  expect(destroyed).toEqual(["ar"]);
+});
+
+test("a translator that never opens holds up one headline, not its language", async () => {
+  const { factory } = browser({ ar: "available" });
+  let opened = 0;
+  const slow = { ...factory, create: (options: Parameters<TranslatorFactory["create"]>[0]) =>
+    opened++ ? factory.create(options) : new Promise<never>(() => {}) };
+  const store = new DeviceTranslations(() => slow, memory().storage);
+  store.present("ar");
+  store.want("ar", "أول");
+  store.want("ar", "ثان");
+  await vi.advanceTimersByTimeAsync(LINE_MS);
+  expect([store.line("ar", "أول"), store.line("ar", "ثان")]).toEqual([null, "English of ثان"]);
+  expect(store.stateOf("ar")).toBe("ready");
+});
+
+test("a headline that got no line can be tried again, and a finished one is left alone", async () => {
+  const { factory } = browser({ es: "available" });
+  let answers = 0;
+  const flaky = { ...factory, create: async (options: Parameters<TranslatorFactory["create"]>[0]) => ({ ...await factory.create(options),
+    translate: (text: string) => answers++ ? Promise.resolve("English of " + text) : Promise.reject(new Error("passing")) }) };
+  const store = new DeviceTranslations(() => flaky, memory().storage);
+  store.present("es");
+  store.want("es", "Uno");
+  await settle();
+  expect(store.line("es", "Uno")).toBeNull();
+  store.retry("es", "Uno");
+  expect(store.line("es", "Uno")).toBeUndefined();
+  store.want("es", "Uno");
+  await settle();
+  expect(store.line("es", "Uno")).toBe("English of Uno");
+  store.retry("es", "Uno");
+  expect(store.line("es", "Uno")).toBe("English of Uno");
+});
+
+test("a language the browser refused is asked about again a minute later", async () => {
+  const { factory } = browser({ ar: "unavailable" });
+  let answer: "unavailable" | "available" = "unavailable";
+  const store = new DeviceTranslations(() => ({ ...factory, availability: () => Promise.resolve(answer) }), memory().storage);
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("unsupported");
+  answer = "available";
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("unsupported");
+  await vi.advanceTimersByTimeAsync(60_001);
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("ready");
 });
 
 test("an idle translator is closed and opens again without a click", async () => {

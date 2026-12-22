@@ -6,6 +6,10 @@ const TARGET = "en";
 const MAX_LINE = 600; // The cap the published English lines have.
 const MAX_KEPT = 3000;
 const IDLE_MS = 60_000;
+/** A headline that takes longer than this is given up, so the ones behind it get their turn. */
+export const LINE_MS = 15_000;
+/** Chrome also says "unavailable" when the disk is nearly full, so the answer is asked for again. */
+const RECHECK_MS = 60_000;
 const STORAGE_KEY = "globalens-translate";
 
 interface Pair { sourceLanguage: string; targetLanguage: string }
@@ -30,6 +34,8 @@ interface Language {
   translator?: Translator;
   opening?: AbortController | undefined;
   running: boolean;
+  /** When the browser was last asked, on the page's clock. */
+  checked: number;
   idle?: ReturnType<typeof setTimeout>;
 }
 interface Wanted { title: string; lang: string; count: number }
@@ -97,7 +103,8 @@ export class DeviceTranslations {
   /** A headline of this language is on the page. Asking what the browser can do downloads nothing. */
   present(lang: string): () => void {
     this.#onPage.set(lang, (this.#onPage.get(lang) ?? 0) + 1);
-    if (!this.#languages.has(lang)) void this.#check(lang);
+    const known = this.#languages.get(lang);
+    if (!known || (known.state === "unsupported" && performance.now() - known.checked > RECHECK_MS)) void this.#check(lang);
     else this.#changed();
     return () => {
       const left = (this.#onPage.get(lang) ?? 1) - 1;
@@ -117,6 +124,13 @@ export class DeviceTranslations {
     if (!this.#languages.has(lang)) void this.#check(lang);
     else void this.#run(lang);
     return () => { if (--item.count <= 0) this.#wanted.delete(key); };
+  }
+
+  /** Forget a headline that got no line, so that asking for it again does something. */
+  retry(lang: string, title: string) {
+    if (this.#lines.get(keyOf(lang, title)) !== null) return;
+    this.#lines.delete(keyOf(lang, title));
+    this.#changed();
   }
 
   /** Call from a click: the browser starts a download only while it can see one. */
@@ -147,7 +161,7 @@ export class DeviceTranslations {
   }
 
   async #check(lang: string) {
-    const language: Language = { state: "checking", progress: null, running: false };
+    const language: Language = { state: "checking", progress: null, running: false, checked: performance.now() };
     this.#languages.set(lang, language);
     const factory = this.#factory();
     let state: LanguageState = "unsupported";
@@ -205,15 +219,33 @@ export class DeviceTranslations {
       for (;;) {
         const next = [...this.#wanted].find(([, item]) => item.lang === lang);
         if (!next) break;
-        if (!language.translator) {
-          await this.#open(lang, language);
-          if (!language.translator) break;
-        }
         const [key, { title }] = next;
         let line = "";
+        const limit = new AbortController();
+        const late = new Promise<never>((_, reject) => {
+          limit.signal.addEventListener("abort", () => reject(limit.signal.reason as Error), { once: true });
+        });
+        late.catch(() => {});
+        const timer = setTimeout(() => {
+          limit.abort();
+          language.opening?.abort();
+        }, LINE_MS);
         try {
-          line = cleanLine(await language.translator.translate(title));
-        } catch { /* This title has no line; the next one may. */ }
+          if (!language.translator) {
+            await this.#open(lang, language);
+            // The pack is on this device. Only opening it took too long.
+            if (limit.signal.aborted) language.state = "ready";
+            else if (!language.translator) break;
+          }
+          if (language.translator) line = cleanLine(await Promise.race([language.translator.translate(title, { signal: limit.signal }), late]));
+        } catch { /* This title has no line; the next one may. */ } finally {
+          clearTimeout(timer);
+        }
+        if (limit.signal.aborted) {
+          // The browser answers in turn, so a stuck translator would hold up the next headline too.
+          language.translator?.destroy();
+          delete language.translator;
+        }
         this.#wanted.delete(key);
         this.#lines.set(key, line || null);
         if (this.#lines.size > MAX_KEPT) this.#lines.delete(this.#lines.keys().next().value ?? "");

@@ -143,3 +143,77 @@ test("headlines stay where they are when the map names the place", async ({page,
   expect(seen.names).toEqual(["Sudan","Fixture region, Fixture country"]);
   expect(seen.tops).toHaveLength(1);
 });
+
+for (const move of ["the globe","the language"] as const) {
+  test(`a list held back for its reader is let go when they move ${move}`, async ({page,isMobile}) => {
+    test.skip(isMobile && move === "the globe","a full drawer covers the globe on a phone");
+    const update = await serveMovingList(page);
+    await page.goto("/?ll=20,30" + (isMobile ? "&drawer=full" : ""));
+    await expect(rows(page)).toHaveCount(50);
+    await rows(page).nth(30).evaluate(el => el.scrollIntoView({block:"center"}));
+    await update();
+    await expect(offer(page)).toBeVisible();
+    await expect(list(page).getByRole("link",{name:/late dispatch/})).toHaveCount(0);
+    if (move === "the globe") {
+      const globe = page.getByRole("region",{name:"Interactive globe"});
+      await globe.focus();
+      await globe.press("ArrowRight");
+    } else await page.getByRole("combobox",{name:"Source language"}).selectOption("en");
+    await expect(list(page).getByRole("link",{name:/late dispatch/}).first()).toBeAttached();
+    await expect(offer(page)).toHaveCount(0);
+  });
+}
+
+async function readTo26(page:Page, isMobile:boolean) {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await serveMovingList(page);
+  await page.goto("/?ll=20,30");
+  await expect(rows(page)).toHaveCount(50);
+  if (isMobile) await page.getByRole("button",{name:"Read headlines"}).tap();
+  const row = rows(page).nth(25);
+  const title = await row.getByRole("link").first().innerText();
+  await expect(async () => {
+    await row.evaluate(el => el.scrollIntoView({block:"center"}));
+    await expect(row).toBeInViewport({timeout:500});
+  }).toPass();
+  // Wait until the place is in the history entry, which is a moment after the last scroll.
+  await expect.poll(() => page.evaluate(() => (history.state as {glListPlace?:{top:number}} | null)?.glListPlace)).toBeTruthy();
+  await page.waitForTimeout(400);
+  return {title, before:await top(page,title)};
+}
+
+for (const way of ["Back from another page","a reload","Back from another place"] as const) {
+  test(`${way} returns to the headline that was being read`, async ({page,isMobile}) => {
+    const {title,before} = await readTo26(page,isMobile);
+    if (way === "a reload") await page.reload();
+    else if (way === "Back from another page") {
+      await page.getByRole("link",{name:"Sources",exact:true}).first().click();
+      await expect(page.getByRole("heading",{level:1,name:"Sources and attributions"})).toBeVisible();
+      await page.goBack();
+    } else {
+      await page.getByRole("button",{name:"Search",exact:true}).click();
+      await page.getByRole("searchbox").fill("Tokyo");
+      await page.getByRole("searchbox").press("Enter");
+      await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toMatch(/^35\./);
+      await expect(list(page).getByRole("link",{name:title,exact:true})).toHaveCount(0);
+      await page.goBack();
+    }
+    await expect(list(page).getByRole("link",{name:title,exact:true})).toBeInViewport();
+    await expect.poll(async () => Math.abs(await top(page,title) - before)).toBeLessThan(2);
+    if (isMobile) await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","full");
+  });
+}
+
+for (const [topic,answer] of [["nothing-like-this","No matching headlines in this area."],["dispatch","Synthetic dispatch number"]] as const) {
+  test(`a search for "${topic}" from partway down the list shows its answer`, async ({page,isMobile}) => {
+    await readTo26(page,isMobile);
+    // Real pages have a long column of region rows below the headlines, so a short answer leaves the list scrolled.
+    await list(page).evaluate(el => { el.style.paddingBlockEnd = "4000px"; });
+    await page.getByRole("button",{name:"Search",exact:true}).click();
+    await page.getByRole("searchbox").fill(topic);
+    await page.getByRole("searchbox").press("Enter");
+    await expect(list(page).getByRole("button",{name:"Clear topic"})).toBeInViewport();
+    await expect(list(page).getByText(answer).first()).toBeInViewport();
+    if (topic === "nothing-like-this") await expect(list(page).getByRole("button",{name:/Search worldwide/})).toBeInViewport();
+  });
+}

@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 source = Path(sys.argv[1]).read_bytes()
@@ -65,6 +66,34 @@ SCRIPTS = {
 # Spellings that are everyday English words. Someone who types one means the word.
 ORDINARY = {"barrow", "bose", "brack", "canton", "caza", "palmer", "pristine", "valence"}
 
+# Natural Earth gives this city in Niger its capital's English name. Its other names say Maradi.
+RENAMED = {(7.096, 13.492): "Maradi"}
+# Everyday spellings that Natural Earth lacks, or has only in a longer form such as "תל אביב-יפו".
+EVERYDAY = {
+    "Tokyo": ["도쿄"],
+    "New York City": ["न्यूयॉर्क"],
+    "Moscow": ["मॉस्को"],
+    "Paris": ["पेरिस"],
+    "Bengaluru": ["बेंगलुरु"],
+    "Washington": ["워싱턴", "华盛顿", "華盛頓", "ワシントン", "वॉशिंगटन", "וושינגטון"],
+    "Pyongyang": ["평양"],
+    "Tel Aviv": ["תל אביב"],
+    "Minsk": ["Мінск"],
+    "Mecca": ["مكة"],
+}
+
+
+def script_of(spelling):
+    letter = next((c for c in spelling if c.isalpha()), None)
+    return letter and SCRIPTS.get(unicodedata.name(letter, "").split(" ")[0])
+
+
+def with_everyday(name, script, row):
+    """One row of a script's file, with the everyday spellings of that city added."""
+    known = row.split("|") if row else []
+    extra = [s for s in EVERYDAY.get(name, []) if script_of(s) == script and s not in known]
+    return "|".join(known + extra)
+
 
 def fold(text):
     text = unicodedata.normalize("NFKD", text).casefold()
@@ -82,8 +111,7 @@ def other_names(row, main, taken):
             # "Seoul City" and "Nagoya City" are written with a suffix that people leave out.
             short = re.sub(r"(?<=..)(?:특별시|광역시|시|市|都)$", "", name)
             for spelling in (name, short):
-                letter = next((c for c in spelling if c.isalpha()), None)
-                script = letter and SCRIPTS.get(unicodedata.name(letter, "").split(" ")[0])
+                script = script_of(spelling)
                 folded = fold(spelling)
                 if not script or folded in seen or folded in taken or folded in ORDINARY:
                     continue
@@ -100,7 +128,9 @@ for feature in json.loads(source)["features"]:
     places.append(
         (
             row["POP_MAX"],
-            row["NAME_EN"] or row["NAME"],
+            RENAMED.get((round(row["LONGITUDE"], 3), round(row["LATITUDE"], 3)))
+            or row["NAME_EN"]
+            or row["NAME"],
             row["ADM0NAME"],
             round(row["LONGITUDE"], 3),
             round(row["LATITUDE"], 3),
@@ -138,7 +168,14 @@ for axis in ("longitude", "latitude"):
             columns[axis][i] = value - origins[region]
         else:
             origins[region] = (value // 1000) * 1000
-catalogue = {"countries": codes, "regions": list(regions), **columns}
+# Two cities of one country can share a name. Only those carry their province.
+named = Counter((name, country) for _, name, country, *_ in places)
+areas = {
+    str(i): row["ADM1NAME"]
+    for i, (_, name, country, *_, row) in enumerate(places)
+    if named[name, country] > 1 and row["ADM1NAME"]
+}
+catalogue = {"areas": areas, "countries": codes, "regions": list(regions), **columns}
 output.write_text(json.dumps(catalogue, ensure_ascii=False, indent=1) + "\n")
 
 # One row for each city, in the order of the index above. A row may be empty.
@@ -147,7 +184,10 @@ spellings = [other_names(row, name, taken) for _, name, *_, row in places]
 folder = Path(__file__).resolve().parents[1] / "public/place-names"
 folder.mkdir(exist_ok=True)
 for script in sorted(set(SCRIPTS.values())):
-    rows = ["|".join(found.get(script, [])) for found in spellings]
+    rows = [
+        with_everyday(name, script, "|".join(found.get(script, [])))
+        for name, found in zip(columns["name"], spellings, strict=True)
+    ]
     (folder / f"{script}.json").write_text(
         json.dumps(rows, ensure_ascii=False, separators=(",\n", ":")) + "\n"
     )

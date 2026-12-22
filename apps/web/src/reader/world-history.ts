@@ -21,22 +21,26 @@ export function worldSearchReturn(state:unknown):WorldSearchReturn | null {
     typeof saved.top === "number" && Number.isFinite(saved.top) ? saved as WorldSearchReturn : null;
 }
 
-function withoutSearch(state:unknown) {
-  if (!state || typeof state !== "object" || !("glWorldSearch" in state)) return state;
+/** Where someone is in the list, kept by lens/list-place.ts. */
+export const LIST_PLACE = "glListPlace";
+
+export function without(state:unknown, field:string) {
+  if (!state || typeof state !== "object" || !(field in state)) return state;
   const next = {...state};
-  Reflect.deleteProperty(next,"glWorldSearch");
+  Reflect.deleteProperty(next,field);
   return next;
 }
 
 export function dismissWorldSearch() {
   const current = history.state;
-  const next = withoutSearch(current);
+  const next = without(current,"glWorldSearch");
   if (next !== current) history.replaceState(next,"");
 }
 
 export function pushPlace(next:URL, source?:WorldSearchReturn) {
   if (next.href === location.href && !source) return;
-  const destination = withoutSearch(history.state);
+  // The new entry starts at the top of its own list.
+  const destination = without(without(history.state,"glWorldSearch"),LIST_PLACE);
   if (source) history.replaceState({...history.state,glWorldSearch:source},"");
   history.pushState(destination,"",next);
 }
