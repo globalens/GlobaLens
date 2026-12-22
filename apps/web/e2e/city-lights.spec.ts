@@ -93,8 +93,8 @@ test("a crowd at the edge of the globe never outshines the same crowd in the mid
   const inside = await middle();
   // The same crowd, 62 degrees to the west of the middle.
   const turned = await showView(page, "/?ll=20,92");
-  const edge = () => warmest(page, {x:turned.x - 375, y:turned.y - 200, width:135, height:260});
-  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(5);
+  const edge = () => warmest(page, {x:turned.x - 300, y:turned.y - 200, width:140, height:400});
+  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(3);
   expect(await edge()).toBeLessThan(inside);
 });
 

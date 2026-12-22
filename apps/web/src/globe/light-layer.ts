@@ -42,8 +42,9 @@ void main() {
   float seen = mix(change.y, change.w, u_mix);
   int low = int(min(floor(level), ${(LIGHT_STEPS - 2).toFixed(1)}));
   // Towards the edge the ground is seen at a slant. Places close up there, and their light would pile up.
+  // The slant closes them up in one direction only, so the distance between them falls with its square root.
   float square = facing();
-  float apart = mix(room.x, room.y, u_mix) * u_radius * square;
+  float apart = mix(room.x, room.y, u_mix) * u_radius * sqrt(square);
   float clear = clamp((apart - ${CLARITY_PIXELS[0].toFixed(1)}) / ${(CLARITY_PIXELS[1] - CLARITY_PIXELS[0]).toFixed(1)}, 0.0, 1.0);
   int at = 2 * low, end = ${2 * LIGHT_STEPS};
   float part = level - float(low);
