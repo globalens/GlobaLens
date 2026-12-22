@@ -562,16 +562,20 @@ def test_after_a_failed_run_the_next_one_asks_who_publishes(
     assert len(world.posts) == 1
 
 
-def test_a_lost_pointer_is_no_first_installation(past: Published) -> None:
+def test_a_lost_pointer_is_no_first_installation(
+    past: Published, capsys: pytest.CaptureFixture[str]
+) -> None:
     del past.objects["now.json"]
     past.world.pointers = [None]
     with pytest.raises(Stop, match="now.json is missing, but globalens-cdn has a journal"):
         past.world.server.rebuild()
     assert past.world.posts == [] and past.world.store.uploaded == []
+    assert "a new history begins" not in capsys.readouterr().out
     past.world.server.without_backup = True
     past.world.pointers = [None, None, {"seq": 1}]
     past.world.server.rebuild()
     assert len(past.world.posts) == 1
+    assert "now.json is missing and the box is ticked: a new history" in capsys.readouterr().out
 
 
 def test_one_wrong_not_found_does_not_make_the_old_pointer_a_new_pass(past: Published) -> None:

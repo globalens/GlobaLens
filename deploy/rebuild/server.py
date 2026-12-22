@@ -289,11 +289,14 @@ class Server:
     def first(self) -> None:
         """Stop if there is no pointer although something was published."""
         listed = self.public.list_objects_v2(Bucket=PUBLIC_BUCKET, Prefix=JOURNAL, MaxKeys=1)
-        if listed.get("Contents") and not self.without_backup:
+        if not listed.get("Contents"):
+            return
+        if not self.without_backup:
             raise Stop(
                 f"{POINTER} is missing, but {PUBLIC_BUCKET} has a journal, so this is not the first"
                 " installation; the runbook says what to do"
             )
+        say(f"{POINTER} is missing and the box is ticked: a new history begins at pass 1")
 
     def alone(self, pointer: bytes) -> None:
         """Stop if a server that this run does not erase may still publish."""
