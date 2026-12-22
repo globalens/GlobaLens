@@ -46,6 +46,7 @@ stateDiagram-v2
   fetched --> verified: to_verified
   verified --> loaded: to_loaded
   listed --> listed: release, when the download failed or nothing is listed
+  listed --> listed: enlist, when GDELT lists a waiting file late
   fetched --> listed: release, when the size or MD5 differs
   listed --> gap: to_gap, when it still fails 7 days after it was listed
   verified --> dead: to_dead, when it cannot be opened or over 10% of its lines fail
@@ -79,10 +80,41 @@ if the connection is in autocommit mode, so each function refuses one that is no
 **Time.** Every time in a statement is `coalesce(%(now)s::timestamptz, now())`: the database's
 clock, so the workers' clocks do not matter. A test passes its own `now`. Production never does.
 
-**`enlist`.** `insert … on conflict (stream, stamp) do nothing`. A file already in the ledger is
-left exactly as it is, whatever its state, so the poller can list the same stamp any number of
-times. The other side of that: a row keeps the size and MD5 it was first enqueued with, and a
-row enqueued with none never gets any (see "Known limits").
+**`enlist`.** An insert, so a file already in the ledger is left as it is, whatever its state,
+and the poller can list the same stamp any number of times. There is one exception, for a row
+that was enqueued with no size and MD5 because no listing held its file yet:
+
+```sql
+on conflict (stream, stamp) do update
+   set size = excluded.size, md5 = excluded.md5, next_attempt_at = excluded.next_attempt_at
+ where interval.state = 'listed'
+   and interval.lease_token is null            -- nobody holds the row
+   and (interval.size is null or interval.md5 is null)
+   and excluded.size is not null
+   and excluded.md5 is not null
+```
+
+This is the only write to an existing row of tier 1 that names no token. It is safe because it
+applies only where there is no token to name:
+
+- **A listing never changes under a lease.** A worker checks its download against the size and
+  MD5 its lease returned. While its token is in the row, this statement changes nothing, and that
+  includes a lease that has run out: its worker may only be slow. The next lease replaces such a
+  token and its release clears it, so the row is completed with a later batch.
+- **If the two meet**, one waits for the other's row lock. The lease statement skips a locked
+  row. This statement waits, and PostgreSQL then evaluates its `where` again on the new version
+  of the row, where it sees the token.
+- **It happens at most once.** A row that has a size and an MD5 keeps them.
+- **It moves nothing else.** The state stays `listed`, `attempts` and `listed_at` stay, so the 7
+  days still count from the first enqueue. `next_attempt_at` becomes now, because what was left
+  of the backoff was a wait for this.
+- A `gap` stays a gap.
+
+`unlisted` reads the stamps that wait. The poller asks for them with every poll. When
+`lastupdate` lists a file it has not seen, it reads the master list back as far as the oldest of
+them. GDELT adds to that list with each batch, so there is nothing to find in between. One
+Range read serves every waiting file and any jump. If that read fails, only a jump is held back:
+the newest file is still enqueued.
 
 **`lease`.** One statement:
 
@@ -210,8 +242,9 @@ Each of these is a choice made while building, small enough not to need a schema
 each has a test. They are listed so that the review can disagree with them.
 
 1. The lease orders by `stamp desc, stream`, not by `stamp desc` alone.
-2. A file with no listed size or MD5 is never downloaded. It becomes a gap after 7 days. The
-   poller enqueues such a file when a stamp it missed is not in the master list.
+2. A file with no listed size or MD5 is never downloaded. The poller enqueues such a file when a
+   stamp it missed is not in the master list, and completes it when the list has it later. After
+   7 days without a listing it becomes a gap.
 3. On the last try of an overdue file, a download that does not match its listing is not stored.
 4. A `fetched` row whose zip is not in the store is treated as a mismatch.
 5. A `verified` row whose zip is not in the store raises, and is not repaired.
@@ -314,15 +347,11 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
   standby) has its own `publish_pass`, and the pass number fences nothing across the two. That is
   what P2's ledger epoch is for.
 
-- **A file enqueued with no listing can only become a gap.** When the poller fills in stamps it
-  missed, a stamp that its one read of the master list does not show is enqueued with no size
-  and no MD5 (a read reaches about four months back). Such a row is never downloaded, and
-  nothing fills its listing in later: not the poller, whose insert ignores existing rows, and
-  not a worker. If GDELT publishes that file after all, the ledger still calls it a gap after 7
-  days. The fix is a decision for the owner: let the poller fill an empty listing (a write to a
-  ledger row without a token), or let the worker that holds the row look the listing up and
-  commit it under its token. The hourly reconciler of Phase 3 is the plan's own answer.
-- **A wrong first listing is just as sticky**, for the same reason.
+- **A listing that comes after 7 days is too late.** The file is a gap by then, and a gap is not
+  reopened. The hourly reconciler of Phase 3 is the plan's own answer.
+- **A wrong first listing is sticky.** If GDELT lists a file and then lists it again with another
+  size or MD5, the row keeps the first. Every download then differs from it, and the file becomes
+  a gap after 7 days. Only an empty listing is ever filled in.
 
 ## `publish.py`
 
@@ -562,6 +591,12 @@ every step, and again once a clean worker has finished everything a week later, 
    No key is ever written twice with different bytes.
 
 It also checks that every lease went to the newest row that was ready.
+
+One kind of file is enqueued with no listing and given one when it is listed again. The history
+decides when that happens, so it falls before, during and after leases, dead ones included, and
+after the gap. The model knows which of those completes the row. After every step each row must
+hold exactly the listing it was given, and a commit under the current token must see the same
+listing as its lease did.
 
 **The publisher's property test** generates 300 histories (`GL_PUBLISH_HISTORIES`). A history
 loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
