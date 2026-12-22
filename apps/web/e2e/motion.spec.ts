@@ -32,7 +32,7 @@ const address = (page: Page) => new URL(page.url()).searchParams;
 async function openMap(page: Page, path: string) {
   await page.goto(path);
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
-  await expect(page.getByLabel("Middle of the ring")).toBeVisible();
+  await expect(page.getByLabel("Middle of the ring")).not.toBeEmpty();
   await still(page);
 }
 async function ringCentre(page: Page) {
@@ -182,7 +182,7 @@ test.describe("with motion", () => {
       await page.mouse.click(globe.x + globe.radius / 2, globe.y);
       await map.release();
       await expect.poll(() => offBy(page, pressed(-75, 0.5))).toBeLessThan(0.7);
-      await restsOn(page, /^17\./, await page.getByLabel("Reach of the ring").innerText());
+      await restsOn(page, /^17\./, (await page.getByLabel("Reach of the ring").textContent()) ?? "");
     });
   });
 
@@ -219,7 +219,7 @@ test.describe("with motion", () => {
     await searchTokyo(page);
     await expect(page.getByLabel("Middle of the ring")).not.toHaveText("20.00° N 30.00° E");
     await still(page);
-    const stopped = await page.getByLabel("Middle of the ring").innerText();
+    const stopped = (await page.getByLabel("Middle of the ring").textContent()) ?? "";
     expect(stopped).not.toMatch(/139\./);
     await expect.poll(() => address(page).get("ll")).not.toMatch(/^35\.6/);
     await page.waitForTimeout(700);
@@ -328,7 +328,7 @@ test("reduced motion cuts straight to a search result", async ({page}) => {
 test("a click on the space around the globe does nothing", async ({page}, info) => {
   await openMap(page, "/?ll=20,30");
   const {x, y, radius} = await ringCentre(page);
-  const centre = await page.getByLabel("Middle of the ring").innerText();
+  const centre = (await page.getByLabel("Middle of the ring").textContent()) ?? "";
   const before = page.url();
   const space = info.project.name === "phone" ? {x:x - radius * 2.35, y:y + radius * 1.7} : {x:x - radius * 3, y};
   await page.mouse.click(space.x, space.y);

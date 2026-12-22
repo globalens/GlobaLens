@@ -14,8 +14,8 @@ test("the credits and the other pages are one named list each, in the sheet and 
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible({timeout: 15_000});
   const sheet = await openAbout(page);
   await expect(sheet.getByRole("link", {name: "Protomaps"})).toBeVisible({timeout: 15_000});
-  const check = async (place: typeof sheet) => {
-    for (const [name, urls] of [["Sources", makers], ["More about GlobaLens", pages]] as const) {
+  const check = async (place: typeof sheet, credits: string, others: string) => {
+    for (const [name, urls] of [[credits, makers], [others, pages]] as const) {
       const links = place.getByRole("navigation", {name, exact: true}).getByRole("link");
       expect(await links.evaluateAll(all => all.map(el => el.getAttribute("href")))).toEqual(urls);
       await links.first().focus();
@@ -31,11 +31,11 @@ test("the credits and the other pages are one named list each, in the sheet and 
     const scan = await new AxeBuilder({page}).withRules(["region", "landmark-unique"]).analyze();
     expect.soft(scan.violations.map(issue => [issue.id, issue.nodes.map(node => node.target)])).toEqual([]);
   };
-  await check(sheet);
+  await check(sheet, "Who made the data", "More about GlobaLens");
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   if (isMobile) await openList(page);
-  await check(page.getByRole("complementary", {name: "News from this area"}));
+  await check(page.getByRole("complementary", {name: "News from this area"}), "Sources", "Other pages");
 });
 
 test("the map says whose it is from the moment it shows, and folds that into the i button after five seconds", async ({page}) => {

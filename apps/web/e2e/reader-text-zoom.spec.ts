@@ -102,8 +102,11 @@ for (const height of [480, 568]) {
       await expect.poll(() => reachable(stop)).toBe(true);
     }
     if (height === 568) {
-      const credits = page.locator("aside footer a");
-      await credits.nth(-2).focus();
+      await page.getByRole("link", {name:"GDELT",exact:true}).evaluate(el => {
+        const links = [...el.ownerDocument.querySelectorAll<HTMLElement>("#reader-headlines a, #reader-headlines button")].filter(link => link.getClientRects().length);
+        const at = links.findIndex(link => link.getAttribute("href") === "/attributions");
+        links[at - 1]?.focus();
+      });
       expect(await leavePartVisible(sources, "bottom", 8)).toBeCloseTo(8, 0);
       await page.keyboard.press("Tab");
       await expect(sources).toBeFocused();

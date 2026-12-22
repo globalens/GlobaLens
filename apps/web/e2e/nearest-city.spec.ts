@@ -42,7 +42,7 @@ test("the opt-in location match opens and shares only the indexed city", async (
   expect(await requestCount(page)).toBe(0);
   await expect(page.getByRole("searchbox")).toBeFocused();
   const button = page.getByRole("button",{name:action});
-  await expect(button).toHaveAccessibleDescription(/city on this device/);
+  await expect(button).toHaveAccessibleDescription(/Your position stays on this device/);
   await button.click();
   expect(await requestCount(page)).toBe(1);
   await reply(page);

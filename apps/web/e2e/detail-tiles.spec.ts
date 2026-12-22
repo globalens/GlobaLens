@@ -3,9 +3,9 @@ import { type Page, expect, test } from "@playwright/test";
 // This point lies outside the synthetic world's land polygon. The local map
 // renders ocean here; a healthy empty OpenMapTiles tile renders its land background.
 async function mapColor(page: Page) {
-  const view = page.viewportSize();
-  if (!view) throw new Error("viewport missing");
-  const clip = {x: Math.floor(view.width * 0.76), y: Math.floor(view.height * 0.31), width: 1, height: 1};
+  const map = await page.getByRole("region", {name: "Interactive globe"}).boundingBox();
+  if (!map) throw new Error("map missing");
+  const clip = {x: Math.floor(map.x + map.width * 0.76), y: Math.floor(map.y + map.height * 0.6), width: 1, height: 1};
   const png = await page.screenshot({clip, scale: "css"});
   return page.evaluate(async bytes => {
     const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], {type: "image/png"}));

@@ -29,7 +29,9 @@ a.title:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset
    clipped at the start of every line, so no line begins or ends with a loose one. */
 .meta p { flex: 1; min-width: 0; margin: 0 0 0 -14px; padding-block: 5px; display: flex; flex-wrap: wrap; clip-path: inset(-14px -14px -14px 9px); }
 .meta p:dir(rtl) { margin: 0 -14px 0 0; clip-path: inset(-14px 9px -14px -14px); }
-.meta p > * { position: relative; min-width: 0; max-width: 100%; margin-inline-start: 14px; overflow-wrap: anywhere; }
+/* Around the words the pointer still reaches the headline. */
+.meta p { pointer-events: none; }
+.meta p > * { pointer-events: auto; position: relative; min-width: 0; max-width: 100%; margin-inline-start: 14px; overflow-wrap: anywhere; }
 .meta p > *::after { content: "·"; position: absolute; inset-inline-start: -9px; inset-block-start: 0; color: var(--color-text-3); }
 .meta p > :first-child { color: var(--color-text-1); }
 

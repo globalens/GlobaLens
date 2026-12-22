@@ -197,7 +197,7 @@ test("a browser without a translator says so and offers nothing", async ({ page 
   // Said once above the list, not again under every headline.
   await expect(list.getByText(/Chrome and Edge on a computer can add one/)).toHaveCount(1);
   await expect(list.getByText(/No English line|no translator/)).toHaveCount(0);
-  await expect(row("ar").locator("p")).toHaveCount(0);
+  await expect(row("ar").locator(":scope > p")).toHaveCount(0);
   await expect(list.getByRole("button", { name: /Translate|Get / })).toHaveCount(0);
   expect(await serious(page)).toEqual([]);
 });

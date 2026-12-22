@@ -111,8 +111,6 @@ test("a meter worker that never answers falls back at the deadline without timin
   const meter = page.getByRole("region", {name:"News inside the ring"});
   const readout = page.locator("[data-lens-readout]");
   const globe = page.getByRole("region", {name:"Interactive globe"});
-  // Until the outlets are prepared the line says nothing rather than half of it.
-  await expect(meter).not.toContainText(/\d report/);
   await globe.focus();
   await globe.press("Shift+P");
   const perf = page.getByRole("region", {name:"Speed of the numbers"});

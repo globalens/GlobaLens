@@ -251,9 +251,9 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   }, [waiting, topicPage, shown, entries, setTopicPage]);
   function showNew() {
     show();
-    const top = section.current;
-    top?.scrollIntoView({block:"start"});
-    top?.focus({preventScroll:true});
+    // All the way up: anywhere lower the browser holds the old headlines in place and the new ones land above.
+    for (let box: HTMLElement | null = section.current; box; box = box.parentElement) box.scrollTop = 0;
+    section.current?.focus({preventScroll:true});
   }
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);

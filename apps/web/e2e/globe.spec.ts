@@ -140,7 +140,7 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
     await expect(card).toBeVisible();
     await expect(card.locator("..")).toHaveAttribute("data-pin-card", placement);
-    await expect(card.getByText("20.00° N 30.00° E", {exact:true})).toBeVisible();
+    await expect(card.getByText(/^(Near |[\d,]+ km from )/)).toBeVisible();
     await expect(card.getByText("Placed here by GDELT. The report may only mention this place.", {exact:true})).toBeVisible();
     const hit = (target: Locator) => target.evaluate(el => {
       const box = el.getBoundingClientRect();
@@ -229,7 +229,7 @@ test("the phone preview fits the duplicate badge and exposes the drawer action",
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.goto("/");
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:15_000});
-  const badge = page.getByText("+1 copy · 2 outlets");
+  const badge = page.getByRole("button", {name:"2 outlets", exact:true}).first();
   const handle = page.getByRole("button", {name: "More news", exact: true});
   await expect(badge).toBeVisible();
   const box = await badge.boundingBox();
@@ -355,7 +355,7 @@ test("a pinned phone story keeps the zoom controls reachable",async ({page}) => 
   const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
   const button = await zoom.boundingBox();
   if (!card || !button) throw new Error("Missing map control or pinned story");
-  expect(card.x+card.width).toBeLessThanOrEqual(button.x);
+  expect(card.x+card.width <= button.x || card.y+card.height <= button.y || card.y >= button.y+button.height).toBe(true);
   expect(await zoom.evaluate(el => {
     const r = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

@@ -68,21 +68,21 @@ test("shared coordinates, zoom and language restore after reload and browser his
   const radius = page.getByLabel("Reach of the ring");
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("uk");
-  const initialRadius = await radius.innerText();
+  const initialRadius = await radius.textContent();
   const length = await page.evaluate(() => history.length);
   await globe.press("[");
-  await expect(radius).not.toHaveText(initialRadius);
+  await expect(radius).not.toHaveText(initialRadius ?? "");
   await expect.poll(() => new URL(page.url()).searchParams.get("z")).toBe("5");
   await page.keyboard.press("5");
   expect(new URL(page.url()).searchParams.get("lang")).toBe("ru");
   expect(new URL(page.url()).searchParams.get("story")).toBe("sample");
   expect(new URL(page.url()).hash).toBe("#detail");
   expect(await page.evaluate(() => history.length)).toBe(length);
-  const afterZoom = await radius.innerText();
+  const afterZoom = await radius.textContent();
   await page.reload();
   await expect(globe).toBeVisible({timeout:15_000});
   await expect(center).toHaveText("50.45° N 30.52° E");
-  await expect(radius).toHaveText(afterZoom);
+  await expect(radius).toHaveText(afterZoom ?? "");
   await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("ru");
   // An existing history entry belongs to the router. Back/forward must restore each view.
   await page.evaluate(() => {

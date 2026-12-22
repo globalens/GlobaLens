@@ -3,12 +3,12 @@
 import { strings } from "@globalens/ui";
 import { useGlobeStage } from "../globe/provider";
 
-export function Attribution({zoom, className}: {zoom?: number | undefined; className?: string | undefined}) {
+export function Attribution({zoom, className, label = strings.attribution.label}: {zoom?: number | undefined; label?: string; className?: string | undefined}) {
   const { webgl, mapMode, settled } = useGlobeStage();
   const showingMap = webgl === "ready";
   const showingHighZoom = mapMode === "openfreemap-only" || (mapMode === "full" && (zoom ?? settled?.zoom ?? 0) >= 7);
   return (
-    <nav className={className} aria-label={strings.attribution.label}>
+    <nav className={className} aria-label={label}>
       <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>
         {strings.attribution.gdelt}
       </a>

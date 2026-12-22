@@ -202,7 +202,7 @@ test("a touch swipe on the drawer grip moves one step in either direction", asyn
   await page.goto("/?ll=20,30");
   const app = page.locator("[data-detent]");
   const session = await page.context().newCDPSession(page);
-  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  const grip = page.locator("#reader-headlines button[aria-expanded]").first();
   const swipe = async (direction: number) => {
     const bounds = await grip.boundingBox();
     if (!bounds) throw new Error("missing drawer handle");
@@ -227,7 +227,7 @@ test("a tap on the grip soon after a flick still moves the drawer", async ({page
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/?ll=20,30&drawer=half");
   const app = page.locator("[data-detent]");
-  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  const grip = page.locator("#reader-headlines button[aria-expanded]").first();
   await expect(app).toHaveAttribute("data-detent","half");
   await expect(page.locator("[data-webgl]")).toHaveAttribute("data-webgl","ready");
   await page.evaluate(() => {
@@ -279,7 +279,7 @@ test("while headlines load, the phone panel keeps its margins and its controls a
   })).toBeGreaterThanOrEqual(14);
 });
 
-test("the arrow of a headline shares a line with its source on a phone", async ({page}, info) => {
+test("the map pin of a headline stands beside its source on a phone, however narrow", async ({page}, info) => {
   test.skip(info.project.name !== "phone", "the narrow row is the phone layout");
   await page.goto("/?ll=20,30&drawer=full");
   const rows = page.getByRole("region",{name:"Headlines from this area"}).locator("li:has(> a)");
@@ -287,12 +287,10 @@ test("the arrow of a headline shares a line with its source on a phone", async (
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({width,height:844});
     expect(await rows.evaluateAll(items => items.filter(item => {
-      const arrow = [...item.querySelectorAll("span[aria-hidden]")].find(el => el.textContent.trim() === "↗");
-      const box = arrow?.getBoundingClientRect(), middle = box ? box.top + box.height / 2 : 0;
-      return !box || ![...arrow?.parentElement?.children ?? []].some(other => {
-        const own = other.getBoundingClientRect();
-        return other !== arrow && own.top < middle && own.bottom > middle && own.right <= box.left + 1;
-      });
-    }).length),`rows with a lone arrow at ${width}px`).toBe(0);
+      const pin = item.querySelector('button[title="Show on map"]');
+      const box = pin?.getBoundingClientRect(), middle = box ? box.top + box.height / 2 : 0;
+      const words = pin?.previousElementSibling?.getBoundingClientRect();
+      return !box || !words || !(words.top < middle && words.bottom > middle && words.right <= box.left + 1);
+    }).length),`rows with a lone pin at ${width}px`).toBe(0);
   }
 });

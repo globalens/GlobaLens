@@ -97,6 +97,7 @@ export const strings = {
     where: "Where the ring is",
     credits: "Who made the data",
     more: "More about GlobaLens",
+    pages: "Other pages",
     sources: "Sources", stats: "Stats", cost: "Cost", privacy: "Privacy",
   },
   controls: {

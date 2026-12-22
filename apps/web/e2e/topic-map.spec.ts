@@ -7,7 +7,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   const headline = page.getByRole("link", {name:"Synthetic city dispatch"});
   await expect(headline).toBeAttached();
   const meter = page.getByRole("region",{name:"News inside the ring"});
-  await expect(meter).toContainText("1 story loaded");
+  await expect(meter).toContainText("1 headline with this topic");
   await expect(meter).toContainText("2 outlets");
   const centrePixels = async () => {
     const box = await globe.boundingBox();
@@ -87,7 +87,7 @@ test("a restored location and historical hour clear the preceding topic pin", as
       await expect(card.getByRole("link")).toBeAttached();
     } else {
       await expect(card).toHaveCount(0);
-      await expect(section.getByText("No headlines with “patch” here.")).toBeAttached();
+      await expect(section.getByText(/^No headlines with “patch” here( yet)?\.$/)).toBeAttached();
       await expect(pin).toHaveCount(0);
     }
   }

@@ -32,16 +32,16 @@
   transition: opacity var(--motion-popover) var(--ease-out), translate var(--motion-popover) var(--ease-out);
 }
 @starting-style { .panel:popover-open { opacity: 0; translate: 0 10px; } }
-.panel header {
+.head {
   position: sticky; inset-block-start: 0; z-index: 1;
   display: flex; align-items: center; justify-content: space-between;
   margin-inline: -20px; padding: 14px 12px 8px 20px; background: var(--color-surface-1);
 }
 .panel h2 { margin: 0; color: var(--color-text-1); font: var(--type-headline); }
-.panel header button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: inherit; font: 400 22px/1 var(--font-ui); cursor: pointer; }
-.panel header button:hover { background: var(--color-surface-2); }
+.head button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: inherit; font: 400 22px/1 var(--font-ui); cursor: pointer; }
+.head button:hover { background: var(--color-surface-2); }
 .panel h3 { margin: 16px 0 4px; color: var(--color-text-1); font: var(--type-ui); }
-.panel header + h3 { margin-block-start: 2px; }
+.head + h3 { margin-block-start: 2px; }
 .panel p { margin: 0 0 8px; }
 .sign { display: grid; grid-template-columns: 34px 1fr; align-items: start; }
 /* The samples are the map's own colours. Forced colours would paint them like the page behind them. */
@@ -71,7 +71,7 @@
     border-width: 1px 0 0; border-radius: 16px 16px 0 0;
   }
   .panel::backdrop { background: #030509a3; }
-  .panel header button { width: 44px; height: 44px; }
+  .head button { width: 44px; height: 44px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .panel { inset-block: calc(var(--gl-inset-top) + 6px) 6px; max-height: none; }

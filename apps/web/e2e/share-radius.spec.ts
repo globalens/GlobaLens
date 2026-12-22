@@ -31,7 +31,7 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   await expect(pin).toBeVisible();
   await expect(centre).toHaveText(/20\.00° N\s+28\.10° E/);
   await expect(headline).toHaveCount(1);
-  await expect(newspaper.getByText("+1 copy · 2 outlets")).toBeVisible();
+  await expect(newspaper.getByRole("button",{name:"2 outlets",exact:true})).toBeVisible();
   const laptop = await share(page);
   expect(Number(laptop.searchParams.get("r"))).toBeCloseTo(222, 1);
 
@@ -42,7 +42,7 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   await expect(radius).toHaveText("within 220 km");
   await expect(newspaper.getByText(/^News within 220 km of$/)).toBeVisible();
   await expect(headline).toHaveCount(1);
-  await expect(newspaper.getByText("+1 copy · 2 outlets")).toBeVisible();
+  await expect(newspaper.getByRole("button",{name:"2 outlets",exact:true})).toBeVisible();
   const phone = await share(page);
   expect(Number(phone.searchParams.get("r"))).toBeCloseTo(Number(laptop.searchParams.get("r")), 1);
   expect(phone.searchParams.get("z")).not.toBe(laptop.searchParams.get("z"));

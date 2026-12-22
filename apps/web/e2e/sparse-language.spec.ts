@@ -45,7 +45,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(region.getByRole("link",{name:"تقرير تجريبي"})).toHaveAttribute("lang","ar");
   const title = region.getByRole("link", {name:"تقرير تجريبي"}).and(region.locator("li > a"));
   await expect(title).toHaveAttribute("dir", "rtl");
-  const copies = region.locator("summary").filter({hasText:"+2 copies · 2 outlets"});
+  const copies = region.getByRole("button",{name:"2 outlets",exact:true});
   await copies.click();
   const terms = region.getByRole("term");
   await expect(terms).toHaveText(["arabic.example", "ثان.example"]);
@@ -63,7 +63,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await page.keyboard.press("1");
   await expect(region).toHaveAttribute("data-language", "en");
   await expect(region.getByRole("term")).toHaveCount(0);
-  await expect(region.locator("details[open]")).toHaveCount(0);
+  await expect(region.locator("li button[aria-expanded=true]")).toHaveCount(0);
   expect(ranges).toEqual(["bytes=0-0", `bytes=1-${titles.length-1}`]);
 });
 

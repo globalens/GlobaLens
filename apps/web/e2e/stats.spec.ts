@@ -62,7 +62,7 @@ test("an all-gap stream and unmeasured publisher stay distinct from measured zer
   await expect(row.getByRole("cell").nth(1)).toHaveText(
     "None were due",
   );
-  await expect(page.getByText("Not measured", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Not measured", { exact: true })).toHaveCount(4);
 });
 
 test("seven recorded gaps count in freshness and remain excluded from completeness", async ({ page }) => {

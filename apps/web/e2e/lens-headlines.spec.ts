@@ -29,7 +29,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   await expect(title).toHaveCount(1);
   await expect(title).toHaveAttribute("lang","en");
   await expect(title).toHaveAttribute("dir","ltr");
-  const copies = list.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const copies = list.getByRole("button",{name:"2 outlets",exact:true});
   await expect(copies).toBeVisible();
   const beforeOpen = [...reads];
   await context.setOffline(true);
@@ -65,7 +65,7 @@ test("settling shows linked city titles and leaves country titles behind their g
     await expect(original).toHaveAttribute("dir","ltr");
   }
   await expect(copies.locator("..").locator("time")).toHaveCount(2);
-  const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
+  const accessibility = await new AxeBuilder({page}).include("#reader-headlines ul").analyze();
   expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   if (isMobile) await copies.tap();
   else await page.keyboard.press("Space");
@@ -96,10 +96,10 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   await page.emulateMedia({reducedMotion:"reduce"});
   // Anchor on the synthetic duplicate, so the subsequent move stays inside its aperture.
   await page.goto("/?ll=20,30");
-  const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const summary = page.getByRole("region", {name:"Headlines from this area"}).getByRole("button",{name:"2 outlets",exact:true});
   await summary.click();
   const region = page.getByRole("region", {name:"Headlines from this area"});
-  const details = region.locator("details[open]");
+  const details = region.locator("li button[aria-expanded=true]");
   const retained = await details.elementHandle();
   if (!retained) throw new Error("missing copy disclosure");
   const initial = new URL(page.url()).searchParams.get("ll");
@@ -158,7 +158,7 @@ test("the copy count stays inside its disclosure when phone text is doubled", as
   await page.goto("/");
   const more = page.getByRole("button",{name: "More news", exact: true});
   await more.press("Enter");
-  const copies = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const copies = page.getByRole("region", {name:"Headlines from this area"}).getByRole("button",{name:"2 outlets",exact:true});
   await expect(copies).toBeAttached();
   const original = await copies.evaluate(el => getComputedStyle(el).fontSize);
   await page.evaluate(() => {
@@ -169,10 +169,9 @@ test("the copy count stays inside its disclosure when phone text is doubled", as
   await expect.poll(() => copies.evaluate(el=>Number.parseFloat(getComputedStyle(el).fontSize)))
     .toBeGreaterThan(Number.parseFloat(original)*1.95);
   await expect.poll(() => copies.evaluate(el=>{
-    const bounds=el.getBoundingClientRect(), span=el.querySelector("span");
-    if (!span) return false;
+    const bounds=el.getBoundingClientRect();
     const range=document.createRange();
-    range.selectNodeContents(span);
+    range.selectNodeContents(el);
     return [...range.getClientRects()].every(r=>r.top >= bounds.top-1 && r.bottom <= bounds.bottom+1 &&
       r.left >= bounds.left-1 && r.right <= bounds.right+1);
   })).toBe(true);

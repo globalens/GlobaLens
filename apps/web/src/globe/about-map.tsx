@@ -56,10 +56,10 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
       <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>{strings.attribution.gdelt}</a>
     </p>
     <section id={PANEL} popover="auto" role="dialog" aria-labelledby="about-map-title" className={styles.panel}>
-      <header>
+      <div className={styles.head}>
         <h2 id="about-map-title">{copy.title}</h2>
         <button type="button" popoverTarget={PANEL} popoverTargetAction="hide" aria-label={copy.close}>×</button>
-      </header>
+      </div>
       {live && <>
         <h3>{copy.seeing}</h3>
         {topicNote ? <p className={styles.sign}><i className={styles.disc} aria-hidden="true" />{topicNote}</p> : <>
@@ -76,7 +76,7 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
         <p className={styles.position}><span aria-label={strings.globe.center}>{position.centre}</span>, {position.radius}</p>
       </>}
       <h3>{copy.credits}</h3>
-      <Attribution zoom={zoom} className={styles.credits} />
+      <Attribution zoom={zoom} label={copy.credits} className={styles.credits} />
       <h3>{copy.more}</h3>
       <PageLinks label={copy.more} className={styles.pages} />
       {live && <button type="button" className={styles.timing} title={strings.instrument.timingKeys} aria-keyshortcuts={strings.instrument.timingKeys} aria-pressed={timing} onClick={onToggleTiming}>{strings.instrument.toggleTiming}</button>}
