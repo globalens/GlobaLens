@@ -104,6 +104,7 @@ export const strings = {
     savedDay: "Saved day",
     notLive: "not live",
     savedHelp: "This preview shows the news of one saved day, {day} (UTC). It does not update.",
+    savedClockHelp: "GDELT collects articles after publication. The map shows what it had indexed by the end of that day.",
     refreshFailed: "Update failed",
     coverageFailed: "Coverage update failed",
   },
