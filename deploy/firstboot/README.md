@@ -47,8 +47,8 @@ The token is `glboot1.` followed by the base64url (padding optional) of
 `{"v": 1, "secrets": {…}, "settings": {…}}`. [The secrets inventory](../../docs/secrets.md) lists the
 secrets. The settings are `GL_NOW_JSON`, the public address of `now.json`, and `GL_R2_ACCOUNT_ID`.
 The program refuses a bundle with a name it does not know or without one it requires, so adding a
-secret means adding it to `BUNDLE_SECRETS` in `firstboot.py` and a row to `docs/secrets.md`, in the
-same pull request.
+secret means adding it to `BUNDLE_SECRETS` in `firstboot.py`, a `NODE_<NAME>` line to
+`.github/workflows/rebuild.yml` and a row to `docs/secrets.md`, in the same pull request.
 
 ## Delivery on the paid VPS
 
@@ -60,16 +60,15 @@ The provider contract and its local rehearsal are described in [ADR-0027](../../
   The launcher installs them under `/opt/globalens-firstboot/<approved-commit>/`, stages the
   one-time token in a private directory under `/run`, then calls `firstboot.py run --node paid` and
   `firstboot.py install`.
-  The boot-time firewall unit can refer back to these persistent files. The provider's script
-  size, retention, execution timing and the chosen image's tools need confirmation before a drill.
-- **Minting the token.** The rebuild workflow builds the bundle, stores it privately, gives it an
-  HTTPS address that expires within 30 minutes (an R2 presigned URL is one; R2 is deferred), puts
-  that address and the bundle's SHA-256 in the token, and deletes the bundle once the node is up.
-  The bundle never enters the repository, a log or a workflow's output.
+  The boot-time firewall unit can refer back to these persistent files. The first real
+  rebuild shows whether OVH takes a script of this size and runs it once, as root, in time.
+- **Minting the token.** The rebuild workflow ([`deploy/rebuild/server.py`](../rebuild/server.py);
+  how to use it: [the server runbook](../../docs/runbooks/server.md)) builds the bundle, stores it in
+  a private R2 bucket, gives it a presigned address that expires within 30 minutes, puts that
+  address and the bundle's SHA-256 in the token, and deletes the bundle when it ends. The bundle
+  never enters the repository, a log or a workflow's output.
 - **A change to the firewall** reaches a node with a rebuild, not with a release: the boot-time
   check runs from the approved copy above.
-- **A provider-managed firewall.** If setup finds that the `ovh/ovh` provider can manage one, it
-  is added in `infra/live/node-paid` as a second layer. This table stays the baseline.
 - **`infra/live/node-paid`** follows task 6's state-encryption convention for every stack under
   `infra/live`.
 - **Phase 2** adds one input rule to `firewall.nft`: WireGuard from the free node's fixed address.
