@@ -22,7 +22,7 @@ Read on 21 December 2026.
 | **[Komodo](https://github.com/moghtech/komodo)** 2.4 (GPL-3.0) | A server, a database and an agent, with a web page | No | No | The most of the four: it needs its own database |
 | **[Watchtower](https://github.com/nicholas-fedor/watchtower)** fork 1.25 (Apache-2.0) | Follows image tags. The original is archived | No | No. It has no notion of an approved set | A small daemon. The project itself advises against production use |
 | **[Podman auto-update](https://docs.podman.io/en/latest/markdown/podman-auto-update.1.html)** 6.2 | Follows image tags, one systemd unit at a time | Yes, one unit at a time | No. It would also replace Docker and Compose here | None: a timer |
-| **Our own**, about 550 lines with its comments | This ADR | Yes, the whole release | Yes | None: a timer |
+| **Our own**, about 700 lines with its comments | This ADR | Yes, the whole release | Yes | None: a timer |
 
 ## Decision
 
@@ -35,6 +35,7 @@ Four choices keep ours explainable:
 - **One checkout, not a folder per release.** Paths never change, so a container is replaced only when its image or its recipe did.
 - **The deployer runs from a copy outside the checkout.** The old copy asks the new one to `check` itself, and hands over only when the release is good.
 - **Three outcomes.** *Good*; *broken*, which goes back and is not tried again until the lock changes; and *later* (no network, no room, guard refused), which touches nothing.
+- **Roles are read apart from the release.** A planned stop is obeyed even when the rest of the lock cannot be read, and within about two minutes during a roll-out.
 - **The database never goes back.** Releases only add to the schema (AGENTS.md), so the code before a migration still works after it.
 
 ## What would change the answer
@@ -49,8 +50,10 @@ A second long-running stack per server, or doco-cd gaining a whole-project rollb
 
 - The code is ours to keep right. Its tests cover every row of the table in `deploy/README.md`, and the rehearsal runs it against a real engine.
 - The deployer is root and drives Docker, as any of the others would be. It accepts no connection, and what it runs comes only from main.
+- An older deployer has to read what a newer one wrote, because a release can go back. So the lock may name an image that the parser does not know, and the state file may hold a field the program does not know. A new image therefore takes two releases (`deploy/README.md`).
+- A release without the deployer's own timer and service is refused. Nobody could log in to bring them back.
 - The firewall belongs to the first boot, not to a release. Changing it means a rebuild.
 - If main's history is rewritten, the server stops following it. The alarm sounds, and a rebuild is the way out.
 - After a reboot Docker starts the containers itself, under the lock from before. The role guard in each of them still asks the published epoch, and the deployer reads the newest lock within a minute or so.
 - `deploy/release.py compose` is gone: `deploy/node-compose` is the one way to call Compose on the server.
-- To undo: disable the timer in a release. The running stack stays up.
+- To undo: rebuild the server with a first boot that installs something else. A release cannot remove the deployer.

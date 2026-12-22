@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, cast
 
-from worker.prodlock import DIGEST, IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
+from worker.prodlock import DIGEST, IMAGE_PREFIX, LockError, Release, parse_lock
 
 REPOSITORY = "globalens/GlobaLens"
 URL = f"https://github.com/{REPOSITORY}"
@@ -108,9 +108,13 @@ def changed(checkout: Path, since: str, *paths: str) -> bool:
 def plan(checkout: Path, locked: Release | None) -> tuple[bool, list[str]]:
     """Whether this commit is a release, and the images it cannot take from the locked one."""
     if locked is None:
-        return True, list(IMAGES)
+        return True, list(INPUTS)
     shipped = changed(checkout, locked.source, ".", *(f":(exclude){p}" for p in NOT_SHIPPED))
-    build = [image for image in IMAGES if changed(checkout, locked.source, *INPUTS[image])]
+    build = [
+        image
+        for image, files in INPUTS.items()
+        if image not in locked.images or changed(checkout, locked.source, *files)
+    ]
     return shipped, build if shipped else []
 
 
@@ -127,7 +131,7 @@ def bake_override(arch: str) -> str:
             "labels": {"org.opencontainers.image.source": URL},
             "output": [f"type=image,name={IMAGE_PREFIX}{image},{push}"],
         }
-        for image in IMAGES
+        for image in INPUTS
     }
     return json.dumps({"target": targets}, indent=2) + "\n"
 
@@ -137,7 +141,7 @@ def join(built: Iterable[dict[str, Any]], source: str, *, call: Run = run) -> di
     the digests to lock, each worked out from the bytes the registry serves, which must hold
     the two images this run built and nothing else."""
     amd64, arm64 = built
-    if set(amd64) != set(arm64) or not set(amd64) <= set(IMAGES):
+    if set(amd64) != set(arm64) or not set(amd64) <= set(INPUTS):
         raise ValueError("the two architectures built different images")
     digests: dict[str, str] = {}
     for image in sorted(amd64):
@@ -193,7 +197,7 @@ def proposal(original: str, release: Release) -> str:
     if tomllib.loads(prefix) != old:
         raise ValueError("cannot replace release tables while preserving the owner fields")
     block = f'[release]\nsource = "{release.source}"\n\n[images]\n'
-    block += "".join(f'{name} = "{release.images[name]}"\n' for name in IMAGES)
+    block += "".join(f'{name} = "{release.images[name]}"\n' for name in release.images)
     candidate = prefix.rstrip("\n") + "\n\n" + block
     if parse_lock(candidate).release != release:
         raise LockError("proposed lock failed to round-trip")
@@ -227,7 +231,8 @@ def request(checkout: Path, built: dict[str, str], *, call: Run = run) -> str:
         return "the lock already releases what main ships"
     if set(built) != set(needed):
         raise ValueError(f"this release needs {needed} built, not {sorted(built)}")
-    release = Release(source, {**(locked.images if locked else {}), **built})
+    images = {**(locked.images if locked else {}), **built}
+    release = Release(source, {name: images[name] for name in INPUTS})
     candidate = proposal(current, release)
 
     title = f"chore(deploy): release {source[:7]}"
@@ -264,8 +269,8 @@ def description(before: Release | None, after: Release) -> str:
         span = f"{before.source}...{after.source}"
         lines.append(f"[Everything it changes]({URL}/compare/{span}) since the last release.")
     lines += ["", "| Image | On the server |", "|---|---|"]
-    for image in IMAGES:
-        same = before is not None and before.images[image] == after.images[image]
+    for image in after.images:
+        same = before is not None and before.images.get(image) == after.images[image]
         lines.append(f"| `{image}` | {'unchanged' if same else '**new**'} |")
     lines += [
         "",

@@ -16,7 +16,7 @@ One pass:
        "try again in two minutes".
     5. Switch: check out the release's commit, start PostgreSQL, migrate, start the services.
     6. Watch. Every service must stay up for a minute, and a node that was publishing must
-       publish again, which can take a while.
+       publish again, which can take a while. If the lock's roles change meanwhile, start over.
     7. It holds: install the release's units and its deployer, and remember it as the good one.
        It does not: write that down, and switch back to the good one.
 
@@ -48,20 +48,29 @@ import sys
 import time
 import urllib.request
 from collections.abc import Callable, Generator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, cast
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "apps/worker/src"))
 
-from worker.prodlock import Lock, LockError, Release, parse_lock  # noqa: E402
+from worker.prodlock import Lock, LockError, Release, parse_lock, parse_roles  # noqa: E402
 
 LOCK_FILE = "deploy/prod.lock"
 MAIN = "refs/globalens/main"
 UNITS = "deploy/systemd"
 OWN = "globalens-deploy"
+OWN_UNITS = (f"{OWN}.service", f"{OWN}.timer")
+PROJECT = "globalens"  # the stack's name in deploy/compose/node-paid/compose.yaml
 SOURCE_LABEL = "org.opencontainers.image.source=https://github.com/globalens/GlobaLens"
+# What Git writes must survive a power cut, and its housekeeping must not outlive the command: a
+# process that systemd kills with this one leaves its lock files behind.
+GIT = [
+    word
+    for setting in ("core.fsync=all", "gc.autoDetach=false", "maintenance.autoDetach=false")
+    for word in ("-c", setting)
+]
 CARRIED = ("deploy/deployer/deploy.py", "apps/worker/src/worker/prodlock.py")
 
 GUARD_REFUSED = 75  # worker.guard.EXIT_REFUSED: not now, ask again
@@ -69,6 +78,7 @@ ROOM = 3 * 1024**3  # what four new images may need, with some to spare
 TRIES = 3  # a release that was cut off this often (power, a hung engine) counts as failed
 STEADY = 60.0  # seconds a service must stay up
 PATIENCE = 300.0  # seconds a release has to get there
+LOOK_AGAIN = 120.0  # seconds between two looks at the lock while a release is watched
 # A publisher that restarts asks R2 about every object of its 24 hours, thousands of them, before
 # its first pass is finished.
 FIRST_PASS = 1500.0
@@ -84,6 +94,10 @@ class Later(Exception):
 class Broken(Exception):
     """This release does not work on this node. Its text goes to the monitor: no output, only
     names."""
+
+
+class RolesChanged(Exception):
+    """The lock's roles changed during a roll-out. The pass starts over and obeys them."""
 
 
 class CommandFailed(Exception):
@@ -124,7 +138,11 @@ def ping(url: str, text: str) -> None:
 
 
 def write(path: Path, text: str) -> None:
-    """Replace a file whole or not at all, even if the power goes."""
+    """Replace a file whole or not at all, even if the power goes. One that is right already is
+    left alone, so that a full disk does not stop a pass before it can make room."""
+    with contextlib.suppress(FileNotFoundError):
+        if path.read_bytes() == text.encode():
+            return
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f".{path.name}.partial")
     with partial.open("w", encoding="utf-8") as out:
@@ -143,6 +161,8 @@ class State:
     reason: str = ""
     trying: str = ""  # the lock being rolled out: still set after a pass that was cut off
     tries: int = 0
+    publishing: bool = False  # whether the node published before `trying` began
+    publisher: str = ""  # and the publisher's container at that time
     units: list[str] = field(default_factory=list[str])  # the unit files installed from a release
 
 
@@ -166,7 +186,10 @@ class Node:
     # --- small pieces ------------------------------------------------------------------------
 
     def git(self, *args: str) -> str:
-        return self.run(["git", "-C", str(self.tree), *args], timeout=180).strip()
+        try:
+            return self.run(["git", "-C", str(self.tree), *GIT, *args], timeout=180)
+        except CommandFailed as error:
+            raise CommandFailed(["git", *args], error.status) from None
 
     def compose(self, *args: str, **options: Any) -> str:
         return self.run([str(self.tree / "deploy/node-compose"), *args], **options)
@@ -191,8 +214,11 @@ class Node:
             saved = json.loads((self.var / "deploy.json").read_text(encoding="utf-8"))
         except FileNotFoundError:
             return State()
-        good = saved.pop("good")
-        return State(good=Release(**good) if good else None, **saved)
+        # A newer deployer may have written more than this one knows, and going back must work.
+        known: dict[str, Any] = {f.name: saved[f.name] for f in fields(State) if f.name in saved}
+        good = saved["good"]
+        known["good"] = Release(good["source"], good["images"]) if good else None
+        return State(**known)
 
     def save(self, state: State) -> None:
         write(self.var / "deploy.json", json.dumps(asdict(state), indent=2) + "\n")
@@ -208,6 +234,16 @@ class Node:
             return False
         return True
 
+    def newest(self) -> str:
+        return self.git("show", f"{MAIN}:{LOCK_FILE}")
+
+    def look_again(self, lock: Lock) -> None:
+        """A planned stop does not wait for a roll-out to finish."""
+        self.fetch()
+        with contextlib.suppress(LockError):  # the next pass reports that one
+            if parse_roles(self.newest()) != lock:
+                raise RolesChanged
+
     def verify(self, release: Release) -> None:
         """What must be true of a release before anything of it is fetched or run. The lock
         parser has already pinned every image to its repository and digest. Phase 2 adds here:
@@ -216,17 +252,30 @@ class Node:
             self.git("merge-base", "--is-ancestor", release.source, MAIN)
         except CommandFailed:
             raise Broken("its source commit is not on main") from None
+        for unit in OWN_UNITS:  # without them, nothing would ever read the lock again
+            try:
+                self.git("cat-file", "-e", f"{release.source}:{UNITS}/{unit}")
+            except CommandFailed:
+                raise Broken(f"it has no {unit}") from None
 
     # --- 2. roles ----------------------------------------------------------------------------
 
     def containers(self) -> dict[str, dict[str, Any]]:
-        """The stack's containers by service, as the engine describes them."""
-        if not (self.var / "images.env").exists():
-            return {}  # nothing was ever started here
-        ids = self.compose("ps", "--all", "--quiet").split()
+        """The stack's containers by service, as the engine describes them. Not through Compose:
+        it refuses to answer when a pass that was cut off left it a recipe it cannot read."""
+        labels = (f"project={PROJECT}", "oneoff=False")
+        ours = [w for name in labels for w in ("--filter", f"label=com.docker.compose.{name}")]
+        ids = self.run(["docker", "ps", "--all", "--quiet", "--no-trunc", *ours]).split()
         text = self.run(["docker", "inspect", *ids]) if ids else "[]"
         found = cast("list[dict[str, Any]]", json.loads(text))
         return {item["Config"]["Labels"]["com.docker.compose.service"]: item for item in found}
+
+    def stop(self, names: set[str]) -> None:
+        """Stop services, the database last. Each has the time its recipe gives it."""
+        found = self.containers()
+        for group in (names - {"postgres"}, names & {"postgres"}):
+            if group:
+                self.run(["docker", "stop", *(found[name]["Id"] for name in sorted(group))])
 
     def services(self, lock: Lock) -> list[str]:
         """The long-running services that the lock lets this node run, PostgreSQL apart."""
@@ -249,16 +298,16 @@ class Node:
         comes first and depends on nothing: a release that has to wait never delays a planned
         stop. PostgreSQL stays up on a node that is not primary (it serves nobody by itself)
         unless a drill names it."""
-        refused = [
+        refused = {
             name
             for name, item in self.containers().items()
             if (item["State"]["Running"] or item["State"]["Restarting"])
             and not self.may_run(lock, name)
             and (name != "postgres" or name in self.drilled(lock))
-        ]
+        }
         if refused:
             say(f"the lock stops {', '.join(sorted(refused))}")
-            self.compose("stop", *sorted(refused))
+            self.stop(refused)
 
         for unit, name in self.jobs(state):
             if not self.may_run(lock, name):
@@ -266,9 +315,7 @@ class Node:
         self.write_lock(text)
 
     def write_lock(self, text: str) -> None:
-        path = self.tree / LOCK_FILE
-        if path.read_text(encoding="utf-8") != text:
-            write(path, text)
+        write(self.tree / LOCK_FILE, text)
 
     def jobs(self, state: State) -> list[tuple[str, str]]:
         """The timers besides the deployer's own, each with the name a drill calls it by."""
@@ -290,7 +337,7 @@ class Node:
         ours = ("--filter", f"label={SOURCE_LABEL}")
         self.run(["docker", "image", "prune", "--all", "--force", *ours])
 
-    def prepare(self, release: Release) -> None:
+    def prepare(self, release: Release, lock: Lock) -> None:
         if self.free() < ROOM:
             self.prune()
             if self.free() < ROOM:
@@ -300,6 +347,7 @@ class Node:
                 self.run(["docker", "pull", "--quiet", reference], timeout=900)
             except CommandFailed:
                 raise Later("an image could not be pulled") from None
+            self.look_again(lock)
 
     def ask_guard(self, release: Release) -> None:
         """The new image's own role guard, on this node's database and the published now.json."""
@@ -317,12 +365,32 @@ class Node:
 
     # --- 5. switching ------------------------------------------------------------------------
 
+    def unlock(self) -> None:
+        """A Git that was killed leaves its lock files, and every later Git refuses to work beside
+        them. No other Git is at work here: a pass holds the node's own lock."""
+        for left in (self.tree / ".git").rglob("*.lock"):
+            left.unlink(missing_ok=True)
+
+    def checkout(self, source: str) -> None:
+        """This commit's files and no others, whatever an earlier pass left behind. HEAD alone
+        proves nothing: Git writes the files first and moves HEAD last."""
+        but_the_lock = ("--", ".", f":(exclude){LOCK_FILE}")
+        with contextlib.suppress(CommandFailed):
+            at = self.git("rev-parse", "HEAD").strip()
+            if at == source and not self.git(
+                "status", "--porcelain", "--untracked-files=all", *but_the_lock
+            ):
+                return
+        self.unlock()
+        (self.tree / ".git/index").unlink(missing_ok=True)  # it may be damaged, too
+        self.git("checkout", "--quiet", "--force", "--detach", source)
+        self.git("clean", "--quiet", "-ffdx")
+
     def switch(self, release: Release, lock_text: str) -> None:
         """Point the checkout and the images at a release. The services that the lock refuses
         are stopped by now, so none can start in the moment before the newest lock is back."""
         images = "".join(f"GL_{name.upper()}_IMAGE={ref}\n" for name, ref in release.images.items())
-        if self.git("rev-parse", "HEAD") != release.source:
-            self.git("checkout", "--quiet", "--force", "--detach", release.source)
+        self.checkout(release.source)
         self.write_lock(lock_text)
         write(self.var / "images.env", images)
 
@@ -346,14 +414,17 @@ class Node:
         except CommandFailed:
             return float("inf")
 
+    def publisher(self) -> str:
+        return self.containers().get("publish", {}).get("Id", "")
+
     # --- 6. watching -------------------------------------------------------------------------
 
     def watch(self, lock: Lock, must_publish: bool) -> None:
         """Return once every service has stayed up for STEADY seconds and, if asked, a pass has
         finished since the start. Give up when they do not stay up for PATIENCE, or when that pass
-        is not finished after FIRST_PASS."""
+        is not finished after FIRST_PASS. Go on looking at the lock all the while."""
         wanted = [*self.services(lock), "postgres"]
-        began = steady_from = last_steady = self.clock()
+        began = steady_from = last_steady = looked = self.clock()
         seen: dict[str, tuple[str, str]] = {}
         while True:
             found = self.containers()
@@ -374,18 +445,22 @@ class Node:
             elif now - last_steady >= PATIENCE:
                 down = sorted(set(wanted) - set(up))
                 raise Broken(f"{', '.join(down) if down else 'a service'} did not stay up")
+            if now - looked >= LOOK_AGAIN:
+                self.look_again(lock)
+                looked = now
             self.sleep(5)
 
     # --- 7. units and the deployer itself -----------------------------------------------------
 
     def install_units(self, state: State) -> None:
-        """Every unit in the checkout's deploy/systemd, and none that a release no longer has."""
+        """Every unit in the checkout's deploy/systemd, and none that a release no longer has.
+        The deployer's own two always stay."""
         found = {
             path.name: path.read_text(encoding="utf-8")
             for path in sorted((self.tree / UNITS).glob("globalens-*"))
             if path.suffix in (".service", ".timer")
         }
-        gone = set(state.units) - set(found)
+        gone = set(state.units) - set(found) - set(OWN_UNITS)
         for name in gone:
             if name.endswith(".timer"):
                 self.systemctl("disable", "--now", "--quiet", name)
@@ -442,11 +517,14 @@ class Node:
         self.verify(release)
         if state.trying == key and state.tries >= TRIES:
             raise Broken(f"it was cut off {TRIES} times")
-        self.prepare(release)
+        if state.good:
+            self.switch(state.good, text)  # a pass that was cut off may have left anything here
+        self.prepare(release, lock)
         if state.good:
             self.ask_guard(release)
-        publishing = state.good is not None and self.since_last_pass() < PUBLISHING
-        before = self.containers().get("publish", {}).get("Id")
+        if not state.trying:  # after a cut, what was true before the first try still counts
+            state.publishing = state.good is not None and self.since_last_pass() < PUBLISHING
+            state.publisher = self.publisher()
 
         state.tries = state.tries + 1 if state.trying == key else 1
         state.trying = key
@@ -457,8 +535,7 @@ class Node:
             self.compose("run", "--rm", "--no-deps", "-T", "migrate")
             self.ask_guard(release)
             self.start(lock)
-            replaced = self.containers().get("publish", {}).get("Id") != before
-            self.watch(lock, publishing and replaced and self.may_run(lock, "publish"))
+            self.watch(lock, state.publishing and self.publisher() != state.publisher)
             new = str(self.tree / CARRIED[0])
             self.run([sys.executable, "-I", "-B", new, "check"])
             self.install_units(state)
@@ -484,19 +561,24 @@ class Node:
 
     def go_back(self, lock: Lock, text: str, state: State) -> None:
         if state.good is None:
-            running = [name for name in self.containers() if name != "postgres"]
-            if running:
-                self.compose("stop", *running)
+            self.stop(set(self.containers()) - {"postgres"})
             return
         self.keep(lock, text, state)
         self.watch(lock, must_publish=False)
 
     def one_pass(self) -> str:
         """Returns what to tell the monitor when all is as the lock says."""
+        while True:
+            try:
+                return self.follow()
+            except RolesChanged:
+                say("the lock's roles changed; starting over")
+
+    def follow(self) -> str:
+        self.unlock()
         fresh = self.fetch()
-        text = self.run(["git", "-C", str(self.tree), "show", f"{MAIN}:{LOCK_FILE}"])
-        lock = parse_lock(text)
-        key = hashlib.sha256(text.encode()).hexdigest()
+        text = self.newest()
+        lock = parse_roles(text)
         state = self.load()
 
         self.obey(lock, text, state)
@@ -504,34 +586,53 @@ class Node:
             said = f"{lock.primary} is primary; nothing runs here"
         elif "postgres" in self.drilled(lock):
             said = "a drill stops the database, so nothing is started"
-        elif lock.release is None:
-            said = "the lock releases nothing yet"
         else:
-            if lock.release != state.good and key != state.failed:
-                say(f"rolling out {lock.release.source[:7]}")
-                try:
-                    self.roll_out(lock.release, lock, text, key, state)
-                except (Broken, Later) as error:
-                    touched, state.trying = state.trying == key, ""
-                    if isinstance(error, Broken):
-                        state.failed, state.reason = key, f"{lock.release.source[:7]}: {error}"
-                    state.tries = 0
-                    self.save(state)
-                    if touched and (isinstance(error, Broken) or state.good):
-                        self.go_back(lock, text, state)
-                    elif state.good:
-                        self.keep(lock, text, state)
-                    if isinstance(error, Later):
-                        raise
-            elif state.good:
-                self.keep(lock, text, state)
-            if key == state.failed:
-                kept = f"{state.good.source[:7]} runs" if state.good else "nothing runs"
-                raise Broken(f"{state.reason}; {kept}")
-            said = f"{lock.release.source[:7]} runs"
+            said = self.release(lock, text, state)
         if not fresh:
             raise Later(f"main could not be fetched; {said}")
         return said
+
+    def release(self, lock: Lock, text: str, state: State) -> str:
+        """Bring the node to the lock's release. `lock` holds the roles alone: they were obeyed
+        already, whatever is wrong with the rest of the text."""
+        try:
+            release = parse_lock(text).release
+        except LockError:
+            if state.good:
+                self.keep(lock, text, state)
+            raise
+        if release is None:
+            return "the lock releases nothing yet"
+        key = hashlib.sha256(text.encode()).hexdigest()
+        if state.failed not in ("", key):  # another lock: its release may be tried, even the same
+            state.failed = state.reason = ""
+            self.save(state)
+
+        if release != state.good and key != state.failed:
+            say(f"rolling out {release.source[:7]}")
+            try:
+                self.roll_out(release, lock, text, key, state)
+            except (Broken, Later) as error:
+                touched, state.trying = bool(state.trying), ""
+                if isinstance(error, Broken):
+                    state.failed, state.reason = key, f"{release.source[:7]}: {error}"
+                state.tries = 0
+                self.save(state)
+                if touched and (isinstance(error, Broken) or state.good):
+                    self.go_back(lock, text, state)
+                elif state.good:
+                    self.keep(lock, text, state)
+                if isinstance(error, Later):
+                    raise
+        elif state.good:
+            if state.trying:  # cut off, and withdrawn since
+                state.trying, state.tries = "", 0
+                self.save(state)
+            self.keep(lock, text, state)
+        if key == state.failed:
+            kept = f"{state.good.source[:7]} runs" if state.good else "nothing runs"
+            raise Broken(f"{state.reason}; {kept}")
+        return f"{release.source[:7]} runs"
 
 
 def healthy(state: dict[str, Any]) -> bool:
@@ -573,8 +674,9 @@ def deploy(node: Node) -> int:
             suffix, text, status = "/fail", str(error), 1
         except CommandFailed as error:
             suffix, text, status = "/fail", f"`{error}` failed", 1
-        except OSError as error:
-            suffix, text, status = "/fail", f"the deployer stopped: {error.strerror}", 1
+        except Exception as error:  # nobody can log in and look, so say at least what it was
+            why = getattr(error, "strerror", None) or type(error).__name__
+            suffix, text, status = "/fail", f"the deployer stopped: {why}", 1
         say(text)
         url = node.secret("deploy_ping_url")
         if url:

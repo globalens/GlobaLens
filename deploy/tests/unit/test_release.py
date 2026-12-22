@@ -110,6 +110,21 @@ def test_only_an_image_whose_inputs_changed_is_built_again(repo: Path) -> None:
     assert release.plan(repo, locked) == (True, ["migrate", "worker", "edge"])
 
 
+def test_a_new_image_is_built_and_locked_before_the_parser_requires_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked = Release(git(repo, "rev-parse", "HEAD"), digests())
+    commit(repo, **{"deploy/prod.lock": release.proposal(OWNER, locked), "api": "new"})
+    source = git(repo, "rev-parse", "HEAD")
+    monkeypatch.setitem(release.INPUTS, "api", ("api",))
+    assert release.plan(repo, locked) == (True, ["api"])
+    built = {"api": f"ghcr.io/globalens/api@sha256:{'a' * 64}"}
+    github = GitHub(source)
+    assert release.request(repo, built, call=github).startswith("opened")
+    lock = base64.b64decode(github.writes["git/blobs"]["content"]).decode()
+    assert parse_lock(lock).release == Release(source, digests() | built)
+
+
 # --- the registry ----------------------------------------------------------------------------
 
 

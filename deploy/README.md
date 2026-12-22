@@ -1,7 +1,8 @@
 # deploy
 
 What production runs. Production is reached only through CI: merging a change to `prod.lock` is
-the owner's approval, and the pull deployer on each node follows it (task 16). No session, human
+the approval, and the pull deployer on each node follows it (task 16). That makes the rule that only
+the owner can change `main` the owner's first step. No session, human
 or agent, deploys from here. Putting the server online the first time:
 [docs/runbooks/server.md](../docs/runbooks/server.md).
 
@@ -36,7 +37,7 @@ docker buildx bake --load --set '*.platform=linux/arm64'
 ## The lock
 
 `prod.lock` is the one file that says what production runs. A pull request is the only way to change
-it, and merging one is the owner's approval.
+it, and merging one is the approval.
 
 ```toml
 primary = "paid"                 # the node that may run the services
@@ -61,7 +62,13 @@ edge = "ghcr.io/globalens/edge@sha256:<64 digits>"
 | `[release]`, `[images]` | `images.yml`, together or not at all | The node's deployer. The site's workflow reads `source` |
 
 `apps/worker/src/worker/prodlock.py` is the parser. A lock without `[release]` is valid and releases
-nothing.
+nothing. The deployer and the role guard read `primary` and `[drill]` first and obey them even when the
+release part cannot be read.
+
+**A new image takes two releases.** The lock is always read by the programs of the release before it.
+So first add the image to `INPUTS` in `release.py` and to the recipe: the lock then names it, and the
+older parser lets it pass. Add it to `IMAGES` in `prodlock.py`, which makes it required, in a later
+release. To drop one, go the other way round.
 
 ## How a release is made
 
@@ -97,17 +104,20 @@ Two rules:
 - **Roles come from the newest lock. Only the release can go back.** A bad release cannot undo a
   planned stop.
 - **A failed release is left alone until the lock changes.** To try the same one again, merge any
-  change to `prod.lock`.
+  change to `prod.lock`, or revert it and merge it again.
 
 | What happens | What the server does |
 |---|---|
 | The new release crashes, publishes nothing for 25 minutes, or its migration fails | Goes back to the last good release. A finished migration stays, because the code before it must work with it |
 | No network, or the registry is down | Keeps what it has and asks again in two minutes |
 | The disk is too full | Removes old images. If that is not enough, it keeps what it has. If it fills up in the middle, it goes back |
-| The power goes in the middle | The next run finishes the work. After three cuts in the same release, it goes back |
+| The power goes in the middle | The next run finishes the work. After three cuts in the same release, it goes back. Lock files and half a checkout that a killed Git left are cleared |
+| The lock's release part cannot be read | Obeys the roles, keeps the last good release up, and says so |
+| The release lacks the deployer's own timer or service | Refuses it before anything is touched |
 | Two runs at once, or a report or a backup is running | The second one does nothing |
 | The deployer itself changes | The old one tests the new one first, and hands over only after a good release |
-| `[drill]` or `primary` says stop | Stops those services and timers first, before anything else |
+| `[drill]` or `primary` says stop | Stops those services and timers first, before anything else. During a roll-out it looks at the lock again every two minutes and after each download |
+| `publish` is stopped by a drill | No release goes out: a release has to show that it publishes. It waits and says "later" |
 | Main was force-pushed | Ignores it, so an old lock cannot be replayed |
 
 The monitor (a second Healthchecks.io check, `deploy_ping_url`) hears of every run: a success, a
@@ -130,8 +140,8 @@ container's restart policy asks again. The same guard will front the API, the ta
 admin app, light jobs and timers as they arrive (AGENTS.md, Roles).
 
 Until the publisher has written its first `now.json`, the guard cannot read the published epoch,
-so cloudflared stays down. On a fresh pre-epoch ledger, poll, work and publish can start when the public pointer is confirmed absent. Once a pass has finished, the same missing object stops all four. A writer also stops when the public pass number is ahead of the database. See [ADR-0025](../docs/adr/0025-phase-one-node-publisher.md). In production `GL_NOW_JSON` is the data plane's public `https://`
-address of `cdn/now.json`, never the node's own copy.
+so cloudflared stays down. On a fresh pre-epoch ledger, poll, work and publish can start when the public pointer is confirmed absent. Once a pass has finished, the same missing object stops all four. A writer also stops when the public pass number is ahead of the database. See [ADR-0025](../docs/adr/0025-phase-one-node-publisher.md). In production `GL_NOW_JSON` is the public `https://`
+address of `now.json` in the bucket `globalens-cdn`, never the node's own copy.
 
 ## Running the stack locally
 
