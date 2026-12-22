@@ -32,3 +32,4 @@ if [[ ! -e "$root/$release" ]]; then
 fi
 validate_sources "$root/$release"
 /usr/bin/python3 -I "$root/$release/firstboot.py" run --node paid --token-file "$bootstrap/token"
+/usr/bin/python3 -I "$root/$release/firstboot.py" install

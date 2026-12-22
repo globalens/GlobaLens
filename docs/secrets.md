@@ -33,9 +33,10 @@ as root. A rebuild reinstalls the node and makes all of them anew.
 | `tunnel_token` | cloudflared's credential for the node's Cloudflare Tunnel | Cloudflare, when the edge stack (task 6) creates the tunnel; delivered by the first boot's bundle | `cloudflared` (`TUNNEL_TOKEN_FILE`) | The edge stack from CI rotates the tunnel's secret; then a rebuild delivers the new token (from Phase 2 the deployer can) | Run a connector for our tunnel and receive the traffic of its public hostnames. Phase 1 has none, so: nothing, until the API arrives in Phase 3 | Rotate the tunnel's secret in Cloudflare (through the edge stack). That a rotation cuts off a connector still holding the old token is confirmed in Phase 2 task 17 |
 | `r2_raw_{access_key_id,secret_access_key}` and `r2_lake_write_{access_key_id,secret_access_key}` | Independent bucket credentials for raw and lake objects | Owner, in Cloudflare | Tier-1 worker | Owner through the protected rebuild bundle | Read and write the named bucket under its lock policy | Revoke that R2 key and replace its two files |
 | `r2_lake_read_{access_key_id,secret_access_key}` and `r2_cdn_{access_key_id,secret_access_key}` | Lake reads and public writes | Owner, in Cloudflare | Publisher | Owner through the protected rebuild bundle | Read the lake, or write the public bucket, depending on the credential | Revoke the affected R2 key and replace its two files |
+| `deploy_ping_url` | Private ping destination of the deployer: a release runs, waits or failed | Owner, in Healthchecks.io (a second check) | The deployer, on the host | Owner through the protected rebuild bundle | Send a false signal about releases | Rotate the check's ping key |
 | `healthcheck_url` | Private ping destination for committed passes | Owner, in Healthchecks.io | Publisher | Owner through the protected rebuild bundle | Send a false liveness signal | Rotate the check's ping key |
 
-Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint belongs in node settings. The protected workflow must supply the public pointer URL and the four image digests with it.
+Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint and the public pointer's URL are settings, not secrets: the bundle carries them and the first boot writes them to `/etc/globalens/node.env`. The image digests come from `deploy/prod.lock`.
 
 The four database passwords never leave the node: no copy exists anywhere else, and none is
 needed, because a rebuild restores the ledger from its export (`exports/`), not from a copy of the
@@ -44,18 +45,18 @@ quoting; it refuses any other character.
 
 ### Daily reporting credentials
 
-The protected deployer must provision these two files before enabling the reports timer. It also supplies a readonly directory holding optional project-only USD evidence. See [ADR-0028](adr/0028-cost-evidence.md).
+`r2_analytics_token` comes with the first boot's bundle and is optional: without it the usage figures stay empty. `report_session` is made on the server just before each run, by `deploy/systemd/report-session.py`, and nobody has to renew it. The first boot also makes `/etc/globalens/report-input`, a directory for optional project-only USD evidence. See [ADR-0028](adr/0028-cost-evidence.md).
 
 | Mount | Reader | Scope and rotation |
 |---|---|---|
 | `r2_analytics_token` | Reporting observer | Account Analytics Read permits activity queries for the account. The observer queries the six configured buckets. The protected environment rotates or revokes this token. |
-| `report_session` | Report sender | A short-lived R2 access key ID, secret and session token authorize GET and PUT on exactly `stats.json` and `cost.json` in the CDN bucket. Protected issuance keeps the parent key off the reporting containers. The issuer replaces the session file atomically before expiry and validates its scope. Stop the sender and issuance during an incident, revoke the parent, and confirm the effective cutoff with the provider. |
+| `report_session` | Report sender | A temporary R2 credential, signed on the server from the publisher's `r2_cdn_*` key. It can GET and PUT exactly `stats.json` and `cost.json` in the CDN bucket, for one hour. The publisher's key stays off the reporting containers. Revoking that key ends every session made from it. |
 
 ### The one-time token
 
 | Secret | For | Made by | Read by | Lives | Someone holding it could | Revoke |
 |---|---|---|---|---|---|---|
-| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | The rebuild workflow (the rest of task 7): it builds the bundle, stores it privately, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (in Phase 1, the tunnel token) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
+| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | The rebuild workflow (the rest of task 7): it builds the bundle, stores it privately, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
 
 The bundle itself is never committed, logged or kept: it exists only between the rebuild
 workflow minting it and the node fetching it.

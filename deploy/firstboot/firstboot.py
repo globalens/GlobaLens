@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""The first boot of a GlobaLens node: lock the node down, then take its secrets, once.
+"""The first boot of a GlobaLens node: lock it down, take its secrets once, then install Docker
+and the deployer. From there the node follows deploy/prod.lock by itself.
 
     python3 -I firstboot.py run --node paid --token-file /run/globalens/firstboot.token
+    python3 -I firstboot.py install
     python3 -I firstboot.py firewall
     python3 -I firstboot.py check
 
@@ -20,14 +22,23 @@ in a release-specific directory (README.md, "Delivery on the paid VPS").
    repository, Docker does not start, and so no container does.
 3. **No SSH.** sshd is disabled and masked. The firewall already drops port 22; this keeps it
    shut if the firewall were ever lost. The node is changed only through CI.
-4. **Node settings.** /etc/globalens/node.env with GL_NODE and GL_SECRETS_DIR, for Compose.
-5. **Local secrets.** The four database passwords, generated here and never sent anywhere.
+4. **Local secrets.** The four database passwords, generated here and never sent anywhere.
    They are written only when missing, so a second run keeps them.
-6. **The one-time token.** Read once from --token-file, which is deleted afterwards whether or
+5. **The one-time token.** Read once from --token-file, which is deleted afterwards whether or
    not it worked. It names an HTTPS address and the SHA-256 of a bundle holding the node's
-   other secrets (in Phase 1, the tunnel token). The bundle is fetched, checked against the
-   digest, and its secrets written. A node that has finished its first boot reads no token
-   again.
+   other secrets and its two settings. The bundle is fetched, checked against the digest, and
+   written: the secrets one file each, the settings to /etc/globalens/node.env for Compose. A
+   node that has finished this step reads no token again.
+
+`install`, also safe to repeat. It needs the network, and tries again when that fails:
+
+1. **Swap.** A 2 GB file, so that a short peak is slow and not fatal.
+2. **Docker**, from Docker's own repository, with its signing key checked against the digest
+   below and its packages at the versions below. They are held there: a new version is a change
+   to this file and a rebuild.
+3. **The checkout**, /opt/globalens: a clone of main.
+4. **The deployer** installs itself and its timer (deploy/deployer/deploy.py, `bootstrap`), and
+   does the rest.
 
 Secrets go to /etc/globalens/secrets: a folder only root may enter, holding files any user may
 read. Compose mounts each file into the containers that name it, and those do not run as root;
@@ -50,6 +61,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import ssl
 import stat
 import subprocess
@@ -58,7 +70,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -77,16 +89,23 @@ DONE = "var/lib/globalens/firstboot.json"
 
 NODES = ("paid", "free")
 LOCAL_SECRETS = ("postgres_password", "migrator_password", "worker_password", "readonly_password")
-# The infrastructure-only first boot may precede ingest configuration. Compose requires
-# the whole service-specific set before it will start the data plane.
+# What the bundle may hold, and whether the node can work without it. docs/secrets.md has a row
+# for each.
 BUNDLE_SECRETS = {
-    "tunnel_token": True,
-    "healthcheck_url": False,
+    "healthcheck_url": True,
+    "deploy_ping_url": False,  # without it, nobody hears that a release failed
+    "tunnel_token": False,  # nothing is reached from outside before Phase 3
+    "r2_analytics_token": False,  # without it, the reports' usage figures stay empty
     **{
-        f"r2_{scope}_{field}": False
+        f"r2_{scope}_{field}": True
         for scope in ("raw", "lake_write", "lake_read", "cdn")
         for field in ("access_key_id", "secret_access_key")
     },
+}
+# Settings that are not secret, and the form each must have. Both are required.
+BUNDLE_SETTINGS = {
+    "GL_NOW_JSON": re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+"),
+    "GL_R2_ACCOUNT_ID": re.compile(r"[0-9a-f]{32}"),
 }
 SSH_UNITS = ("ssh.socket", "ssh.service")
 
@@ -97,6 +116,24 @@ RETRY_WAITS = (5.0, 10.0, 20.0, 40.0, 60.0)  # between tries, for a network erro
 _SECRET_VALUE = re.compile(r"[\x21-\x7e]{1,4096}")  # printable ASCII: no space, no line break
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _PROGRAM_PATH = re.compile(r"/[A-Za-z0-9/._-]+")
+
+REPOSITORY = "https://github.com/globalens/GlobaLens.git"
+CHECKOUT = "opt/globalens"
+REPORT_INPUT = "etc/globalens/report-input"
+SWAP_FILE = "var/lib/globalens/swapfile"
+DEBIAN = "trixie"
+DOCKER_KEY_URL = "https://download.docker.com/linux/debian/gpg"
+DOCKER_KEY_SHA256 = "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
+DOCKER_KEY = "etc/apt/keyrings/docker.asc"
+DOCKER_SOURCE = "etc/apt/sources.list.d/docker.sources"
+DOCKER_PACKAGES = {  # the same versions exist for amd64 and arm64
+    "docker-ce": "5:29.10.2-1~debian.13~trixie",
+    "docker-ce-cli": "5:29.10.2-1~debian.13~trixie",
+    "containerd.io": "2.4.3-1~debian.13~trixie",
+    "docker-compose-plugin": "5.8.1-1~debian.13~trixie",
+}
+# unattended-upgrades: nobody can log in to patch Debian, so it patches itself. Docker is held.
+DEBIAN_PACKAGES = ("ca-certificates", "git", "unattended-upgrades")
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2
@@ -122,7 +159,7 @@ def run_command(command: Sequence[str]) -> str:
     """Run a command and return its output. No command here carries a secret."""
     try:
         done = subprocess.run(
-            list(command), capture_output=True, text=True, timeout=120, check=False
+            list(command), capture_output=True, text=True, timeout=900, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise BootError(f"{command[0]} could not run: {type(error).__name__}") from None
@@ -354,12 +391,12 @@ def shut_ssh(root: Path, runner: Runner, live: bool) -> None:
 # --- settings and local secrets --------------------------------------------------------------
 
 
-def write_node_env(root: Path, node: str) -> None:
+def write_node_env(root: Path, node: str, settings: dict[str, str]) -> None:
+    lines = {"GL_NODE": node, "GL_SECRETS_DIR": f"/{SECRETS_DIR}", **settings}
     text = (
-        "# Written by the GlobaLens first boot. Compose reads it with --env-file\n"
-        "# (deploy/compose/node-paid/compose.yaml); the deployer adds the images.\n"
-        f"GL_NODE={node}\n"
-        f"GL_SECRETS_DIR=/{SECRETS_DIR}\n"
+        "# Written by the GlobaLens first boot. Compose reads it through deploy/node-compose; the\n"
+        "# images are in /var/lib/globalens/images.env, written by the deployer.\n"
+        + "".join(f"{name}={value}\n" for name, value in lines.items())
     )
     write_file(root / NODE_ENV, text, 0o644)
 
@@ -485,8 +522,14 @@ def redeem(token: Token, fetch: Fetch, sleep: Callable[[float], None]) -> bytes:
     raise AssertionError("unreachable")
 
 
-def parse_bundle(data: bytes, digest: str) -> dict[str, str]:
-    """The bundle's secrets, if it is the bundle the token names and holds what it should."""
+@dataclass(frozen=True)
+class Bundle:
+    secrets: dict[str, str] = field(repr=False)
+    settings: dict[str, str]
+
+
+def parse_bundle(data: bytes, digest: str) -> Bundle:
+    """The bundle's contents, if it is the bundle the token names and holds what it should."""
     if hashlib.sha256(data).hexdigest() != digest:
         raise BootError("the bundle is not the one the token names (its SHA-256 differs)")
     try:
@@ -496,29 +539,36 @@ def parse_bundle(data: bytes, digest: str) -> dict[str, str]:
     if not isinstance(document, dict):
         raise BootError("the bundle is not a JSON object")
     fields = cast("dict[str, object]", document)
-    if fields.get("v") != 1 or set(fields) != {"v", "secrets"}:
-        raise BootError('the bundle must be {"v": 1, "secrets": {...}}')
-    found = fields["secrets"]
+    if fields.get("v") != 1 or set(fields) != {"v", "secrets", "settings"}:
+        raise BootError('the bundle must be {"v": 1, "secrets": {...}, "settings": {...}}')
+    secret_values = _named(fields["secrets"], BUNDLE_SECRETS)
+    settings = _named(fields["settings"], dict.fromkeys(BUNDLE_SETTINGS, True))
+    for name, value in secret_values.items():
+        if not _SECRET_VALUE.fullmatch(value):
+            raise BootError(f"the bundle's {name} is not 1 to 4096 printable characters")
+    for name, value in settings.items():
+        if not BUNDLE_SETTINGS[name].fullmatch(value):
+            raise BootError(f"the bundle's {name} does not have the right form")
+    return Bundle(secrets=secret_values, settings=settings)
+
+
+def _named(found: object, known: dict[str, bool]) -> dict[str, str]:
+    """A JSON object of text, holding every required name and no unknown one."""
     if not isinstance(found, dict):
-        raise BootError("the bundle's secrets are not a JSON object")
+        raise BootError("the bundle's secrets and settings must be JSON objects")
     values = cast("dict[str, object]", found)
-    if values.keys() - BUNDLE_SECRETS.keys():
-        raise BootError("the bundle contains an unrecognized credential field")
-    missing = sorted(
-        name for name, required in BUNDLE_SECRETS.items() if required and name not in values
-    )
+    if values.keys() - known.keys():
+        raise BootError("the bundle contains an unrecognized field")
+    missing = sorted(name for name, required in known.items() if required and name not in values)
     if missing:
         raise BootError(f"the bundle lacks {missing}")
-    for name in BUNDLE_SECRETS:
-        if name not in values:
-            continue
-        value = values[name]
-        if not isinstance(value, str) or not _SECRET_VALUE.fullmatch(value):
-            raise BootError(f"the bundle's {name} is not 1 to 4096 printable characters")
+    for name, value in values.items():
+        if not isinstance(value, str):
+            raise BootError(f"the bundle's {name} is not text")
     return cast("dict[str, str]", values)
 
 
-# --- the whole first boot --------------------------------------------------------------------
+# --- run -------------------------------------------------------------------------------------
 
 
 def first_boot(
@@ -532,7 +582,7 @@ def first_boot(
     live: bool | None = None,
     program: Path = PROGRAM,
 ) -> None:
-    """Steps 1 to 6 of the module's docstring. `root`, `runner`, `fetch`, `sleep` and `live`
+    """The `run` command of the module's docstring. `root`, `runner`, `fetch`, `sleep` and `live`
     are replaced in tests."""
     if node not in NODES:
         raise BootError(f"a node is one of {list(NODES)}, not {node!r}")
@@ -541,11 +591,8 @@ def first_boot(
     apply_firewall(root, runner)
     install_units(root, runner, live, program)
     shut_ssh(root, runner, live)
-    write_node_env(root, node)
-    if write_local_secrets(root):
-        say("node settings written; missing database passwords generated")
-    else:
-        say("node settings written; database passwords generated: none")
+    made = write_local_secrets(root)
+    say(f"database passwords generated: {'the missing ones' if made else 'none'}")
 
     done = root / DONE
     try:
@@ -555,20 +602,113 @@ def first_boot(
         token = parse_token(read_token(token_file))
         bundle = parse_bundle(redeem(token, fetch, sleep), token.sha256)
         folder = secrets_folder(root)
-        for name, value in sorted(bundle.items()):
+        for name, value in sorted(bundle.secrets.items()):
             write_secret(folder, name, value)
+        write_node_env(root, node, bundle.settings)
         record = {
             "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "node": node,
             "bundle_sha256": token.sha256,
-            "secrets_from_bundle": sorted(bundle),
+            "secrets_from_bundle": sorted(bundle.secrets),
         }
         write_file(done, json.dumps(record, indent=2) + "\n", 0o600)
-        say("secrets from the bundle written")
+        say("secrets and settings from the bundle written")
     finally:
         with contextlib.suppress(FileNotFoundError):
             token_file.unlink()
-    say("done")
+
+
+# --- install ---------------------------------------------------------------------------------
+
+
+def patiently(what: str, action: Callable[[], object], sleep: Callable[[float], None]) -> None:
+    """Try again after a failure, for steps that need the network. Nobody can log in to repeat
+    them by hand."""
+    for wait in RETRY_WAITS:
+        try:
+            action()
+            return
+        except (BootError, FetchFailed):
+            say(f"{what} failed; trying again in {wait:g} s")
+            sleep(wait)
+    try:
+        action()
+    except FetchFailed as error:
+        raise BootError(f"{what} failed ({error})") from None
+
+
+def add_swap(root: Path, runner: Runner) -> None:
+    swap = root / SWAP_FILE
+    if str(swap) not in runner(["swapon", "--show=NAME", "--noheadings"]).split():
+        swap.parent.mkdir(parents=True, exist_ok=True)
+        runner(["fallocate", "--length", "2G", str(swap)])
+        runner(["chmod", "600", str(swap)])
+        runner(["mkswap", str(swap)])
+        runner(["swapon", str(swap)])
+    fstab = root / "etc/fstab"
+    entry = f"/{SWAP_FILE} none swap sw 0 0\n"
+    mounts = fstab.read_text(encoding="utf-8") if fstab.exists() else ""
+    if entry not in mounts:
+        write_file(
+            fstab, mounts + ("" if mounts.endswith("\n") or not mounts else "\n") + entry, 0o644
+        )
+    say("2 GB of swap is on")
+
+
+def install_docker(root: Path, runner: Runner, fetch: Fetch) -> None:
+    release = (root / "etc/os-release").read_text(encoding="utf-8")
+    if f"VERSION_CODENAME={DEBIAN}" not in release.replace('"', "").splitlines():
+        raise BootError(f"the node must run Debian 13 ({DEBIAN})")
+    key = fetch(DOCKER_KEY_URL)
+    if hashlib.sha256(key).hexdigest() != DOCKER_KEY_SHA256:
+        raise BootError("Docker's signing key is not the one this file names")
+    write_file(root / DOCKER_KEY, key.decode("ascii"), 0o644)
+    source = (
+        "Types: deb\n"
+        "URIs: https://download.docker.com/linux/debian\n"
+        f"Suites: {DEBIAN}\n"
+        "Components: stable\n"
+        f"Signed-By: /{DOCKER_KEY}\n"
+    )
+    write_file(root / DOCKER_SOURCE, source, 0o644)
+    # Debian's own update timers may be using apt during the first minutes: wait for them.
+    apt = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "DPkg::Lock::Timeout=600"]
+    wanted = [*DEBIAN_PACKAGES, *(f"{name}={version}" for name, version in DOCKER_PACKAGES.items())]
+    runner([*apt, "update"])
+    runner([*apt, "install", "--yes", "--no-install-recommends", *wanted])
+    runner(["apt-mark", "hold", *DOCKER_PACKAGES])
+    say(f"Docker {DOCKER_PACKAGES['docker-ce']} installed and held")
+
+
+def clone(root: Path, runner: Runner) -> None:
+    checkout = root / CHECKOUT
+    if checkout.exists():
+        return
+    partial = checkout.with_name(".globalens.partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    runner(["git", "clone", "--quiet", REPOSITORY, str(partial)])
+    os.replace(partial, checkout)
+    say(f"{REPOSITORY} cloned to /{CHECKOUT}")
+
+
+def install(
+    *,
+    root: Path = Path("/"),
+    runner: Runner = run_command,
+    fetch: Fetch = fetch_https,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """The `install` command of the module's docstring."""
+    if not (root / DONE).exists():
+        raise BootError("`run` has not finished: this node has no secrets yet")
+    os.umask(0o022)  # the containers do not run as root, and they read the checkout
+    add_swap(root, runner)
+    patiently("installing Docker", lambda: install_docker(root, runner, fetch), sleep)
+    patiently("cloning the repository", lambda: clone(root, runner), sleep)
+    (root / REPORT_INPUT).mkdir(parents=True, exist_ok=True)
+    program = str(root / CHECKOUT / "deploy/deployer/deploy.py")
+    runner(["python3", "-I", "-B", program, "bootstrap"])
+    say("the deployer is installed; it follows deploy/prod.lock from here")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -576,9 +716,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="firstboot.py", description="The first boot of a GlobaLens node."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    run_parser = commands.add_parser("run", help="the whole first boot")
+    run_parser = commands.add_parser("run", help="lock the node down and take its secrets")
     run_parser.add_argument("--node", choices=NODES, required=True)
     run_parser.add_argument("--token-file", type=Path, required=True)
+    commands.add_parser("install", help="swap, Docker, the checkout and the deployer")
     commands.add_parser("firewall", help="write, load and check the firewall")
     commands.add_parser("check", help="check the loaded firewall against firewall.nft")
     arguments = parser.parse_args(argv)
@@ -588,6 +729,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if arguments.command == "run":
             first_boot(arguments.node, arguments.token_file)
+        elif arguments.command == "install":
+            install()
         elif arguments.command == "firewall":
             apply_firewall(Path("/"))
         else:

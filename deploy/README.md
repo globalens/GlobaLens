@@ -13,7 +13,7 @@ or agent, deploys from here.
 | `systemd/` | The server's timers and services: the deployer and the daily reports |
 | `release.py` | What CI runs to publish the images and propose a release |
 | `rebuild/` | The rebuild request to OVH, and the journal for a rebuild without downtime (on hold) |
-| `firstboot/` | What a node runs at its first boot: the deny-all-inbound firewall, then its secrets with a one-time token ([README](firstboot/README.md)) |
+| `firstboot/` | What a node runs at its first boot: the deny-all-inbound firewall, its secrets with a one-time token, then Docker and the deployer ([README](firstboot/README.md)) |
 | `tests/unit/` | The stack, the images and the first boot checked without Docker. Part of `mise run check` |
 | `tests/docker/` | The stack started, and the first boot run in a privileged container. Part of `mise run test` |
 

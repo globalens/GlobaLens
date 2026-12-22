@@ -1,9 +1,12 @@
 """Offline conditional-report, scope, timer and independent accounting regressions."""
 
+import base64
 import hashlib
+import hmac
 import io
 import json
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -220,6 +223,43 @@ def test_host_runs_other_roles_when_one_generation_fails(tmp_path: Path) -> None
         "deliver deliver cost",
         "observe observe",
     ]
+
+
+def test_the_report_session_opens_two_objects_for_an_hour_and_nothing_else(tmp_path: Path) -> None:
+    """Checked against the format Cloudflare documents, and read back by the sender's client."""
+    account, folder = "0" * 32, tmp_path / "secrets"
+    folder.mkdir()
+    (tmp_path / "node.env").write_text(f"# a comment\nGL_NODE=paid\nGL_R2_ACCOUNT_ID={account}\n")
+    (folder / "r2_cdn_access_key_id").write_text("parent")
+    (folder / "r2_cdn_secret_access_key").write_text("synthetic-parent-secret")
+    program = ROOT / "deploy/systemd/report-session.py"
+    for _ in range(2):  # the second run replaces a read-only file
+        subprocess.run([sys.executable, "-I", program, tmp_path], check=True)
+
+    made = json.loads((folder / "report_session").read_text())
+    token = base64.b64decode(made["sessionToken"]).decode().removeprefix("jwt/")
+    text, _, signature = token.rpartition(".")
+    expected = hmac.new(b"synthetic-parent-secret", text.encode(), hashlib.sha256).digest()
+    assert base64.urlsafe_b64decode(signature + "=") == expected
+    header, claims = (json.loads(base64.urlsafe_b64decode(x + "==")) for x in text.split("."))
+    assert header == {"alg": "HS256", "typ": "JWT"}
+    assert claims.pop("exp") - claims.pop("iat") == 3600
+    assert claims == {
+        "bucket": "globalens-cdn",
+        "actions": ["GetObject", "PutObject"],
+        "paths": {"prefixPaths": [], "objectPaths": ["cost.json", "stats.json"]},
+        "sub": account,
+        "iss": "parent",
+        "aud": f"{account}.r2.cloudflarestorage.com",
+    }
+    assert made["accessKeyId"] == "parent"
+    assert made["secretAccessKey"] == hashlib.sha256(token.encode()).hexdigest()
+    delivery.temporary_client(account, folder / "report_session")
+    unit = (ROOT / "deploy/systemd/globalens-reports.service").read_text()
+    assert (
+        "ExecStartPre=/usr/bin/python3 -I -B /opt/globalens/deploy/systemd/report-session.py"
+        in unit
+    )
 
 
 def test_auth_error_is_distinct_from_missing_and_each_role_has_only_its_own_secrets() -> None:
