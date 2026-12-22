@@ -99,9 +99,9 @@ Two rules:
 
 | What happens | What the server does |
 |---|---|
-| The new release crashes, never publishes, or its migration fails | Goes back to the last good release. A finished migration stays, because the code before it must work with it |
+| The new release crashes, publishes nothing for 25 minutes, or its migration fails | Goes back to the last good release. A finished migration stays, because the code before it must work with it |
 | No network, or the registry is down | Keeps what it has and asks again in two minutes |
-| The disk is too full | Removes old images. If that is not enough, it keeps what it has |
+| The disk is too full | Removes old images. If that is not enough, it keeps what it has. If it fills up in the middle, it goes back |
 | The power goes in the middle | The next run finishes the work. After three cuts in the same release, it goes back |
 | Two runs at once, or a report or a backup is running | The second one does nothing |
 | The deployer itself changes | The old one tests the new one first, and hands over only after a good release |
