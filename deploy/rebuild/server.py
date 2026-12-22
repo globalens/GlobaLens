@@ -1,0 +1,307 @@
+"""Put a fresh system on the paid server and wait until it publishes. Run by rebuild.yml only.
+
+    python -m deploy.rebuild.server
+
+It erases the server, so it first checks everything that can be checked from outside:
+
+1. The lock names this node primary and has a release, and its four images can be pulled
+   without signing in.
+2. Nothing has been published yet. The database lives on the server, and restoring a backup onto
+   a fresh one is not connected yet: a rebuilt server would hold an older ledger than the public
+   pointer, and its role guard would rightly refuse to publish.
+3. OVH offers the system this repository expects, and no other operation is running.
+
+Then:
+
+4. The server's secrets go into one file in a private bucket, behind an address that works for 30
+   minutes. The first boot's script holds that address and the file's digest, not the secrets.
+5. OVH installs the system and runs that script (deploy/firstboot). This request is sent once. If
+   the answer is lost, the run fails and says so, and never sends it again.
+6. The run waits for the public pointer, which only a server that took its secrets, rolled out the
+   release and passed the role guard can write. The file is deleted, whatever happened.
+
+Settings come from the protected environment. The service name, the script and the address are
+never printed: this repository's logs are public.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+from worker.prodlock import LockError, read_lock
+from worker.r2 import bucket_client
+
+from deploy.firstboot.firstboot import (
+    BUNDLE_SECRETS,
+    BUNDLE_SETTINGS,
+    TOKEN_PREFIX,
+    BootError,
+    parse_bundle,
+)
+from deploy.rebuild.contract import SourcePins, render_request
+
+ROOT = Path(__file__).resolve().parents[2]
+NODE = "paid"
+SYSTEM = "Debian 13"
+API = "https://api.us.ovhcloud.com/1.0"
+BUCKET = "globalens-exports"
+FOLDER = "server/"
+ADDRESS_SECONDS = 1800
+TASK_SECONDS = 1500.0
+PUBLISH_SECONDS = 1500.0
+UNFINISHED = ("todo", "doing", "paused", "blocked", "waitingAck")
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class Stop(Exception):
+    """Why the run ends here, in words that may be public."""
+
+
+class Unclear(Stop):
+    """No usable answer. Before the installation it ends the run; a wait asks again."""
+
+
+Call = Callable[..., Any]
+
+
+def ovh(keys: Mapping[str, str]) -> Call:
+    """OVH's API, signed as its own client does it: https://github.com/ovh/python-ovh"""
+
+    def call(method: str, route: str, body: dict[str, Any] | None = None) -> Any:
+        url = API + route
+        data = json.dumps(body) if body is not None else ""
+        with urllib.request.urlopen(f"{API}/auth/time", timeout=30) as response:
+            now = response.read().decode().strip()
+        signed = "+".join(
+            [keys["OVH_APPLICATION_SECRET"], keys["OVH_CONSUMER_KEY"], method, url, data, now]
+        )
+        request = urllib.request.Request(url, data=data.encode() or None, method=method)
+        for name, value in {
+            "Application": keys["OVH_APPLICATION_KEY"],
+            "Consumer": keys["OVH_CONSUMER_KEY"],
+            "Timestamp": now,
+            "Signature": "$1$" + hashlib.sha1(signed.encode()).hexdigest(),
+        }.items():
+            request.add_header(f"X-Ovh-{name}", value)
+        request.add_header("Content-Type", "application/json")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read() or b"null")
+
+    return call
+
+
+def published(url: str) -> dict[str, Any] | None:
+    """The public pointer, or None if there is none. Anything unclear stops the run."""
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "globalens-rebuild"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return cast("dict[str, Any]", json.loads(response.read(1 << 20)))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise Unclear(f"the public pointer answers HTTP {error.code}") from None
+    except (OSError, ValueError):
+        raise Unclear("the public pointer cannot be read") from None
+
+
+def pullable(reference: str) -> bool:
+    """Whether anyone may pull this image. GitHub makes a new package private."""
+    name, _, digest = reference.removeprefix("ghcr.io/").partition("@")
+    kinds = "application/vnd.oci.image.index.v1+json"
+    try:
+        scope = f"https://ghcr.io/token?scope=repository:{name}:pull"
+        with urllib.request.urlopen(scope, timeout=30) as response:
+            token = json.loads(response.read())["token"]
+        request = urllib.request.Request(f"https://ghcr.io/v2/{name}/manifests/{digest}")
+        request.add_header("Authorization", f"Bearer {token}")
+        request.add_header("Accept", kinds)
+        with urllib.request.urlopen(request, timeout=30):
+            return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+@dataclass
+class Server:
+    service: str = field(repr=False)
+    settings: dict[str, str]
+    secrets: dict[str, str] = field(repr=False)
+    call: Call = field(repr=False)
+    store: Any = field(repr=False)
+    published: Callable[[str], dict[str, Any] | None] = published
+    pullable: Callable[[str], bool] = pullable
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    root: Path = ROOT
+
+    def vps(self, method: str, route: str, body: dict[str, Any] | None = None) -> Any:
+        try:
+            return self.call(method, f"/vps/{self.service}{route}", body)
+        except urllib.error.HTTPError as error:
+            raise Unclear(f"OVH answers HTTP {error.code} to {method} {route or '/'}") from None
+        except (OSError, ValueError):
+            raise Unclear(f"OVH gives no answer to {method} {route or '/'}") from None
+
+    # --- 1 to 3: may this run at all ---------------------------------------------------------
+
+    def check(self) -> tuple[str, str]:
+        """The release's commit and the ID of the system to install. Changes nothing."""
+        try:
+            lock = read_lock(self.root / "deploy/prod.lock")
+        except LockError as error:
+            raise Stop(str(error)) from None
+        if lock.primary != NODE:
+            raise Stop(f"the lock names {lock.primary} primary, not {NODE}")
+        if lock.release is None:
+            raise Stop("the lock has no release: merge the release pull request first")
+        closed = [n for n, reference in lock.release.images.items() if not self.pullable(reference)]
+        if closed:
+            raise Stop(f"not public in GitHub's registry: {', '.join(closed)}")
+        if self.published(self.settings["GL_NOW_JSON"]) is not None:
+            raise Stop("this server has published before, and its ledger cannot be restored yet")
+        if any(self.vps("GET", f"/tasks?state={state}") for state in UNFINISHED):
+            raise Stop("OVH is still working on this server")
+        systems = {
+            image: str(self.vps("GET", f"/images/available/{image}")["name"])
+            for image in self.vps("GET", "/images/available")
+        }
+        found = [image for image, name in systems.items() if name == SYSTEM]
+        if len(found) != 1:
+            raise Stop(f"OVH offers {sorted(systems.values())}, and {SYSTEM} is needed once")
+        return lock.release.source, found[0]
+
+    # --- 4: the secrets ----------------------------------------------------------------------
+
+    def bundle(self) -> bytes:
+        data = json.dumps({"v": 1, "secrets": self.secrets, "settings": self.settings}).encode()
+        try:
+            parse_bundle(data, _sha(data))  # what the server will ask of it
+        except BootError as error:
+            raise Stop(str(error)) from None
+        return data
+
+    def clear(self) -> None:
+        """No bundle stays behind, not even one from a run that was killed."""
+        listed = self.store.list_objects_v2(Bucket=BUCKET, Prefix=FOLDER)
+        for item in listed.get("Contents", []):
+            self.store.delete_object(Bucket=BUCKET, Key=item["Key"])
+
+    def script(self, release: str, image: str, bundle: bytes) -> dict[str, str]:
+        key = f"{FOLDER}{uuid.uuid4().hex}.json"
+        self.store.put_object(Bucket=BUCKET, Key=key, Body=bundle)
+        target = {"Bucket": BUCKET, "Key": key}
+        address = self.store.generate_presigned_url("get_object", target, ADDRESS_SECONDS)
+        where = json.dumps({"url": address, "sha256": _sha(bundle)})
+        token = TOKEN_PREFIX.encode() + base64.urlsafe_b64encode(where.encode())
+        template, program, firewall = (
+            (self.root / name).read_bytes()
+            for name in (
+                "deploy/rebuild/post-install.sh.in",
+                "deploy/firstboot/firstboot.py",
+                "deploy/firstboot/firewall.nft",
+            )
+        )
+        pins = SourcePins(release, _sha(template), _sha(program), _sha(firewall))
+        return render_request(
+            image, [image], pins, template, program, firewall, token, _sha(token)
+        ).body()
+
+    # --- 5 and 6: once, then watch -----------------------------------------------------------
+
+    def wait(self, seconds: float, done: Callable[[], bool], late: str) -> None:
+        deadline = self.clock() + seconds
+        while self.clock() <= deadline:
+            try:
+                if done():
+                    return
+            except Unclear as error:
+                say(f"{error}; asking again")
+            self.sleep(15)
+        raise Stop(late)
+
+    def installed(self, task: int) -> bool:
+        state = str(self.vps("GET", f"/tasks/{task}")["state"])
+        if state in ("error", "cancelled", "blocked", "paused", "waitingAck"):
+            raise Stop(f"OVH's reinstallation is in the state {state!r}")
+        return state == "done"
+
+    def rebuild(self) -> None:
+        release, image = self.check()
+        bundle = self.bundle()
+        self.clear()
+        try:
+            body = self.script(release, image, bundle)
+            size = len(body["postInstallScript"])
+            say(f"installing {SYSTEM}; the first boot's script is {size} characters")
+            task = int(self.vps("POST", "/rebuild", body)["id"])
+            late = (
+                "OVH has not finished: look in its control panel, and do not start this again yet"
+            )
+            self.wait(TASK_SECONDS, lambda: self.installed(task), late)
+            say("the system is installed; waiting for the server to publish")
+            url = self.settings["GL_NOW_JSON"]
+            late = "the server published nothing: the monitor's last message says where it stopped"
+            self.wait(PUBLISH_SECONDS, lambda: self.published(url) is not None, late)
+            say("the server publishes")
+        finally:
+            self.clear()
+
+
+def say(message: str) -> None:
+    print(f"rebuild: {message}", flush=True)
+
+
+def from_environment(environ: Mapping[str, str]) -> Server:
+    """NODE_<NAME> is the bundle's secret <name>. An empty one was not set."""
+    needed = [
+        "OVH_SERVICE",
+        *("OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY"),
+        *("BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET"),
+        *BUNDLE_SETTINGS,
+        *(f"NODE_{name.upper()}" for name, required in BUNDLE_SECRETS.items() if required),
+    ]
+    missing = [name for name in needed if not environ.get(name)]
+    if missing:
+        raise Stop(f"not set in the environment `production`: {', '.join(missing)}")
+    if not re.fullmatch(r"[a-z0-9.-]+", environ["OVH_SERVICE"]):
+        raise Stop("OVH_SERVICE is not a service name such as OVH shows it")
+    settings = {name: environ[name] for name in BUNDLE_SETTINGS}
+    found = {name: environ.get(f"NODE_{name.upper()}", "") for name in BUNDLE_SECRETS}
+    return Server(
+        service=environ["OVH_SERVICE"],
+        settings=settings,
+        secrets={name: value for name, value in found.items() if value},
+        call=ovh(environ),
+        store=bucket_client(
+            settings["GL_R2_ACCOUNT_ID"], environ["BUNDLE_KEY_ID"], environ["BUNDLE_KEY_SECRET"]
+        ),
+    )
+
+
+def main() -> int:
+    try:
+        from_environment(os.environ).rebuild()
+    except Stop as error:
+        say(str(error))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

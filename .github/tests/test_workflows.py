@@ -33,6 +33,7 @@ EXPECTED_WORKFLOWS = {
     "claude-review.yml",
     "codeql.yml",
     "images.yml",
+    "rebuild.yml",
     "rehearsal.yml",
     "release-please.yml",
 }

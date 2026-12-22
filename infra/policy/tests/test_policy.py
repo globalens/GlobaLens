@@ -180,6 +180,22 @@ def test_each_rule_refuses_a_real_file(case: str, tmp_path: Path) -> None:
     assert message in fails[0], fails[0]
 
 
+@pytest.mark.parametrize("line", ["    prevent_destroy = true\n", "    ignore_changes  = all\n"])
+def test_the_server_can_be_neither_cancelled_nor_reinstalled(line: str, tmp_path: Path) -> None:
+    folder = tmp_path / "infra" / "live" / "node-paid"
+    folder.mkdir(parents=True)
+    for file in (ROOT / "infra" / "live" / "node-paid").glob("*.tf"):
+        (folder / file.name).write_text(file.read_text())
+    assert hcl_check(tmp_path).returncode == 0
+    main = (folder / "main.tf").read_text()
+    assert main.count(line) == 1
+    (folder / "main.tf").write_text(main.replace(line, ""))
+
+    fails = failures(hcl_check(tmp_path))
+
+    assert len(fails) == 1 and "ovh_vps.paid is a rented server" in fails[0], fails
+
+
 # (fixture, the stack folder the plan is said to come from, how many changes destroy something)
 PLANS = [
     ("plan_mixed", "infra/live/storage", 3),

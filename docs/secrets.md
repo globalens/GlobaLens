@@ -56,7 +56,7 @@ quoting; it refuses any other character.
 
 | Secret | For | Made by | Read by | Lives | Someone holding it could | Revoke |
 |---|---|---|---|---|---|---|
-| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | The rebuild workflow (the rest of task 7): it builds the bundle, stores it privately, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
+| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | `deploy/rebuild/server.py`, in the rebuild workflow: it stores the bundle in a private bucket, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
 
 The bundle itself is never committed, logged or kept: it exists only between the rebuild
 workflow minting it and the node fetching it.
@@ -71,4 +71,7 @@ names below are the ones those tasks use.
 | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude review of each pull request | A GitHub Actions secret of the repository | Task 5 (pull request 14) |
 | The OpenTofu state passphrase (`state_passphrase`) | Encrypting OpenTofu state and plans client-side | With the owner, escrowed | Task 6 |
 | Cloudflare API tokens | OpenTofu's `storage`, `edge` and `web` stacks | With the owner for the one-time bootstrap; then secrets of CI's protected `production` environment (plan §9) | Task 6 |
-| OVH API credentials | The `node-paid` stack and the rebuild workflow | A secret of the protected `production` environment | The rest of task 7 |
+| `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | The rebuild workflow. Its rights are `GET /vps/<server>/*` and `POST /vps/<server>/rebuild` alone, so it can erase the server and cannot order, pay or cancel. Revoke it in OVH's API console | Secrets of the protected `production` environment, read by `rebuild.yml` | The rest of task 7 |
+| `OVH_SERVICE` | The server's name at OVH. Its address follows from it, so it stays out of the public logs | The same environment | The rest of task 7 |
+| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-exports` alone, read and write. Someone holding it could read or delete the exports there | The same environment | The rest of task 7 |
+| `NODE_*` | The originals of the secrets the first boot's bundle carries: `NODE_R2_CDN_ACCESS_KEY_ID` becomes `r2_cdn_access_key_id`, and so on. The table above says what each one is for | The same environment | The rest of task 7 |

@@ -1,0 +1,98 @@
+# Put the server online, and keep it there
+
+After this, merging a pull request that changes `deploy/prod.lock` is all it takes to update the server. How it works: [deploy/README.md](../../deploy/README.md). Only the owner can do these steps, in this order.
+
+**Cost: one VPS-1 at OVH US, $4.54 to $5.35 a month** (the plan's figure: check it on the order page). Everything else here is free. **Time: about an hour and a quarter of yours,** and up to an hour of waiting.
+
+## Before you start
+
+Storage must be online: the buckets exist and `globalens-cdn` has its public address. That is the runbook `infrastructure.md` (track 1B). It also creates the protected environment `production`, which only `main` may use, and the variable `CLOUDFLARE_ACCOUNT_ID`.
+
+## Once
+
+| | Step | Your time | Cost |
+|---|---|---|---|
+| 1 | Let the release pull request be opened | 1 min | $0 |
+| 2 | Make the four images public | 5 min | $0 |
+| 3 | Merge the first release | 5 min | $0 |
+| 4 | Order the server | 15 min | $4.54–5.35 a month |
+| 5 | Make OVH's key | 5 min | $0 |
+| 6 | Make two alarms | 10 min | $0 |
+| 7 | Make the storage keys | 15 min | $0 |
+| 8 | Fill in the environment | 15 min | $0 |
+| 9 | Install | 5 min | $0 |
+
+1. **Let the release pull request be opened.** Repository Settings, Actions, General: tick "Allow GitHub Actions to create and approve pull requests". Then Actions, `images`, Run workflow, branch `main`. It builds the four images and opens a pull request from `deploy/next-release`.
+
+2. **Make the four images public.** GitHub makes a new package private, and the server holds no key to it. In the organisation's Packages, open `postgres`, `migrate`, `worker` and `edge`. For each: Package settings, Change visibility, Public. This cannot be undone. They hold only what this public repository builds.
+
+3. **Merge the first release.** Open the pull request, press **Approve workflows to run**, wait for the checks, merge. Nothing happens yet, because there is no server to follow it.
+
+4. **Order the server** on OVHcloud's **US** site: VPS-1 (2 vCore, 4 GB, 40 GB), Debian 13, a US West data centre, month to month, no options. Note its name, such as `vps-1a2b3c4d.vps.ovh.us`.
+
+5. **Make OVH's key** at <https://api.us.ovhcloud.com/createToken/>, with these two rights and no others:
+
+   | | |
+   |---|---|
+   | `GET` | `/vps/<the server's name>/*` |
+   | `POST` | `/vps/<the server's name>/rebuild` |
+
+   This key can look at the server and reinstall it. It cannot order, pay or cancel anything.
+
+6. **Make two alarms** at Healthchecks.io, each sending to your phone or mail:
+
+   | Check | Period | Grace | It sounds when |
+   |---|---|---|---|
+   | `publishing` | 5 minutes | 60 minutes | The news stops being updated |
+   | `releases` | 5 minutes | 30 minutes | A release fails (at once), or the server goes silent |
+
+7. **Make the storage keys** in Cloudflare: R2, Manage API tokens. One bucket each.
+
+   | Token | Bucket | Permission |
+   |---|---|---|
+   | raw | `globalens-raw` | Object Read & Write |
+   | lake, writing | `globalens-lake` | Object Read & Write |
+   | lake, reading | `globalens-lake` | Object Read only |
+   | cdn | `globalens-cdn` | Object Read & Write |
+   | bundle | `globalens-exports` | Object Read & Write |
+
+8. **Fill in the environment.** Settings, Environments, `production`. Its secrets:
+
+   | Secret | From |
+   |---|---|
+   | `OVH_SERVICE` | The server's name, step 4 |
+   | `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | Step 5 |
+   | `NODE_HEALTHCHECK_URL`, `NODE_DEPLOY_PING_URL` | The ping addresses of `publishing` and `releases`, step 6 |
+   | `NODE_R2_RAW_ACCESS_KEY_ID`, `NODE_R2_RAW_SECRET_ACCESS_KEY` | raw, step 7 |
+   | `NODE_R2_LAKE_WRITE_ACCESS_KEY_ID`, `NODE_R2_LAKE_WRITE_SECRET_ACCESS_KEY` | lake, writing |
+   | `NODE_R2_LAKE_READ_ACCESS_KEY_ID`, `NODE_R2_LAKE_READ_SECRET_ACCESS_KEY` | lake, reading |
+   | `NODE_R2_CDN_ACCESS_KEY_ID`, `NODE_R2_CDN_SECRET_ACCESS_KEY` | cdn |
+   | `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | bundle |
+
+   Two more are optional. `NODE_R2_ANALYTICS_TOKEN` (a Cloudflare token with Account Analytics: Read) fills in the usage figures of the daily cost report. `NODE_TUNNEL_TOKEN` waits for Phase 3.
+
+   Then two repository variables, under Secrets and variables, Actions, Variables: `GL_NOW_JSON` = `https://<the public address of globalens-cdn>/now.json`, and `SERVER` = `on`.
+
+9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. The run checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, both alarms show a recent ping, and the address in `GL_NOW_JSON` changes from minute to minute.
+
+## From then on
+
+- **Update:** merge the pull request from `deploy/next-release`. The server notices within two minutes. A bad release undoes itself, and `releases` says why.
+- **Go back to an older release:** revert the pull request that brought the newer one, and merge the revert.
+- **Stop a service for a while:** add `[drill]` with `node = "paid"` and `services = ["publish"]` to `deploy/prod.lock`, in a pull request. Remove it the same way.
+- **Stop everything:** list `poll`, `work` and `publish` there. The rent goes on until you cancel the server at OVH.
+
+## When something goes wrong
+
+| What you see | What it means | Do |
+|---|---|---|
+| `releases` says a release failed | The server went back to the last good one and still publishes | Fix the cause. The next release replaces it. To try the same one again, merge any change to the lock |
+| `releases` sounds, and its last message begins with "later" | No network, the registry is down, or the disk is full. Nothing was touched | Nothing for the first hour: it asks again every two minutes. Then do what the message says |
+| `releases` is silent, `publishing` is fine | The deployer's timer is not running | Reboot the server in OVH's control panel: the timer starts with it |
+| Both are silent | The server is off, or its network is | OVH's status page, then Reboot in its control panel. Everything starts by itself |
+| `rebuild` was skipped, or stopped before "installing" | It names what is missing. Nothing was erased | Do what it says |
+| `rebuild` got no answer from OVH, or OVH did not finish | It may be reinstalling. The run never asks twice | Look at the server's tasks in OVH's control panel before you start it again |
+| `rebuild` says the server published nothing | The system is installed, but the first boot or the release stopped | Read the last message of `releases`. With none at all, look at the server's screen through OVH's console, then run `rebuild` again |
+| `rebuild` says the server has published before | The database lives on the server, and restoring a backup onto a new one is not connected yet (track 1C). A server without its ledger refuses to publish | Do not work around it. If the server is really lost, connecting the restore comes first |
+
+There is no SSH, by design. When nothing else helps, a rebuild is the way out.

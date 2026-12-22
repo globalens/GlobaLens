@@ -2,7 +2,8 @@
 
 What production runs. Production is reached only through CI: merging a change to `prod.lock` is
 the owner's approval, and the pull deployer on each node follows it (task 16). No session, human
-or agent, deploys from here.
+or agent, deploys from here. Putting the server online the first time:
+[docs/runbooks/server.md](../docs/runbooks/server.md).
 
 | Path | What |
 |---|---|
@@ -12,9 +13,10 @@ or agent, deploys from here.
 | `node-compose` | `docker compose` with the running release's files, settings and images |
 | `systemd/` | The server's timers and services: the deployer and the daily reports |
 | `release.py` | What CI runs to publish the images and propose a release |
-| `rebuild/` | The rebuild request to OVH, and the journal for a rebuild without downtime (on hold) |
+| `rebuild/` | `server.py` installs the server or starts it again from nothing, for [`rebuild.yml`](../.github/workflows/rebuild.yml). The journal beside it, for a rebuild that loses no data, is on hold |
 | `firstboot/` | What a node runs at its first boot: the deny-all-inbound firewall, its secrets with a one-time token, then Docker and the deployer ([README](firstboot/README.md)) |
 | `tests/unit/` | The stack, the images and the first boot checked without Docker. Part of `mise run check` |
+| `tests/rehearsal/` | The whole path on a bare machine: first boot, a release, an update, a broken release, a reboot. Runs in CI on both architectures (`rehearsal.yml`) |
 | `tests/docker/` | The stack started, and the first boot run in a privileged container. Part of `mise run test` |
 
 The images are built by `docker-bake.hcl` at the repository root, each for `linux/amd64` and
