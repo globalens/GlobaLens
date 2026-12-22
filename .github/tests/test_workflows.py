@@ -526,6 +526,8 @@ def test_a_pull_requests_code_never_runs_beside_the_preview_key() -> None:
         assert ref == (None if name == "build" else "main")
     look = str(steps(jobs["ready"], "ready")[-1]["run"])
     assert "HEAD_REPO" in look and "AUTHOR" in look and "SENDER" in look
+    # A branch can change this workflow, so the owner's approval has to stand outside it.
+    assert "environments/site-preview" in look and "required_reviewers" in look
     # Everything after the first job waits for its word.
     assert "needs.ready.outputs.host != ''" in expression(jobs["build"]["if"])
     assert "needs.ready.outputs.host != ''" in expression(jobs["remove"]["if"])

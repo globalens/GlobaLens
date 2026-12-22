@@ -4,8 +4,11 @@
 # headlines. Closing the pull request deletes it.
 #
 # The pull request's code runs only in `build`, which has no key. `publish` has the key and runs
-# nothing from the pull request: it takes the finished files, and everything else from main. Pull
-# requests from forks and from bots get no page, because this file itself is theirs to change.
+# nothing from the pull request: it takes the finished files, and everything else from main.
+#
+# This file is a branch's to change, though, so nothing in it can protect the key from the branch.
+# The environment does: it asks the owner before each job that holds the key. The first job stops
+# when that is not set up. Pull requests from forks and from bots get no page.
 name: site-preview
 
 on:
@@ -36,6 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # to see how the environment is protected
       contents: read
     outputs:
       host: ${{ steps.look.outputs.host }}
@@ -46,6 +50,7 @@ jobs:
           egress-policy: block
           disable-telemetry: true
           allowed-endpoints: >-
+            api.github.com:443
             github.com:443
 
       - name: Check out main, not the pull request
@@ -64,6 +69,7 @@ jobs:
           AUTHOR: ${{ github.event.pull_request.user.type }}
           SENDER: ${{ github.event.sender.type }}
           NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no page")
@@ -72,6 +78,9 @@ jobs:
           [ -n "${ACCOUNT}" ] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
           [ -f apps/web/free-preview/sample.ts ] || missing+=("main does not have the preview's Worker yet")
+          reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/site-preview" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
+          [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment site-preview with the owner as a required reviewer")
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
               echo "::notice title=site-preview::Skipped: ${item} (docs/runbooks/previews.md)."
