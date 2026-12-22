@@ -26,30 +26,51 @@ this machine's platform into Docker:
 docker buildx bake --load --set '*.platform=linux/arm64'
 ```
 
-## Review a node release
+## The lock
 
-The local commands use Python 3.13, Git, Buildx and Docker Compose. They export the
-four node images locally, print a candidate lock for review and render Compose JSON.
-The source and approval commits, signer requirements and reporting profile are defined
-in [ADR-0029](../docs/adr/0029-node-release-identity.md).
+`prod.lock` is the one file that says what production runs. A pull request is the only way to change
+it, and merging one is the owner's approval.
 
-From a clean checkout of the candidate source, choose a private work directory and use
-a fresh evidence directory for each build. The node images are exported to that directory.
-The build prints the full source commit on success.
+```toml
+primary = "paid"                 # the node that may run the services
 
-```sh
-export PYTHONPATH="$PWD/apps/worker/src"
-work_dir=$(mktemp -d)
-evidence_dir="$work_dir/evidence"
-source_commit=$(python3 deploy/release.py bake --checkout . --evidence "$evidence_dir")
-python3 deploy/release.py propose --lock deploy/prod.lock \
-  --source "$source_commit" --evidence "$evidence_dir" > "$work_dir/candidate.lock"
-diff -u deploy/prod.lock "$work_dir/candidate.lock"
+[drill]                          # optional: a planned stop
+node = "paid"
+services = ["publish"]           # Compose services, or a timer's name without "globalens-"
+
+[release]
+source = "<40-digit commit>"     # the site is built from it, and the node's recipe is read from it
+
+[images]                         # one image for both architectures each, always by digest
+postgres = "ghcr.io/globalens/postgres@sha256:<64 digits>"
+migrate = "ghcr.io/globalens/migrate@sha256:<64 digits>"
+worker = "ghcr.io/globalens/worker@sha256:<64 digits>"
+edge = "ghcr.io/globalens/edge@sha256:<64 digits>"
 ```
 
-Review the diff, then propose the candidate as `deploy/prod.lock` in a pull request.
-The checked-in pre-image lock remains valid for local development. The production
-renderer requires a complete release. In an isolated checkout of the commit proposing
+| Part | Written by | Followed by |
+|---|---|---|
+| `primary`, `[drill]` | The owner | The node's deployer and the role guard |
+| `[release]`, `[images]` | `images.yml`, together or not at all | The node's deployer. The site's workflow reads `source` |
+
+`apps/worker/src/worker/prodlock.py` is the parser. A lock without `[release]` is valid and releases
+nothing.
+
+## How a release is made
+
+1. A pull request is merged to main.
+2. [`images.yml`](../.github/workflows/images.yml) builds the node images whose files changed, for
+   both architectures, and publishes them to GitHub's registry.
+3. It opens, or refreshes, one pull request from `deploy/next-release` with the new digests.
+4. The owner presses **Approve workflows to run**, reads the change and merges it.
+
+A change to documentation, tests or infrastructure alone makes no release. An image whose files did
+not change keeps its digest, so the server does not restart it
+([ADR-0036](../docs/adr/0036-publishing-images.md)).
+
+## Render a release locally
+
+The renderer requires a complete release. In an isolated checkout of the commit proposing
 or approving it, the following command resolves the exact service images and lock mounts.
 The node's explicit env file supplies its operational settings and paths to secret files.
 Keep the rendered model local.
@@ -72,7 +93,7 @@ cloudflared starts only through `python -m worker.guard`, the entrypoint of its 
 primary with no drill stopping it, and this node's database is at the ledger epoch of the
 published `now.json` or later. Otherwise it exits with 75 before cloudflared runs, and the
 container's restart policy asks again. The same guard will front the API, the taste proxy, the
-admin app, light jobs and timers as they arrive (CLAUDE.md, Roles).
+admin app, light jobs and timers as they arrive (AGENTS.md, Roles).
 
 Until the publisher has written its first `now.json`, the guard cannot read the published epoch,
 so cloudflared stays down. On a fresh pre-epoch ledger, poll, work and publish can start when the public pointer is confirmed absent. Once a pass has finished, the same missing object stops all four. A writer also stops when the public pass number is ahead of the database. See [ADR-0025](../docs/adr/0025-phase-one-node-publisher.md). In production `GL_NOW_JSON` is the data plane's public `https://`

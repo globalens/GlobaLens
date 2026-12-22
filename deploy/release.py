@@ -1,21 +1,84 @@
-"""Propose a release lock or resolve an approved checkout's node Compose model. No deployment."""
+"""What CI runs to turn a commit on main into a release waiting for approval. No deployment.
+
+    release.py plan      which images this commit needs, which are not in the registry yet, and
+                         whether anything that ships changed since the locked release
+    release.py bake      the Bake override that builds the missing images for one architecture
+    release.py join      one two-architecture image out of the two single ones
+    release.py propose   the candidate prod.lock, with the digests the registry serves
+    release.py request   open or refresh the one pull request that carries it
+    release.py compose   resolve an approved checkout's Compose model
+
+An image is named after its inputs: the tag is a hash of the committed files that go into it
+(INPUTS). Files that did not change give the same tag, so the same digest, so a release that only
+changes the site restarts nothing on the node. .github/workflows/images.yml runs these in order;
+docs/adr/0036-publishing-images.md says why.
+"""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
 import subprocess
 import sys
-import tarfile
 import tomllib
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
-from worker.prodlock import COMMIT, DIGEST, IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
+from worker.prodlock import IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
 
-REPOSITORY = "https://github.com/globalens/GlobaLens"
-OCI = "application/vnd.oci.image."
+REPOSITORY = "globalens/GlobaLens"
+URL = f"https://github.com/{REPOSITORY}"
+BRANCH = "deploy/next-release"
+ARCHITECTURES = ("amd64", "arm64")
+
+_WORKER = (
+    "apps/jobs",
+    "apps/worker/Dockerfile",
+    "apps/worker/Dockerfile.dockerignore",
+    "apps/worker/entrypoint.sh",
+    "apps/worker/pyproject.toml",
+    "apps/worker/src",
+    "db/reports",
+    "docker-bake.hcl",
+    "metrics/one-offs.json",
+    "packages/gdelt/pyproject.toml",
+    "packages/gdelt/src",
+    "packages/glcore/pyproject.toml",
+    "packages/glcore/src",
+    "pyproject.toml",
+    "uv.lock",
+)
+_POSTGRES = ("db/Dockerfile", "db/Dockerfile.dockerignore", "db/postgresql.conf", "docker-bake.hcl")
+INPUTS = {
+    "postgres": _POSTGRES,
+    "migrate": (*_POSTGRES, "db/migrate.sh", "db/migrations", "db/roles.sql"),
+    "worker": _WORKER,
+    "edge": _WORKER,
+}
+"""The committed files each image is built from. deploy/tests/unit/test_release.py checks the
+list against every COPY in the Dockerfiles, so a new input cannot be forgotten."""
+
+NOT_SHIPPED = (
+    ".claude",
+    ".devcontainer",
+    ".github",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "STATUS.md",
+    "bench",
+    "deploy/prod.lock",
+    "deploy/tests",
+    "docs",
+    "infra",
+    "lab",
+)
+"""A change to these alone is no release: neither the node nor the site is built from them.
+prod.lock is here so that merging a release does not propose the next one."""
+
 COMPOSE = "deploy/compose/node-paid/compose.yaml"
 REPORTS = "deploy/compose/node-paid/reports.yaml"
 REPORT_ROLES = ("report-generate", "report-deliver", "report-observe")
@@ -28,6 +91,12 @@ SERVICES = {
     "cloudflared": "edge",
 }
 
+Run = Callable[..., bytes]
+
+
+def run(command: list[str], *, stdin: bytes | None = None) -> bytes:
+    return subprocess.run(command, input=stdin, check=True, stdout=subprocess.PIPE).stdout
+
 
 def record(value: object) -> dict[str, Any]:
     if not isinstance(value, dict):
@@ -35,169 +104,94 @@ def record(value: object) -> dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate JSON key: {key}")
-        result[key] = value
-    return result
+def git(checkout: Path, *args: str) -> bytes:
+    return run(["git", "-C", str(checkout), *args])
 
 
-def verify_blob(layout: Path, descriptor: object, captured: bytearray | None = None) -> None:
-    """Hash all bytes through a fixed buffer. Only JSON metadata readers request a copy."""
-    ref = record(descriptor)
-    media, digest, size = ref.get("mediaType"), ref.get("digest"), ref.get("size")
-    if (
-        not isinstance(media, str)
-        or not media
-        or not isinstance(digest, str)
-        or not DIGEST.fullmatch(digest)
-        or type(size) is not int
-        or size < 0
-    ):
-        raise ValueError("invalid OCI blob descriptor")
-    path = layout / "blobs/sha256" / digest[7:]
-    hasher = hashlib.sha256()
-    with path.open("rb") as stream:
-        if os.fstat(stream.fileno()).st_size != size:
-            raise ValueError("OCI blob size does not match its descriptor")
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            hasher.update(chunk)
-            if captured is not None:
-                captured.extend(chunk)
-    if hasher.hexdigest() != digest[7:]:
-        raise ValueError("OCI blob digest does not match its descriptor")
+def head(checkout: Path) -> str:
+    return git(checkout, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
 
 
-def read_blob(layout: Path, descriptor: object, kind: str) -> dict[str, Any]:
-    expected = OCI + kind + ".v1+json"
-    if record(descriptor).get("mediaType") != expected:
-        raise ValueError(f"invalid OCI {kind} descriptor")
-    body = bytearray()
-    verify_blob(layout, descriptor, body)
-    doc = record(json.loads(body, object_pairs_hook=unique))
-    if kind != "config" and (doc.get("mediaType") != expected or doc.get("schemaVersion") != 2):
-        raise ValueError(f"invalid OCI {kind} content")
-    return doc
+# --- the images ------------------------------------------------------------------------------
 
 
-def checked_manifest(layout: Path, descriptor: object) -> dict[str, Any]:
-    manifest = read_blob(layout, descriptor, "manifest")
-    layers = manifest.get("layers")
-    if not isinstance(layers, list):
-        raise ValueError("OCI image manifest must declare its layers")
-    for layer in cast("list[object]", layers):
-        verify_blob(layout, layer)
-    return manifest
+def references(checkout: Path) -> dict[str, str]:
+    """Each image's name in the registry, tagged with a hash of the files it is built from."""
+    names: dict[str, str] = {}
+    for image, paths in INPUTS.items():
+        listing = git(checkout, "ls-tree", "-r", "HEAD", "--", *paths)
+        key = hashlib.sha256(image.encode() + b"\0" + listing).hexdigest()[:20]
+        names[image] = f"{IMAGE_PREFIX}{image}:inputs-{key}"
+    return names
 
 
-def check_platforms(layout: Path, index: dict[str, Any]) -> None:
-    platforms: dict[str, str] = {}
-    subjects: set[str] = set()
-    manifests = index.get("manifests")
-    if not isinstance(manifests, list):
-        raise ValueError("index must contain manifests")
-    for entry in cast("list[object]", manifests):
-        descriptor = record(entry)
-        platform = record(descriptor.get("platform"))
-        arch = platform.get("architecture")
-        if platform == {"os": "unknown", "architecture": "unknown"}:
-            annotations = record(descriptor.get("annotations"))
-            subject = annotations.get("vnd.docker.reference.digest")
-            if (
-                annotations.get("vnd.docker.reference.type") != "attestation-manifest"
-                or not isinstance(subject, str)
-                or not DIGEST.fullmatch(subject)
-            ):
-                raise ValueError("unrecognized non-runnable index entry")
-            manifest = checked_manifest(layout, descriptor)
-            verify_blob(layout, manifest.get("config"))
-            if "subject" in manifest:
-                attached = record(manifest["subject"])
-                if (
-                    attached.get("digest") != subject
-                    or attached.get("mediaType") != OCI + "manifest.v1+json"
-                ):
-                    raise ValueError("attestation subject disagrees with the index")
-                # The matching runnable descriptor is traversed by this same loop.
-                verify_blob(layout, attached)
-            subjects.add(subject)
-            continue
-        if (
-            platform.get("os") != "linux"
-            or arch not in ("amd64", "arm64")
-            or arch in platforms
-            or platform.get("variant") not in (None, "v1" if arch == "amd64" else "v8")
-        ):
-            raise ValueError("expected one linux/amd64 and one linux/arm64 image")
-        manifest = checked_manifest(layout, descriptor)
-        if "subject" in manifest:
-            raise ValueError("a runnable node image must not be an attached artifact")
-        config = read_blob(layout, manifest.get("config"), "config")
-        if config.get("architecture") != arch or config.get("os") != "linux":
-            raise ValueError("image configuration contradicts the index platform")
-        platforms[arch] = descriptor["digest"]
-    if set(platforms) != {"amd64", "arm64"} or not subjects.issubset(platforms.values()):
-        raise ValueError("missing architecture or unmatched attestation subject")
+def changed_since(checkout: Path, release: Release | None) -> bool:
+    """Whether anything that ships differs between the locked release and this commit."""
+    if release is None:
+        return True
+    spec = [".", *(f":(exclude){path}" for path in NOT_SHIPPED)]
+    return bool(git(checkout, "diff", "--name-only", release.source, "HEAD", "--", *spec).strip())
 
 
-def verify_layout_root(layout: Path, descriptor: dict[str, Any], tag: str, source: str) -> None:
-    def read_document(name: str) -> dict[str, Any]:
-        return record(json.loads((layout / name).read_bytes(), object_pairs_hook=unique))
-
-    if read_document("oci-layout").get("imageLayoutVersion") != "1.0.0":
-        raise ValueError("unsupported OCI layout version")
-    index = read_document("index.json")
-    roots = index.get("manifests")
-    if (
-        index.get("schemaVersion") != 2
-        or index.get("mediaType") != OCI + "index.v1+json"
-        or not isinstance(roots, list)
-        or len(cast("list[object]", roots)) != 1
-    ):
-        raise ValueError("the exported layout must have exactly one tagged image root")
-    root = record(cast("list[object]", roots)[0])
-    if any(root.get(key) != descriptor.get(key) for key in ("digest", "size", "mediaType")):
-        raise ValueError("exported OCI root disagrees with the Bake descriptor")
-    annotations = record(root.get("annotations"))
-    if (
-        annotations.get("io.containerd.image.name") != tag
-        or annotations.get("org.opencontainers.image.ref.name") != source
-    ):
-        raise ValueError("exported OCI root carries the wrong image name or revision tag")
+def digest(reference: str, *, call: Run = run) -> str:
+    """The digest of the two-architecture index the registry serves under this name, worked out
+    from the bytes themselves."""
+    raw = call(["docker", "buildx", "imagetools", "inspect", "--raw", reference])
+    entries = record(json.loads(raw)).get("manifests")
+    if not isinstance(entries, list):
+        raise ValueError(f"{reference} is one image, not an index of two architectures")
+    found = [
+        (platform.get("os"), platform.get("architecture"))
+        for platform in (record(record(e).get("platform")) for e in cast("list[object]", entries))
+    ]
+    if sorted(found) != [("linux", arch) for arch in ARCHITECTURES]:
+        raise ValueError(f"{reference} must hold exactly linux/amd64 and linux/arm64")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def build_release(evidence: Path, source: str) -> Release:
-    if not COMMIT.fullmatch(source):
-        raise ValueError("supply the full source commit")
-    metadata = record(
-        json.loads((evidence / "metadata.json").read_bytes(), object_pairs_hook=unique)
-    )
-    if set(metadata) - {"buildx.build.warnings"} != set(IMAGES):
-        raise ValueError("Bake metadata must cover exactly the four node images")
-    refs: dict[str, str] = {}
-    for name in IMAGES:
-        build = record(metadata[name])
-        descriptor = record(build.get("containerimage.descriptor"))
-        tag = f"{IMAGE_PREFIX}{name}:{source}"
-        if build.get("image.name") != tag:
-            raise ValueError(f"{name} build output has the wrong repository, name or revision tag")
-        if build.get("containerimage.digest") != descriptor.get("digest"):
-            raise ValueError(f"{name} Buildx digest disagrees with its descriptor")
-        layout = evidence / name
-        verify_layout_root(layout, descriptor, tag, source)
-        index = read_blob(layout, descriptor, "index")
-        if "subject" in index:
-            raise ValueError("the node release must be a standalone OCI index")
-        annotations = record(index.get("annotations"))
-        identity = {"source": REPOSITORY, "revision": source, "title": name}
-        for key, value in identity.items():
-            if annotations.get("org.opencontainers.image." + key) != value:
-                raise ValueError(f"{name} index has the wrong {key}")
-        check_platforms(layout, index)
-        refs[name] = f"{IMAGE_PREFIX}{name}@{descriptor['digest']}"
-    return Release(source, refs)
+def missing(names: dict[str, str], *, call: Run = run) -> list[str]:
+    """The images to build. One the registry does not answer for counts as missing: building it
+    again costs a few minutes and changes nothing that is already approved."""
+    absent: list[str] = []
+    for image, reference in names.items():
+        try:
+            digest(reference, call=call)
+        except (subprocess.CalledProcessError, ValueError):
+            absent.append(image)
+    return absent
+
+
+def bake_override(names: dict[str, str], arch: str) -> str:
+    """docker-bake.hcl's targets for one architecture, sent to the registry under the names
+    `join` expects. The label is what links a new package to this repository on GitHub."""
+    if arch not in ARCHITECTURES:
+        raise ValueError(f"an architecture is one of {ARCHITECTURES}, not {arch!r}")
+    targets = {
+        image: {
+            "platforms": [f"linux/{arch}"],
+            "tags": [f"{reference}-{arch}"],
+            "labels": {"org.opencontainers.image.source": URL},
+            "output": ["type=registry,oci-mediatypes=true"],
+        }
+        for image, reference in names.items()
+    }
+    return json.dumps({"target": targets}, indent=2) + "\n"
+
+
+def join(names: dict[str, str], images: Iterable[str], source: str, *, call: Run = run) -> None:
+    for image in images:
+        reference = names[image]
+        about = {"source": URL, "revision": source, "title": image}
+        notes = [f"index:org.opencontainers.image.{key}={value}" for key, value in about.items()]
+        call(
+            ["docker", "buildx", "imagetools", "create", "--tag", reference]
+            + [part for note in notes for part in ("--annotation", note)]
+            + [f"{reference}-{arch}" for arch in ARCHITECTURES]
+        )
+        digest(reference, call=call)
+
+
+# --- the lock --------------------------------------------------------------------------------
 
 
 def proposal(original: str, release: Release) -> str:
@@ -233,63 +227,75 @@ def proposal(original: str, release: Release) -> str:
     return candidate
 
 
-def git(checkout: Path, *args: str) -> bytes:
-    return subprocess.run(
-        ["git", "-C", str(checkout), *args], check=True, stdout=subprocess.PIPE
-    ).stdout
+def request(checkout: Path, candidate: str, *, call: Run = run) -> str:
+    """Put the candidate lock on BRANCH and make sure one pull request carries it.
+
+    The commit is made through GitHub's API on top of main, and the branch moves to it in one
+    step, so the pull request never passes through an empty state that would close it."""
+    source = head(checkout)
+    api = f"repos/{REPOSITORY}/"
+
+    def gh(*args: str, body: object = None) -> str:
+        data = None if body is None else json.dumps(body).encode()
+        extra = [] if body is None else ["--input", "-"]
+        return call(["gh", *args, *extra], stdin=data).decode().strip()
+
+    if gh("api", api + "commits/main", "--jq", ".sha") != source:
+        return "main has moved on; its own run proposes the release"
+    release = parse_lock(candidate).release
+    if release is None or release.source != source:
+        raise LockError("the candidate does not release this commit")
+    current = (checkout / "deploy/prod.lock").read_text(encoding="utf-8")
+    branches = json.loads(gh("api", api + f"git/matching-refs/heads/{BRANCH}"))
+    exists = any(entry["ref"] == f"refs/heads/{BRANCH}" for entry in branches)
+    title = f"chore(deploy): release {source[:7]}"
+    content = {"content": base64.b64encode(candidate.encode()).decode(), "encoding": "base64"}
+    blob = gh("api", api + "git/blobs", "--jq", ".sha", body=content)
+    entry = {"path": "deploy/prod.lock", "mode": "100644", "type": "blob", "sha": blob}
+    base = git(checkout, "rev-parse", "HEAD^{tree}").decode().strip()
+    tree = gh("api", api + "git/trees", "--jq", ".sha", body={"base_tree": base, "tree": [entry]})
+    commit = gh(
+        "api",
+        api + "git/commits",
+        "--jq",
+        ".sha",
+        body={"message": title, "tree": tree, "parents": [source]},
+    )
+    if exists:
+        moved = {"sha": commit, "force": True}
+        gh("api", "--method", "PATCH", api + f"git/refs/heads/{BRANCH}", body=moved)
+    else:
+        gh("api", api + "git/refs", body={"ref": f"refs/heads/{BRANCH}", "sha": commit})
+    text = description(parse_lock(current).release, release)
+    listed = ["--repo", REPOSITORY, "--head", BRANCH, "--base", "main"]
+    number = gh("pr", "list", *listed, "--state", "open", "--json", "number", "--jq", ".[].number")
+    if number:
+        gh("api", "--method", "PATCH", api + f"pulls/{number}", body={"title": title, "body": text})
+        return f"refreshed pull request {number}"
+    return gh("pr", "create", *listed, "--title", title, "--body", text)
 
 
-def bake(checkout: Path, evidence: Path) -> str:
-    """Export OCI images locally from the committed build inputs only."""
-    checkout, evidence = checkout.resolve(), evidence.resolve()
-    source = git(checkout, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-    if not COMMIT.fullmatch(source):
-        raise ValueError("the checkout must resolve to a full Git commit")
-    # Never mix a partial earlier export with a retry. The proposal reader separately verifies
-    # every selected descriptor against the Buildx result.
-    evidence.mkdir(mode=0o700)
-    with TemporaryDirectory() as directory:
-        work = Path(directory) / "worktree"
-        work.mkdir()
-        archive = Path(directory) / "source.tar"
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(checkout),
-                "archive",
-                "--format=tar",
-                "-o",
-                str(archive),
-                source,
-                "--",
-                ".",
-                ":(exclude)docs/setup",
-                ":(exclude).claude/worktrees",
-            ],
-            check=True,
-        )
-        with tarfile.open(archive) as bundle:
-            bundle.extractall(work, filter="data")
-        subprocess.run(
-            [
-                "docker",
-                "buildx",
-                "bake",
-                f"--allow=fs.write={evidence}",
-                "-f",
-                "docker-bake.hcl",
-                "-f",
-                "deploy/release-bake.hcl",
-                "--metadata-file",
-                str(evidence / "metadata.json"),
-            ],
-            cwd=work,
-            env={**os.environ, "SOURCE_COMMIT": source, "EVIDENCE_DIR": str(evidence)},
-            stdout=sys.stderr,
-            check=True,
-        )
-    return source + "\n"
+def description(before: Release | None, after: Release) -> str:
+    """The pull request's text: what the owner approves by merging it."""
+    lines = [f"Merging this releases [`{after.source[:7]}`]({URL}/commit/{after.source})."]
+    if before is None:
+        lines.append("It is the first release: the server starts running it.")
+    else:
+        span = f"{before.source}...{after.source}"
+        lines.append(f"[Everything it changes]({URL}/compare/{span}) since the last release.")
+    lines += ["", "| Image | On the server |", "|---|---|"]
+    for image in IMAGES:
+        same = before is not None and before.images[image] == after.images[image]
+        lines.append(f"| `{image}` | {'unchanged' if same else '**new**'} |")
+    lines += [
+        "",
+        "The server picks it up within a few minutes of the merge, and goes back to the last good "
+        "release by itself if this one fails its checks. The site deploys from the same commit.",
+        "",
+        "GitHub does not start checks on a pull request a workflow opened. Press **Approve "
+        "workflows to run** below, and merge when `ci-ok` is green.",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def check_model(result: dict[str, Any], release: Release, lock_path: Path, reports: bool) -> None:
@@ -368,28 +374,46 @@ def compose(checkout: Path, env_file: Path) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    build = commands.add_parser(
-        "bake", help="export the checkout's committed node images as local OCI layouts"
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    build.add_argument("--checkout", required=True, type=Path)
-    build.add_argument("--evidence", required=True, type=Path)
-    propose = commands.add_parser("propose", help="write a reviewable prod.lock to stdout")
-    propose.add_argument("--lock", required=True, type=Path)
-    propose.add_argument("--source", required=True)
-    propose.add_argument("--evidence", required=True, type=Path)
-    render = commands.add_parser("compose", help="write a fully resolved Compose model to stdout")
-    render.add_argument("--checkout", required=True, type=Path)
-    render.add_argument("--env-file", required=True, type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name: str) -> argparse.ArgumentParser:
+        added = commands.add_parser(name)
+        added.add_argument("--checkout", type=Path, default=Path())
+        return added
+
+    command("plan")
+    command("bake").add_argument("--arch", required=True, choices=ARCHITECTURES)
+    command("join").add_argument("--images", required=True, type=json.loads, metavar="JSON")
+    command("propose")
+    command("request").add_argument("--candidate", required=True, type=Path)
+    command("compose").add_argument("--env-file", required=True, type=Path)
     args = parser.parse_args()
+    checkout: Path = args.checkout
     try:
-        if args.command == "bake":
-            result = bake(args.checkout, args.evidence)
+        lock = (checkout / "deploy/prod.lock").read_text(encoding="utf-8")
+        if args.command == "plan":
+            names = references(checkout)
+            changed = changed_since(checkout, parse_lock(lock).release)
+            build = missing(names) if changed else []
+            result = f"release={json.dumps(changed)}\nbuild={json.dumps(build)}\n"
+        elif args.command == "bake":
+            result = bake_override(references(checkout), args.arch)
+        elif args.command == "join":
+            join(references(checkout), args.images, head(checkout))
+            result = ""
         elif args.command == "propose":
-            result = proposal(args.lock.read_text(), build_release(args.evidence, args.source))
+            digests = {
+                image: f"{IMAGE_PREFIX}{image}@{digest(reference)}"
+                for image, reference in references(checkout).items()
+            }
+            result = proposal(lock, Release(head(checkout), digests))
+        elif args.command == "request":
+            result = request(checkout, args.candidate.read_text(encoding="utf-8")) + "\n"
         else:
-            result = compose(args.checkout, args.env_file)
+            result = compose(checkout, args.env_file)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"release: {error}\n")
     sys.stdout.write(result)

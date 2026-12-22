@@ -32,6 +32,7 @@ EXPECTED_WORKFLOWS = {
     "ci.yml",
     "claude-review.yml",
     "codeql.yml",
+    "images.yml",
     "release-please.yml",
 }
 
@@ -57,6 +58,9 @@ WRITE_ALLOWED = {
     ("codeql.yml", "analyze"): {"security-events"},
     ("release-please.yml", "release-please"): {"contents", "issues", "pull-requests"},
     ("claude-review.yml", "review"): {"pull-requests"},
+    ("images.yml", "build"): {"packages"},
+    ("images.yml", "index"): {"packages"},
+    ("images.yml", "propose"): {"contents", "pull-requests"},
 }
 
 RUNNERS = {"ubuntu-24.04", "ubuntu-24.04-arm"}

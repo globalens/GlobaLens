@@ -1,0 +1,195 @@
+# From a merge to main to a release waiting for approval (docs/adr/0036-publishing-images.md):
+#
+#   plan      which node images this commit needs that the registry does not hold yet
+#   build     those images, each on a runner of its own architecture, pushed to GHCR
+#   index     one two-architecture image out of each pair
+#   propose   one pull request that puts the four digests and this commit in deploy/prod.lock
+#
+# Nothing here reaches production. Merging that pull request does: the node's deployer and the
+# site's workflow both follow deploy/prod.lock (deploy/README.md).
+name: images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time. A newer push replaces a waiting run, never a running one, and only the run
+# that belongs to the tip of main proposes.
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+env:
+  PYTHONPATH: apps/worker/src
+  # Signed provenance comes with Phase 2; without this, Buildx adds its own unsigned one, and the
+  # index would hold more than the two images.
+  BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+
+jobs:
+  plan:
+    name: what this commit needs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            ghcr.io:443
+            github.com:443
+
+      - name: Check out main and its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sign in to GHCR, to read
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Compare with the locked release and with the registry
+        id: plan
+        run: python3 deploy/release.py plan | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.runner }})
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.build != '[]'
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            auth.docker.io:443
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            pypi.org:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push the missing images
+        env:
+          ARCH: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          IMAGES: ${{ needs.plan.outputs.build }}
+        run: |
+          python3 deploy/release.py bake --arch "$ARCH" > "$RUNNER_TEMP/release.json"
+          docker buildx create --use --driver docker-container
+          jq --raw-output '.[]' <<< "$IMAGES" \
+            | xargs docker buildx bake --file docker-bake.hcl --file "$RUNNER_TEMP/release.json"
+
+  index:
+    name: join the two architectures
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish one image per pair
+        env:
+          IMAGES: ${{ needs.plan.outputs.build }}
+        run: python3 deploy/release.py join --images "$IMAGES"
+
+  propose:
+    name: propose the release
+    needs: [plan, build, index]
+    # Runs after a skipped build too: a change to the site alone needs no new image.
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+      pull-requests: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            ghcr.io:443
+            github.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to GHCR, to read
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Write the candidate lock from the digests the registry serves
+        run: |
+          python3 deploy/release.py propose > "$RUNNER_TEMP/prod.lock"
+          diff -u deploy/prod.lock "$RUNNER_TEMP/prod.lock" || true
+
+      - name: Open or refresh the one release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/release.py request --candidate "$RUNNER_TEMP/prod.lock"
