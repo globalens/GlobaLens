@@ -58,6 +58,21 @@ test("a pointer near a light finds one of its reports, and only in the selected 
   lights.draw([entry], createLensCap(0, 0, 0.1), null);
   expect(lights.pick(100, 100, 6)).toEqual({entry, row:0});
   expect(lights.pick(60, 100, 6)).toBeNull();
+  expect(lights.changing()).toBe(true);
   lights.draw([entry], createLensCap(0, 0, 0.1), 1);
   expect(lights.pick(100, 100, 6)).toBeNull();
+});
+
+test("a fade ends, and with reduced motion there is none", () => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const cap = createLensCap(0, 0, 0.1);
+  const lights = createLights(mapWith({x:0, y:0}).map);
+  lights.draw([entry], cap, null);
+  expect(lights.changing()).toBe(true);
+  now += 700;
+  expect(lights.changing()).toBe(false);
+  const still = createLights(mapWith({x:0, y:0}).map, () => true);
+  still.draw([entry], cap, null);
+  expect(still.changing()).toBe(false);
 });

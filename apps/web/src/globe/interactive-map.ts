@@ -507,7 +507,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       readyAt = performance.now();
       if (flight?.waiting) onCamera(sample(), "flying");
       scheduleOpening();
-    }
+    } else if (lights?.changing()) return; // Every frame of a fade ends idle. Its last one settles.
     settle();
   });
   map.on("movestart", event => {

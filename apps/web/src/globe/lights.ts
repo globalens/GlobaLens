@@ -79,6 +79,8 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
       }
       map.triggerRepaint();
     },
+    /** Whether the next frame will differ from this one, with the globe at rest. */
+    changing: () => progress() < 1,
     /** A report of the light under the pointer, or of the nearest one within `radius` pixels of its edge. */
     pick(x: number, y: number, radius: number): StoryPoint | null {
       if (!totals?.keys.length || !entries) return null;
