@@ -8,6 +8,7 @@ import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 
 import { latestEdition, readEdition, writeEdition, type Edition } from "../reader/edition";
+import { COMPACT_QUERY } from "./geometry";
 import { replaceView } from "./view-state";
 
 export type Coverage = PointWindow<DecodedPointShard>;
@@ -27,13 +28,17 @@ export function vectorsFor({data}: CoverageEntry): Float32Array {
 export function useCoverage(now: NowDoc | null) {
   const [selection, setSelection] = useState<Edition>(latestEdition);
   const [restored, setRestored] = useState(false);
+  // A new hour of the same view keeps the last one on the page until it is ready. A new place does not:
+  // its headlines must never be mistaken for another edition's.
+  const [hold, setHold] = useState(true);
   useEffect(() => {
-    const restore = () => { setSelection(readEdition(new URL(location.href))); setRestored(true); };
+    const restore = () => { setHold(false); setSelection(readEdition(new URL(location.href))); setRestored(true); };
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
-  const selectEdition = useCallback((next: Edition) => {
+  const selectEdition = useCallback((next: Edition, holdPage = true) => {
+    setHold(holdPage);
     setSelection(next);
     replaceView(url => writeEdition(url, next));
   }, []);
@@ -46,7 +51,7 @@ export function useCoverage(now: NowDoc | null) {
     if (!now || !restored) return;
     const pointer = now;
     const abort = new AbortController();
-    const media = window.matchMedia("(max-width: 767px)");
+    const media = window.matchMedia(COMPACT_QUERY);
     let version = 0;
     let request: AbortController | undefined;
 
@@ -88,5 +93,7 @@ export function useCoverage(now: NowDoc | null) {
     snapshot.windowData.selection.span === selection.span;
   return { selection, selectEdition, hours:(sameEdition && snapshot.windowData.hours) || [],
     hourlyCounts:(sameEdition && snapshot.windowData.hourlyCounts) || [],
-    windowData:matches ? snapshot.windowData : null, shownNow: sameEdition ? snapshot.now : null, failed, retry };
+    windowData:matches || (hold && sameEdition) ? snapshot.windowData : null,
+    // The globe never goes dark between two windows of one edition.
+    mapData:sameEdition ? snapshot.windowData : null, current:matches, shownNow: sameEdition ? snapshot.now : null, failed, retry };
 }

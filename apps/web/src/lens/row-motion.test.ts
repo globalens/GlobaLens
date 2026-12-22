@@ -45,3 +45,14 @@ test("reduced motion cuts immediately and an interrupted settle cannot animate m
   finishRows(dom,new Map(),controller.signal);
   expect(a.animate).not.toHaveBeenCalled();
 });
+
+test("rows of another hour replace the old ones without a gap", async () => {
+  const {a,b,c,d,list,dom} = setup(false);
+  const signal = new AbortController().signal;
+  const before = await prepareRows(dom, [{hash:"a"},{hash:"b"},{hash:"c"}], [{hash:"d"}], signal, true);
+  for (const old of [a,b,c]) expect(old.animate).not.toHaveBeenCalled();
+  if (!before) throw new Error("missing layout");
+  list.children = [d];
+  finishRows(dom, before, signal, true);
+  expect(d.animate).toHaveBeenCalledWith([{opacity:0.6},{opacity:1}],expect.anything());
+});

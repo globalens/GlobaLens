@@ -23,6 +23,9 @@ export default defineConfig({
     timezoneId: "Europe/Kyiv",
     locale: "en-GB",
     colorScheme: "dark",
+    // The camera glides for up to 2.4 seconds. Checks of where it ends cut straight there;
+    // motion.spec.ts and the specs that ask for motion cover the way.
+    contextOptions: { reducedMotion: "reduce" },
   },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },

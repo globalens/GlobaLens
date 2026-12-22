@@ -9,6 +9,7 @@ import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
 import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
 import { nearbyCity } from "../globe/places";
+import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
@@ -50,7 +51,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -60,12 +61,17 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  // Headlines can arrive before the globe does. The moment belongs to its arrival.
+  const atRest = webgl === "ready" && !moving && !flying;
+  useSettleMoment(list, area || topic || !atRest ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
-  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
+  // The view that the rows on the page belong to. Another hour of it keeps them until it has its own.
+  const shownCap = useRef<LensCap | null>(null);
+  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal; hold: boolean} | null>(null);
   useLayoutEffect(() => {
     displayed.current = display;
     if (motion.current) {
-      finishRows(list.current, motion.current.positions, motion.current.signal);
+      finishRows(list.current, motion.current.positions, motion.current.signal, motion.current.hold);
       motion.current = null;
     }
   }, [display]);
@@ -75,15 +81,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     selection.busy = true;
     setStatus("busy");
     try {
-      const next = await selection.query.next(selection.abort.signal);
+      const hold = shownCap.current === cap && displayed.current.length > 0;
+      let next = await selection.query.next(selection.abort.signal);
+      // A replayed hour may need several reads before its first headline.
+      while (hold && next.more && !next.rows.length) next = await selection.query.next(selection.abort.signal);
       if (!selection.abort.signal.aborted) {
         const signal = selection.abort.signal;
-        // An incomplete first batch has no current rows yet. Clear the previous view as
+        // An incomplete first batch has no current rows yet. Clear another view's rows as
         // soon as that result arrives; keep motion only when there is a replacement ranking.
         const positions = next.more && !next.rows.length ? null :
-          await prepareRows(list.current, displayed.current, next.rows, signal);
+          await prepareRows(list.current, displayed.current, next.rows, signal, hold);
         if (signal.aborted) return;
-        motion.current = positions ? {positions, signal} : null;
+        motion.current = positions ? {positions, signal, hold} : null;
+        shownCap.current = cap;
         setPage(next);
         if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
         setClock(Date.now());
@@ -100,7 +110,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }
 
   useEffect(() => {
-    if (topic && !area) { setPage(null); setTopicPage(null); }
+    if (topic && !area) { if (shownCap.current !== cap) setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
@@ -175,7 +185,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
   const topic = useTopic();
   const {navigationRevision, webgl, coverage} = useGlobeStage();
-  const {selection} = coverage;
+  // While the next hour loads, the rows and their label still belong to the last one.
+  const selection = coverage.windowData?.selection ?? coverage.selection;
   const replaying = selection.at !== null || selection.span !== 24;
   const rangeLabel = replaying && coverage.shownNow
     ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";

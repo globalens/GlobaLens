@@ -7,12 +7,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
 import { Attribution } from "../shell/attribution";
-import type { CameraSample, mountMap } from "./interactive-map";
+import type { CameraSample } from "./camera";
+import type { CameraPhase, mountMap } from "./interactive-map";
 import {Instrument, type InstrumentHandle} from "../lens/instrument";
 import {areaGroups} from "../lens/areas";
 import { sharedCenter } from "./shared-center";
 import { hasWebGL2 } from "./webgl";
-import { EARTH_RADIUS_KM } from "./geometry";
+import { EARTH_RADIUS_KM, readableKm } from "./geometry";
 import { formatCoordinates } from "./news-point";
 
 import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
@@ -28,7 +29,7 @@ const MapStory = lazy(() => import("./map-story").then(module => ({default:modul
 const noEntries = [] as const;
 
 export function GlobeStage() {
-  const { topicPage, areaCodes, moving, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
+  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
@@ -36,11 +37,17 @@ export function GlobeStage() {
   const [timing, setTiming] = useState<boolean | null>(null);
   const toggleTiming = useCallback(() => setTiming(open => !open), []);
   const [camera, setCamera] = useState<CameraSample | null>(null);
-  const onCamera = useCallback((next: CameraSample, moving: boolean) => {
+  // On the way to a chosen place the newspaper already shows it, while the readout follows the ring.
+  const onCamera = useCallback((next: CameraSample, phase: CameraPhase) => {
     instrument.current?.sample(next);
     setCamera(next);
-    publishCamera(next, moving);
-  }, [publishCamera]);
+    setFlying(phase === "flying");
+    if (phase !== "flying") publishCamera(next, phase === "turning");
+  }, [publishCamera, setFlying]);
+  const onDestination = useCallback((next: CameraSample) => {
+    setFlying(true);
+    publishCamera(next, false);
+  }, [publishCamera, setFlying]);
   const windowData = coverage.windowData;
   // Every count on the map and in the reader covers the entries that phones and desktops
   // share, so a shared link reads the same numbers on both. A desktop draws its older extra
@@ -56,8 +63,8 @@ export function GlobeStage() {
   }, [counted, language]);
   const [runtime, setRuntime] = useState<ReturnType<typeof mountMap> | null>(null);
   useEffect(() => {
-    runtime?.setEntries(coverage.windowData?.entries ?? noEntries, language);
-  }, [runtime, coverage.windowData, language]);
+    runtime?.setEntries(coverage.mapData?.entries ?? noEntries, language);
+  }, [runtime, coverage.mapData, language]);
   const topic = useTopic();
   const topicCap = settled ? createLensCap(settled.longitude, settled.latitude, settled.radiusKm / EARTH_RADIUS_KM) : null;
   const currentPage = !moving && !coverage.failed && topicPage?.topic === topic &&
@@ -114,10 +121,12 @@ export function GlobeStage() {
       if (!base) { setWebGL("lost"); return; }
       const { mountMap } = await import("./interactive-map");
       if (!active) return;
-      const initial = pickGlobe(new Date().getTimezoneOffset());
+      // Start over the globe that is already on the page (first-paint.ts).
+      const shared = sharedCenter(new URL(location.href).searchParams.get("ll"));
+      const initial = pickGlobe(shared ? -4 * shared[0] : new Date().getTimezoneOffset());
       const runtime = mountMap({
-        container: container as HTMLDivElement, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
-        base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onMode: setMapMode,
+        container: container as HTMLDivElement, placeholder: svg, viewport: visible as HTMLElement, ring: reticle as HTMLElement,
+        base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onDestination, onMode: setMapMode,
         onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onPreview, onExplore, toggleTiming,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
@@ -131,7 +140,7 @@ export function GlobeStage() {
     }
     void start().catch(() => { if (active) setWebGL("lost"); });
     return () => { active = false; dispose?.(); };
-  }, [webglContainer, setWebGL, onCamera, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, toggleTiming, attachMap]);
+  }, [webglContainer, setWebGL, onCamera, onDestination, setMapMode, setAreaCodes, setPlace, setPickedStory, onPreview, onExplore, toggleTiming, attachMap]);
   return (
     <div className={styles.stage} inert={reading} aria-hidden={reading || undefined}>
       {/* The inline script after this element sets src before React loads (first-paint.ts). */}
@@ -146,20 +155,20 @@ export function GlobeStage() {
       />
       <div ref={setWebglContainer} className={styles.webgl}
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
-      <div ref={viewport} className={styles.viewport}>
-        {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
-        {/* The readout and the low-detail notice share the top-left corner, so they stack. */}
+      <div ref={viewport} className={styles.viewport} data-camera={moving || flying ? "moving" : "still"}>
+        {/* The readout, the low-detail notice and the opening hint share the top edge without overlapping. */}
         <div className={styles.corner}>
           {webgl === "ready" && camera && counted && <Instrument ref={instrument} entries={counted}
             camera={camera} language={language} stories={currentPage?.stories ?? null} topic={topic}
             matches={topic ? currentPage?.rows ?? null : null} timing={timing} onToggleTiming={toggleTiming}
-            areaReports={moving ? null : areaReports} compact={!!preview} />}
+            areaReports={moving || flying ? null : areaReports} compact={!!preview} />}
           {webgl === "ready" && mapMode === "own-only" &&
             <p className={`${styles.notice} ${styles.lowDetailNotice}`}>{strings.globe.coarse}</p>}
+          {webgl === "ready" && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
         </div>
         <div ref={ring} data-lens-ring className={styles.ring} aria-hidden="true" />
         {webgl === "ready" && camera && <div className={styles.hud}>
-          <span aria-label={strings.globe.radius}>{`≈ ${Math.round(camera.radiusKm).toLocaleString("en-US")} km`}</span>
+          <span aria-label={strings.globe.radius}>{`≈ ${readableKm(camera.radiusKm)} km`}</span>
           <small>{strings.globe.auto}</small>
         </div>}
         {webgl === "ready" && camera && <div className={styles.zoom} role="group" aria-label={strings.globe.zoom}>
@@ -178,7 +187,7 @@ export function GlobeStage() {
             {windowData && <button type="button" aria-pressed={timing === true} onClick={toggleTiming}>
               {strings.instrument.toggleTiming}</button>}
             {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
-            <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
+            <p><span className={styles.lights} aria-hidden="true"><i /><i /><i /></span>{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
               {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>

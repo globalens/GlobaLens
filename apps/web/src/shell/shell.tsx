@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
 import { viewName } from "../globe/geographic-name";
-import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
@@ -208,7 +208,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
               {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
+                {strings.panel.radius.replace("{radius}", readableKm(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM))}
               </p>}
             </div>
             <LanguageControls />
@@ -218,7 +218,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       >
         <StateBlocks blocks={panelStatus} onRetry={retry} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
         {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&

@@ -17,9 +17,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@deck.gl/core": "9.4.1",
-    "@deck.gl/layers": "9.4.1",
-    "@deck.gl/maplibre": "9.4.1",
     "@globalens/basemap": "workspace:*",
     "@globalens/lens": "workspace:*",
     "@globalens/ui": "workspace:*",

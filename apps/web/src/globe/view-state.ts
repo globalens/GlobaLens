@@ -1,7 +1,7 @@
 // The shared view can restore geographic aperture independently of the canvas size.
 import { sharedCenter } from "./shared-center";
 import { LANGS } from "@globalens/ui";
-import type { CameraSample } from "./interactive-map";
+import type { CameraSample } from "./camera";
 import { MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
 
 export const SHORTCUT_TAGS = ["en", "ar", "fr", "es", "ru", "zh", "de", "pt", "hi"] as const;
@@ -38,8 +38,40 @@ export function withLanguage(url: URL, language: number | null) {
   else url.searchParams.delete("lang");
 }
 
+// Safari throws after 100 address updates in ten seconds, and a held arrow key moves the camera
+// thirty times a second. The first position is saved at once and later ones at most four times a second.
+export const CAMERA_SAVE_MS = 250;
+let waiting: Parameters<typeof withCamera>[1] | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let savedAt = -Infinity;
+
+export function saveCamera(camera: Parameters<typeof withCamera>[1]) {
+  waiting = camera;
+  if (timer !== undefined) return;
+  const wait = savedAt + CAMERA_SAVE_MS - performance.now();
+  if (wait <= 0) flushCamera();
+  else timer = setTimeout(flushCamera, wait);
+}
+
+/** Write a waiting camera now, before the address is shared or left. */
+export function flushCamera() {
+  if (waiting) replaceView(() => undefined);
+}
+
+/** Back and Forward already changed the address. A camera waiting for the old entry is stale. */
+export function dropCamera() {
+  clearTimeout(timer);
+  timer = undefined;
+  waiting = null;
+}
+
 export function replaceView(update: (url: URL) => void) {
   const url = new URL(location.href);
+  if (waiting) {
+    withCamera(url, waiting);
+    savedAt = performance.now();
+    dropCamera();
+  }
   update(url);
   if (url.href !== location.href) history.replaceState(history.state, "", url);
 }

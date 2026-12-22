@@ -108,9 +108,22 @@
   translate: -50% -50%;
   width: calc(2 * var(--gl-ring));
   height: calc(2 * var(--gl-ring));
-  border: 1px solid var(--color-lens-500);
   border-radius: 50%;
   visibility: hidden;
+}
+/* The map measures .ring, so only its line moves: a little wider on the way, closing as the globe
+   comes to rest. */
+.ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--color-lens-500);
+  border-radius: 50%;
+  transition: scale 420ms var(--ease-out), opacity 420ms var(--ease-out);
+}
+.viewport[data-camera="moving"] .ring::before { scale: 1.03; opacity: .8; transition-duration: 200ms; }
+@media (prefers-reduced-motion: reduce) {
+  .viewport .ring::before { scale: none; opacity: 1; transition: none; }
 }
 .app[data-webgl="ready"] .ring { visibility: visible; }
 .hud, .coords, .notice {
@@ -132,19 +145,21 @@
 }
 .hud small { color: var(--color-text-3); text-transform: uppercase; margin-left: 6px; }
 .notice { left: 8px; top: 4px; }
-/* The Lens readout and the low-detail notice stack in one top-left column. */
+/* The Lens readout and the low-detail notice stack at the top left, beside the opening hint. */
 .corner {
   position: absolute;
   inset-block-start: 12px;
-  inset-inline-start: 16px;
-  max-width: min(18rem, 45%);
+  inset-inline: 16px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(26rem) minmax(0, 1fr);
+  align-items: start;
   justify-items: start;
   gap: 6px;
 }
+.corner > * { grid-column: 1; max-width: 18rem; }
 .corner .notice { position: static; }
 @media (max-width:767px), (max-height:500px) {
-  .corner { inset-block-start: 6px; inset-inline-start: 8px; max-width: calc(100% - 104px); }
+  .corner { inset-block-start: 6px; inset-inline: 8px 96px; }
 }
 
 
@@ -205,6 +220,12 @@
 .legend i { flex: none; width: 10px; height: 10px; }
 .legend b { margin-inline-start: auto; font: var(--type-micro); color: var(--color-text-1); }
 .disc { border-radius: 100%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); transform: scale(.58); }
+/* One, a few and many reports, in the colours and order of light-ramp.ts. */
+.lights { flex: none; display: flex; align-items: center; gap: 5px; }
+.lights i { border-radius: 50%; }
+.lights i:nth-child(1) { width: 3px; height: 3px; background: var(--color-att-1); }
+.lights i:nth-child(2) { width: 5px; height: 5px; background: var(--color-att-2); box-shadow: 0 0 4px color-mix(in srgb, var(--color-att-2) 50%, transparent); }
+.lights i:nth-child(3) { width: 9px; height: 9px; background: var(--color-att-3); box-shadow: 0 0 9px 1px var(--color-att-2); }
 .wash { border-radius: 30%; background: var(--color-att-1); }
 .noPoint { border-bottom: 1px dashed var(--color-text-3); transform: translateY(-4px); }
 
@@ -284,13 +305,10 @@
   border:2px solid var(--color-lens-500); border-radius:5px;
 }
 
-.hint {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline: 8px;
-  width: max-content;
-  max-width: calc(100% - 16px);
-  margin: 0 auto;
+.corner > .hint {
+  grid-area: 1 / 2;
+  max-width: none;
+  margin: 0;
   border-radius: 5px;
   padding: 4px 8px;
   color: var(--color-text-2);
@@ -298,9 +316,13 @@
   font: var(--type-ui);
   text-align: center;
 }
-@media (max-width: 900px) { .viewport:has([data-lens-readout]) .hint { display: none; } }
+/* Without room beside the readout, the hint goes under it and still waits for the first turn. */
+@media (max-width: 900px) {
+  .corner { grid-template-columns: minmax(0, 1fr); }
+  .corner > .hint { grid-area: auto / 1; text-align: start; }
+}
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
-@media (max-height: 640px) { .hint { display: none; } }
+@media (max-height: 500px), (max-width: 359px) { .hint { display: none; } }
 /* A short landscape phone has room beside the globe for the newspaper. */
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
   .app,.app[data-detent] {

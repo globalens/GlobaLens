@@ -8,7 +8,7 @@ import styles from "./tools.module.css";
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
 
 export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["coverage"]) {
-  const {selection, selectEdition, hours, hourlyCounts, shownNow, windowData} = coverage;
+  const {selection, selectEdition, hours, hourlyCounts, shownNow, current} = coverage;
   const [playing,setPlaying] = useState(false);
   const index = selection.at === null ? hours.length - 1 : hours.indexOf(selection.at);
   const at = hours[index];
@@ -17,14 +17,15 @@ export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["covera
     if (hour !== undefined) selectEdition({...selection,at:hour});
   }
   useEffect(() => {
-    if (!playing || !windowData) return;
+    // Each hour gets its full time on screen, counted from the moment it arrives.
+    if (!playing || !current) return;
     if (index >= hours.length - 1) { setPlaying(false); return; }
     const timer = window.setTimeout(() => {
       const next = hours[index + 1];
       if (next !== undefined) selectEdition({at:next,span:selection.span});
     }, 2400);
     return () => clearTimeout(timer);
-  }, [playing,windowData,index,hours,selection.span,selectEdition]);
+  }, [playing,current,index,hours,selection.span,selectEdition]);
   useEffect(() => {
     const hide = () => { if (document.hidden) setPlaying(false); };
     const navigated = () => setPlaying(false);

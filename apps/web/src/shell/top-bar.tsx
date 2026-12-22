@@ -45,7 +45,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   ref?: Ref<HTMLElement>; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode;
   warnings: FeedWarning[]; retry: () => void; coverageFailed: boolean; retryCoverage: () => void;
 }) {
-  const { language, coverage } = useGlobeStage();
+  const { language, coverage, goHome } = useGlobeStage();
   const replay = coverage.selection.at !== null || coverage.selection.span !== 24;
   const summary = useRef<HTMLElement>(null);
   function retryFromClock(action: () => void) {
@@ -70,7 +70,11 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   const noticeText = [notice, coverageFailed && copy.coverageFailed].filter(Boolean).join(" · ");
   return (
     <header ref={ref} className={styles.topBar}>
-      <Link href="/" className={styles.brand} aria-label={strings.brand.home}>
+      <Link href="/" className={styles.brand} aria-label={strings.brand.home} onClick={event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        goHome();
+      }}>
         <span className={styles.brandMark} aria-hidden="true" />
         <span>{strings.brand.name}</span>
       </Link>
