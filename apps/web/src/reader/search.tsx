@@ -3,11 +3,14 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, nearestPlace, searchPlaces, type PlaceNames} from "../globe/places";
-import {placeNames} from "./place-names";
+import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Towns} from "../globe/places";
+import {allPlaceNames, placeNames, placeTowns} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
+
+/** How long Enter waits for the place files. After that it goes on with the names it has. */
+const ENTER_WAIT_MS = 10_000;
 
 export function Search({done,resume,worldwide=false}: {done:()=>void; resume:WorldSearchReturn | null; worldwide?:boolean}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
@@ -24,19 +27,31 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   const [world,setWorld] = useState(cleanTopic(resume?.query ?? (worldwide ? topic : "")));
   const text = cleanTopic(query);
   const [names,setNames] = useState<PlaceNames | null>(null);
+  const [towns,setTowns] = useState<Towns | null>(null);
+  // The text for which every list has arrived, or failed. Only then is it known that nothing matches.
+  const [settled,setSettled] = useState<string | null>(null);
   const [waiting,setWaiting] = useState<string | null>(null);
   const latest = useRef(text);
   useEffect(() => {
     latest.current = text;
-    placeNames(text)?.then(setNames, () => {/* The English names still work. */});
+    const failed = () => {/* What has arrived still works. */};
+    // A slow file for one script must not replace the names of the script typed since.
+    const show = (known: PlaceNames) => {
+      // The cities are a small file and answer first. They must not replace the full list.
+      if (latest.current === text) setNames(shown => !known.towns && shown?.towns && shown.cities === known.cities ? shown : known);
+    };
+    placeNames(text)?.then(show, failed);
+    const every = [placeTowns().then(setTowns), allPlaceNames(text)?.then(show)];
+    void Promise.allSettled(every).then(() => {if (latest.current === text) setSettled(text);});
     return () => {latest.current = "";};
   }, [text]);
-  const places = useMemo(() => searchPlaces(text,names), [text,names]);
-  // Enter never uses a guess. It waits for the other spellings, one of which may be what was typed.
-  const guess = useMemo(() => !places.length && names ? nearestPlace(text,names) : null, [places,text,names]);
+  const places = useMemo(() => searchPlaces(text,names,towns), [text,names,towns]);
+  // Enter never uses a guess. It waits for the other places, one of which may be what was typed.
+  const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text) : null, [places,text,names,settled]);
   const destination = places[0]?.exact ? places[0] : null;
-  function choosePlace(place: {longitude:number;latitude:number}) {
-    goToPlace(place.longitude,place.latitude); done();
+  function choosePlace(place: Place) {
+    // A country leads to its capital, and the news around that is not "within 150 km of Japan".
+    goToPlace(place.longitude,place.latitude,{name:place.isCountry ? undefined : place.name}); done();
   }
   function locateCity() {
     const request = ++locationRequest.current;
@@ -64,16 +79,19 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   /** Enter goes to a place only when the text is a whole name of it. Other words search the headlines. */
   async function submit() {
     if (!text) return;
-    let known = names;
-    // "kiev" and Enter can arrive before the other spellings do. There is no time limit: a slow phone
-    // would search headlines for a place it was about to find. The choices below work meanwhile.
+    // "kiev" and Enter can arrive before the other spellings do. The choices below work meanwhile.
     setWaiting(text);
-    try {
-      known = await placeNames(text) ?? names;
-    } catch { /* The English names still work. */ }
+    const late = new Promise<null>(resolve => window.setTimeout(resolve,ENTER_WAIT_MS,null));
+    const inTime = <T,>(file: Promise<T> | null) => Promise.race([file?.catch(() => null) ?? null,late]);
+    const known = await inTime(placeNames(text)) ?? names;
+    let [first] = searchPlaces(text,known);
+    // A city comes before a town of the same name, so only other words wait for the towns.
+    if (!first?.exact) {
+      const [all, every] = await Promise.all([inTime(placeTowns()), inTime(allPlaceNames(text))]);
+      [first] = searchPlaces(text,every ?? known,all ?? towns);
+    }
     if (latest.current !== text) return;
     setWaiting(null);
-    const [first] = searchPlaces(text,known);
     if (first?.exact) choosePlace(first);
     else findTopic();
   }

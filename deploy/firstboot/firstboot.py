@@ -26,10 +26,10 @@ in a release-specific directory (README.md, "Delivery on the paid VPS").
 4. **Local secrets.** The four database passwords, generated here and never sent anywhere.
    They are written only when missing, so a second run keeps them.
 5. **The one-time token.** Read once from --token-file, which is deleted afterwards whether or
-   not it worked. It names an HTTPS address and the SHA-256 of a bundle holding the node's
-   other secrets and its two settings. The bundle is fetched, checked against the digest, and
-   written: the secrets one file each, the settings to /etc/globalens/node.env for Compose. A
-   node that has finished this step reads no token again.
+   not it worked. It names an HTTPS address, the SHA-256 of an encrypted bundle holding the
+   node's other secrets and its two settings, and the bundle's key. The bundle is fetched,
+   checked against the digest, decrypted and written: the secrets one file each, the settings to
+   /etc/globalens/node.env for Compose. A node that has finished this step reads no token again.
 
 `install`, also safe to repeat. It needs the network, and tries again when that fails:
 
@@ -120,6 +120,9 @@ FETCH_TIMEOUT = 30.0
 RETRY_WAITS = (5.0, 10.0, 20.0, 40.0, 60.0)  # between tries, for a network error or a 5xx
 _SECRET_VALUE = re.compile(r"[\x21-\x7e]{1,4096}")  # printable ASCII: no space, no line break
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+# Python's standard library has no cipher. Debian's ca-certificates, without which no address could
+# be fetched, depends on openssl. The key comes in the environment, where only root sees it.
+CIPHER = ("openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-md", "sha256", "-pass", "env:GL_KEY")
 _PROGRAM_PATH = re.compile(r"/[A-Za-z0-9/._-]+")
 
 REPOSITORY = "https://github.com/globalens/GlobaLens.git"
@@ -443,14 +446,16 @@ def write_local_secrets(root: Path) -> bool:
 @dataclass(frozen=True)
 class Token:
     url: str
-    sha256: str
+    sha256: str  # of the bundle as it is stored, encrypted
+    key: str
 
-    def __repr__(self) -> str:  # never show the address: it is the credential
+    def __repr__(self) -> str:  # never show the address or the key: they are the credential
         return f"Token(sha256={self.sha256[:12]}…)"
 
 
 def parse_token(text: str) -> Token:
-    """`glboot1.` and the base64url of {"url": "https://…", "sha256": "<64 hex>"}."""
+    """`glboot1.` and the base64url of
+    {"url": "https://…", "sha256": "<64 hex>", "key": "<64 hex>"}."""
     text = text.strip()
     if not text.startswith(TOKEN_PREFIX):
         raise BootError("the token is not a GlobaLens first-boot token")
@@ -463,17 +468,20 @@ def parse_token(text: str) -> Token:
     if not isinstance(document, dict) or set(cast("dict[str, object]", document)) != {
         "url",
         "sha256",
+        "key",
     }:
-        raise BootError("the token must hold exactly an address and a digest")
+        raise BootError("the token must hold exactly an address, a digest and a key")
     fields = cast("dict[str, object]", document)
-    url, digest = fields["url"], fields["sha256"]
+    url, digest, key = fields["url"], fields["sha256"], fields["key"]
     if not isinstance(url, str) or not url.startswith("https://") or len(url) > 4096:
         raise BootError("the token's address is not an https:// address")
     if any(character.isspace() for character in url):
         raise BootError("the token's address is not an https:// address")
     if not isinstance(digest, str) or not _HEX64.fullmatch(digest):
         raise BootError("the token's digest is not a SHA-256 in hexadecimal")
-    return Token(url=url, sha256=digest)
+    if not isinstance(key, str) or not _HEX64.fullmatch(key):
+        raise BootError("the token's key is not 32 bytes in hexadecimal")
+    return Token(url=url, sha256=digest, key=key)
 
 
 def read_token(path: Path) -> str:
@@ -552,10 +560,39 @@ class Bundle:
     settings: dict[str, str]
 
 
-def parse_bundle(data: bytes, digest: str) -> Bundle:
-    """The bundle's contents, if it is the bundle the token names and holds what it should."""
-    if hashlib.sha256(data).hexdigest() != digest:
+def _cipher(data: bytes, key: str, *direction: str) -> bytes:
+    try:
+        done = subprocess.run(
+            [*CIPHER, *direction],
+            input=data,
+            env={**os.environ, "GL_KEY": key},
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BootError(f"openssl could not run: {type(error).__name__}") from None
+    if done.returncode != 0:
+        raise BootError(f"openssl exited with status {done.returncode}")
+    return done.stdout
+
+
+def seal(data: bytes, key: str) -> bytes:
+    """The bundle as the rebuild stores it. Whoever can read the bucket, and not the token, learns
+    nothing from it."""
+    return _cipher(data, key)
+
+
+def unseal(stored: bytes, token: Token) -> bytes:
+    """The bundle, if this is the one the token names. The digest comes first: nothing else is
+    ever decrypted."""
+    if hashlib.sha256(stored).hexdigest() != token.sha256:
         raise BootError("the bundle is not the one the token names (its SHA-256 differs)")
+    return _cipher(stored, token.key, "-d")
+
+
+def parse_bundle(data: bytes) -> Bundle:
+    """The bundle's contents, if it holds what it should."""
     try:
         document: object = json.loads(data)
     except ValueError:
@@ -624,7 +661,7 @@ def first_boot(
             say("first boot finished before: no token is read")
             return
         token = parse_token(read_token(token_file))
-        bundle = parse_bundle(redeem(token, fetch, sleep), token.sha256)
+        bundle = parse_bundle(unseal(redeem(token, fetch, sleep), token))
         folder = secrets_folder(root)
         for name, value in sorted(bundle.secrets.items()):
             write_secret(folder, name, value)

@@ -1,3 +1,5 @@
+import {formatClock,formatMoment,readerStrings as copy} from "@globalens/ui";
+
 export const HOUR = 3_600_000;
 export const storyCollectionHour = (iv:number) => Math.floor(iv / 4) * HOUR;
 export type WindowSpan = 1 | 6 | 24;
@@ -34,11 +36,14 @@ export function collectionRange(edition:Edition, latest:number, firstHour?:numbe
   return formatCollectionRange(start,end);
 }
 
-function formatCollectionRange(start:number,end:number) {
-  return new Intl.DateTimeFormat(undefined,{
-    month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
-  }).formatRange(start,end);
+/** "9 Nov 23:00 to 10 Nov 15:45, your time". The second day is named only when it is another one,
+ * and a single quarter-hour is one time. */
+export function formatCollectionRange(start:number, end:number, timeZone?:string) {
+  const from = formatMoment(start,timeZone);
+  return (start === end ? from : copy.range.replace("{from}", from).replace("{to}", formatClock(end,start,timeZone)))
+    + IN_YOUR_TIME;
 }
+export const IN_YOUR_TIME = ", " + copy.yourTime;
 
 /** Bounds of the shared entries used for counts. Their timestamps may have gaps. */
 export function countCollectionRange(entries: readonly {stamps: readonly string[]}[], shared = entries.length) {

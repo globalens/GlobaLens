@@ -28,4 +28,5 @@ test("a language written in two scripts keeps its feed tag in either, and still 
   expect(headlineLanguage("افتتاح مكتبة جديدة في المدينة", "sr")).toBe("und-Arab");
   // Languages with one script still read a Latin title as a conflict.
   expect(headlineLanguage("Nova biblioteka otvorena u gradu", "ru")).toBe("und-Latn");
+  expect(headlineLanguageLabel("und-Latn")).toBe("Language not confirmed");
 });

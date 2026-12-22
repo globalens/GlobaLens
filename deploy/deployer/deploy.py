@@ -86,6 +86,11 @@ FIRST_PASS = 1500.0
 # On a server that lost its database, the role guard first rebuilds the ledger from the backup and
 # the journal: one request for each pass since that backup, or since the first pass without one.
 RECOVERY = 2400.0
+# While it does, it says so each minute (worker.recovery). A guard that says nothing for this long
+# is given up: the nightly backup waits for the same lock, and only for 20 minutes.
+SILENCE = 900.0
+GUARD = "globalens-guard"  # its container's name
+RESTORING = "recovery: "  # how its signs of life begin
 # It finishes at least one pass each quarter hour. A node whose last one is younger than two of
 # them was publishing.
 PUBLISHING = 1800.0
@@ -93,6 +98,10 @@ PUBLISHING = 1800.0
 
 class Later(Exception):
     """Not now. The running release was not touched, or was put back; the next pass asks again."""
+
+
+class Silent(Later):
+    """The role guard gave no answer. After TRIES such passes in a row the release is Broken."""
 
 
 class Broken(Exception):
@@ -185,6 +194,8 @@ class State:
     tries: int = 0
     publishing: bool = False  # whether the node published before `trying` began
     publisher: str = ""  # and the publisher's container at that time
+    silent: str = ""  # the lock whose role guard gave no answer
+    silences: int = 0  # and in how many passes in a row
     units: list[str] = field(default_factory=list[str])  # the unit files installed from a release
 
 
@@ -267,8 +278,8 @@ class Node:
                 raise RolesChanged
 
     def obey_newest(self, lock: Lock, state: State) -> None:
-        """Obey a planned stop while the role guard works. The guard is not interrupted: its
-        container would go on beside the next one. Once it has answered, look_again starts over."""
+        """Obey a planned stop while the role guard works. The guard is not interrupted: a
+        restore would begin again. Once it has answered, look_again starts over."""
         self.fetch()
         with contextlib.suppress(LockError, CommandFailed):
             text = self.newest()
@@ -381,28 +392,65 @@ class Node:
                 raise Later("an image could not be pulled") from None
             self.look_again(lock)
 
+    def remove_guard(self) -> None:
+        """Ending the command that started the guard does not end its container. Docker reports no
+        error if there is none, so an error means that it is still there, and in the way."""
+        try:
+            self.run(["docker", "rm", "--force", GUARD])
+        except CommandFailed:
+            raise Silent from None
+
+    def restoring(self) -> bool:
+        """Whether the guard has said since the last look that a restore goes on."""
+        logs = f"exec docker logs --since {LOOK_AGAIN:.0f}s {GUARD} 2>&1"
+        try:
+            return RESTORING in self.run(["sh", "-c", logs])
+        except CommandFailed:
+            return False
+
     def ask_guard(self, release: Release, lock: Lock, state: State) -> None:
         """The new image's own role guard, on this node's database and the published now.json. If
         the database was lost, this is also what brings the ledger back (worker.recovery). That
         takes long, so the lock is read again meanwhile, and once more whatever the answer is:
         both going on and going back would start services by the roles from before."""
+        try:
+            self.remove_guard()  # one that a pass left behind when it was cut off
+            try:
+                self.run_guard(release, lock, state)
+            finally:
+                self.remove_guard()
+        finally:
+            self.look_again(lock)
+
+    def run_guard(self, release: Release, lock: Lock, state: State) -> None:
         guard = ["python", "-m", "worker.guard", "publish", "--", "true"]
+        began = heard = self.clock()
+
+        def meanwhile() -> None:
+            nonlocal heard
+            self.obey_newest(lock, state)
+            if self.restoring():
+                heard = self.clock()
+            elif self.clock() - heard >= SILENCE:
+                raise Silent
+
         try:
             self.compose(
-                *("run", "--rm", "--no-deps", "-T", "--entrypoint", "globalens-entrypoint"),
+                *("run", "--rm", "--name", GUARD, "--no-deps", "-T"),
+                *("--entrypoint", "globalens-entrypoint"),
                 *("publish", *guard),
                 env={"GL_WORKER_IMAGE": release.images["worker"]},
                 timeout=RECOVERY,
-                meanwhile=lambda: self.obey_newest(lock, state),
+                meanwhile=meanwhile,
             )
         except CommandFailed as error:
             if error.status == GUARD_REFUSED:
                 raise Later("the role guard refuses to start here") from None
-            if error.status == NO_ANSWER:  # a long recovery; a release is not at fault
-                raise Later("the role guard is not finished") from None
+            if error.status == NO_ANSWER and heard > began:  # a release is not at fault
+                raise Later("the role guard is still restoring the ledger") from None
+            if error.status == NO_ANSWER:
+                raise Silent from None
             raise Broken("its role guard cannot run") from None
-        finally:
-            self.look_again(lock)
 
     # --- 5. switching ------------------------------------------------------------------------
 
@@ -575,6 +623,7 @@ class Node:
             self.start_database()
             self.compose("run", "--rm", "--no-deps", "-T", "migrate")
             self.ask_guard(release, lock, state)
+            self.write_lock(text)  # a stop, merged and taken back meanwhile, left its own
             self.start(lock)
             self.watch(lock, state.publishing and self.publisher() != state.publisher)
             new = str(self.tree / CARRIED[0])
@@ -587,6 +636,7 @@ class Node:
         except OSError as error:  # the disk filled up, or the release lacks a file
             raise Broken(str(error.strerror)) from None
         state.good, state.trying, state.tries, state.failed, state.reason = release, "", 0, "", ""
+        state.silent, state.silences = "", 0
         self.save(state)
         with contextlib.suppress(CommandFailed):
             self.prune()
@@ -633,6 +683,21 @@ class Node:
             raise Later(f"main could not be fetched; {said}")
         return said
 
+    def count_silence(
+        self, error: Broken | Later, release: Release, key: str, state: State
+    ) -> Broken | Later:
+        """What a role guard without an answer means: later, or, too often in a row, broken."""
+        if not isinstance(error, Silent):
+            state.silent, state.silences = "", 0
+            return error
+        state.silences = state.silences + 1 if state.silent == key else 1
+        state.silent = key
+        if state.silences >= TRIES:
+            state.silent, state.silences = "", 0
+            return Broken(f"its role guard gave no answer {TRIES} times")
+        times = f"{state.silences} of {TRIES} times"
+        return Later(f"the role guard of {release.source[:7]} gave no answer, {times}")
+
     def release(self, lock: Lock, text: str, state: State) -> str:
         """Bring the node to the lock's release. `lock` holds the roles alone: they were obeyed
         already, whatever is wrong with the rest of the text."""
@@ -653,7 +718,8 @@ class Node:
             say(f"rolling out {release.source[:7]}")
             try:
                 self.roll_out(release, lock, text, key, state)
-            except (Broken, Later) as error:
+            except (Broken, Later) as caught:
+                error = self.count_silence(caught, release, key, state)
                 touched, state.trying = bool(state.trying), ""
                 if isinstance(error, Broken):
                     state.failed, state.reason = key, f"{release.source[:7]}: {error}"
@@ -664,7 +730,7 @@ class Node:
                 elif state.good:
                     self.keep(lock, text, state)
                 if isinstance(error, Later):
-                    raise
+                    raise error from None
         elif state.good:
             if state.trying:  # cut off, and withdrawn since
                 state.trying, state.tries = "", 0

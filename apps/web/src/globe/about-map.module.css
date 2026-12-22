@@ -1,0 +1,81 @@
+/* The one button for everything about the map, and the sheet it opens. */
+.about { flex: 1 1 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.open {
+  flex: none; display: grid; place-items: center;
+  width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--color-border-control); border-radius: 50%;
+  background: var(--color-surface-1); color: var(--color-text-1); cursor: pointer;
+}
+.open:hover { background: var(--color-surface-2); }
+.open path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.credit {
+  margin: 0; padding: 3px 9px; border-radius: 12px;
+  background: rgb(7 10 16 / 86%); color: var(--color-text-2);
+  font: 450 12px/18px var(--font-ui); white-space: nowrap;
+  transition: opacity var(--motion-sheet) var(--ease-out), translate var(--motion-sheet) var(--ease-out), visibility var(--motion-sheet);
+}
+.credit[data-folded] { opacity: 0; visibility: hidden; translate: -8px 0; }
+/* Closer views name two makers. On a phone they take two lines, clear of the zoom buttons. */
+.credit[data-detail] { white-space: normal; }
+.line { display: inline-block; white-space: nowrap; }
+.credit a { color: inherit; text-decoration: none; }
+.credit a:hover { color: var(--color-text-1); text-decoration: underline; }
+@media (pointer: coarse) { .open { width: 44px; height: 44px; } }
+@media (max-width: 359px) { .about { gap: 2px; } .credit { padding-inline: 5px; font-size: 11px; } }
+
+.panel {
+  box-sizing: border-box; color-scheme: dark;
+  position: fixed; inset: auto auto calc(var(--gl-inset-bottom) + 60px) 12px;
+  width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - var(--gl-inset-top) - var(--gl-inset-bottom) - 76px);
+  margin: 0; padding: 0 20px 18px; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--color-border-control); border-radius: 12px;
+  background: var(--color-surface-1); color: var(--color-text-2); font: var(--type-body);
+  box-shadow: 0 20px 80px #0008;
+  opacity: 1; translate: 0 0;
+  transition: opacity var(--motion-popover) var(--ease-out), translate var(--motion-popover) var(--ease-out);
+}
+@starting-style { .panel:popover-open { opacity: 0; translate: 0 10px; } }
+.head {
+  position: sticky; inset-block-start: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between;
+  margin-inline: -20px; padding: 14px 12px 8px 20px; background: var(--color-surface-1);
+}
+.panel h2 { margin: 0; color: var(--color-text-1); font: var(--type-headline); }
+.head button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: inherit; font: 400 22px/1 var(--font-ui); cursor: pointer; }
+.head button:hover { background: var(--color-surface-2); }
+.panel h3 { margin: 16px 0 4px; color: var(--color-text-1); font: var(--type-ui); }
+.head + h3 { margin-block-start: 2px; }
+.panel p { margin: 0 0 8px; }
+.sign { display: grid; grid-template-columns: 34px 1fr; align-items: start; }
+/* The samples are the map's own colours. Forced colours would paint them like the page behind them. */
+.sign i { width: 10px; height: 10px; margin-block-start: 6px; forced-color-adjust: none; }
+.disc { border-radius: 50%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); }
+/* One, a few and many reports, in the colours and order of light-ramp.ts. */
+.lights { display: flex; align-items: center; gap: 4px; height: 21px; }
+.lights i { margin: 0; border-radius: 50%; }
+.lights i:nth-child(1) { width: 3px; height: 3px; background: var(--color-att-1); }
+.lights i:nth-child(2) { width: 5px; height: 5px; background: var(--color-att-2); box-shadow: 0 0 4px color-mix(in srgb, var(--color-att-2) 50%, transparent); }
+.lights i:nth-child(3) { width: 9px; height: 9px; background: var(--color-att-3); box-shadow: 0 0 9px 1px var(--color-att-2); }
+.panel .wash { width: 20px; height: 13px; border-radius: 4px; margin-block-start: 4px; background: #6f5836; }
+.timing {
+  padding: 0; border: 0; background: none; color: var(--color-text-2); font: var(--type-caption); text-align: start;
+  text-decoration: underline; text-underline-offset: 3px; min-height: var(--layout-target-min); cursor: pointer;
+}
+.timing:hover, .timing[aria-pressed="true"] { color: var(--color-text-1); }
+.position { font-variant-numeric: tabular-nums; }
+.credits, .pages { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.panel a { color: inherit; text-underline-offset: 3px; }
+.credits a, .pages a { min-height: var(--layout-target-min); align-content: center; }
+.panel a:hover { color: var(--color-text-1); }
+@media (max-width: 767px) and (orientation: portrait) {
+  .panel {
+    inset: auto 0 0; width: 100%; max-height: calc(100dvh - var(--gl-inset-top) - 24px);
+    padding-block-end: max(18px, env(safe-area-inset-bottom));
+    border-width: 1px 0 0; border-radius: 16px 16px 0 0;
+  }
+  .panel::backdrop { background: #030509a3; }
+  .head button { width: 44px; height: 44px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .panel { inset-block: calc(var(--gl-inset-top) + 6px) 6px; max-height: none; }
+}

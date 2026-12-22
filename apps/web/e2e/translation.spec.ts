@@ -51,7 +51,7 @@ async function open(page: Page, query = "") {
   const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
   await page.route("**/data/now.json", route => route.fulfill({ path: pointer.pathname }));
   await page.goto("/?ll=20,30" + query);
-  const list = page.getByRole("region", { name: "Headlines in the Lens" });
+  const list = page.getByRole("region", { name: "Headlines from this area" });
   await expect(list.locator("a[lang=ar]").first()).toBeVisible();
   const row = (lang: string) => list.locator("li").filter({ has: page.locator(`> a[lang=${lang}]`) }).first();
   return { list, row };
@@ -182,7 +182,7 @@ test("only headlines near the screen are translated, not the whole list", async 
   await translator(page, { es: "available" });
   await page.route("**/data/now.json", route => route.continue({ url: new URL("moving-list/foreign.json", route.request().url()).href }));
   await page.goto("/?ll=20,30" + (isMobile ? "&drawer=full" : ""));
-  const rows = page.getByRole("region", { name: "Headlines in the Lens" }).locator("li:has(> a)");
+  const rows = page.getByRole("region", { name: "Headlines from this area" }).locator("li:has(> a)");
   await expect(rows).toHaveCount(50);
   await expect(rows.first().locator("p[lang=en]")).toContainText("Machine translation · device");
   const last = rows.last().locator("p[lang=en]");
@@ -197,7 +197,7 @@ test("a browser without a translator says so and offers nothing", async ({ page 
   // Said once above the list, not again under every headline.
   await expect(list.getByText(/Chrome and Edge on a computer can add one/)).toHaveCount(1);
   await expect(list.getByText(/No English line|no translator/)).toHaveCount(0);
-  await expect(row("ar").locator("p")).toHaveCount(0);
+  await expect(row("ar").locator(":scope > p")).toHaveCount(0);
   await expect(list.getByRole("button", { name: /Translate|Get / })).toHaveCount(0);
   expect(await serious(page)).toEqual([]);
 });

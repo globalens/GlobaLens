@@ -33,7 +33,7 @@ for (const width of [320, 390]) {
     const clock = page.locator("#data-clock-summary");
     // The search button works once the page is ready to use.
     await expect(page.getByRole("button", { name: "Search", exact: true })).toBeEnabled();
-    await expect(clock).toHaveAccessibleName("Data age unavailable");
+    await expect(clock).toHaveAccessibleName("Age unknown");
     expect(await heights(page)).toEqual({ bar: 48, map: 48 });
     release();
     await expect(clock).toHaveAccessibleName(/^Data (under|\d)/);

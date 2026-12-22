@@ -11,6 +11,7 @@ import { easeFlight, easeNudge, flightCurve, flightDuration } from "./flight";
 import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
+import { createPinLabel } from "./pin-label";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
 import { dismissListPlace } from "../reader/world-history";
@@ -43,11 +44,14 @@ interface Flight {
 const DISSOLVE_MS = 450;
 const OPENING_WAIT_MS = 1500;
 
+/** The globe radius that .rim is drawn for (stage.module.css). */
+const RIM_PX = 500;
 interface Options {
   container: HTMLDivElement;
   placeholder: HTMLElement | null;
   viewport: HTMLElement;
   ring: HTMLElement;
+  rim: HTMLElement;
   base: string;
   center: [number, number];
   onAreas(codes: readonly AreaCode[]): void;
@@ -68,7 +72,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, placeholder, viewport, ring, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
+export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -91,14 +95,15 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       sky: {
         "sky-color": "#030509", "horizon-color": "#030509", "fog-color": "#030910",
         "sky-horizon-blend": 0, "horizon-fog-blend": 0, "fog-ground-blend": 0,
-        "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.23, 3, 0.17, 5, 0],
+        // The glow around the globe is the page's (stage.module.css .rim), the same as in the first picture.
+        "atmosphere-blend": 0,
       },
       projection: { type: "globe" },
     } as StyleSpecification,
     locale: { "Map.Title": strings.globe.interactive, "Map.Description": strings.globe.instructions },
   });
   const stage = container.parentElement;
-  const {ringPixels, sample, fitAperture, clampAperture, alignFieldOfView, placeholderZoom, onGlobe} =
+  const {ringPixels, sample, fitAperture, clampAperture, alignFieldOfView, placeholderZoom, limb, onGlobe} =
     createCamera(map, {container, ring, placeholder});
   let width = container.clientWidth;
   let height = container.clientHeight;
@@ -152,6 +157,15 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   let pinned = false;
   let hoverTimer: number | undefined;
   let marker: Marker | null = null;
+  const pinLabel = createPinLabel(map);
+
+  /** Names come and go with the zoom and the tiles, so this follows every rest of the map. */
+  function labelPin() {
+    if (!loaded) return;
+    if (!marker) { pinLabel.hide(); return; }
+    const {lng, lat} = marker.getLngLat();
+    pinLabel.show(lng, lat);
+  }
 
   function placePinnedCard() {
     if (!pinned || !marker) return;
@@ -162,7 +176,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   }
 
   function highlight(point: StoryPoint | null) {
-    if (!point) { marker?.remove(); marker = null; return; }
+    if (!point) { marker?.remove(); marker = null; labelPin(); return; }
     const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
     if (!marker) {
       const element = document.createElement("div");
@@ -170,6 +184,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       element.setAttribute("aria-hidden","true");
       marker = new Marker({element, opacityWhenCovered:"0"}).setLngLat([longitude, latitude]).addTo(map);
     } else marker.setLngLat([longitude, latitude]);
+    labelPin();
   }
   function inspect(point: StoryPoint | null, pin: boolean) {
     window.clearTimeout(hoverTimer);
@@ -358,6 +373,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       camera = sample();
     }
     placePinnedCard();
+    labelPin();
     // A layout change solves for the previous geographic radius on the resized canvas.
     // Retain the intended aperture when the projection reaches its five-metre tolerance.
     if (sharedRadiusKm !== null && Math.abs(camera.radiusKm - sharedRadiusKm) <= 0.005) camera.radiusKm = sharedRadiusKm;
@@ -545,7 +561,17 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     if (flight?.waiting) onCamera(sample(), "flying");
     scheduleOpening();
   }
+  let rimSize = 0;
+  function drawRim() {
+    const size = limb();
+    if (size === rimSize) return;
+    rimSize = size;
+    // Close up the edge of the globe is far outside the window.
+    rim.hidden = !(size > 0) || size > Math.hypot(width, height);
+    if (!rim.hidden) rim.style.scale = String(size / RIM_PX);
+  }
   map.on("render", () => {
+    drawRim();
     // Close views add finer tiles from a public server. It can be slow or silent, and MapLibre is
     // not idle until it answers. The globe opens on our own map, and the finer one joins it later.
     // After a lost graphics context it may also be in flight, and is not idle until it lands.

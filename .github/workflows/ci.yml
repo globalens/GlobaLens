@@ -1,10 +1,11 @@
 # Continuous integration for pull requests and the merge queue (P1 task 5, docs/adr/0011-ci-toolchain.md).
 #
 # `ci-ok` is the one check a ruleset requires. It runs even when a job it needs fails, and it
-# fails if any of them failed or was cancelled. A new job in this file must be added to its
+# fails if any of them failed, was cancelled or was skipped. A new job in this file must be added to its
 # `needs` (.github/tests/test_workflows.py checks that, and the other rules of this file).
 #
-# The x64 check also builds the site, enforces its export budgets and opens the same files in Chrome.
+# The x64 check also builds the site and enforces its export budgets. The browser suite runs in four
+# parts on four machines, each on its own checked build (ADR-0011, "The browser suite runs in parts").
 name: ci
 
 on:
@@ -33,9 +34,9 @@ env:
 
 jobs:
   check:
-    name: affected packages, web export and browser
+    name: affected packages and web export
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -89,13 +90,104 @@ jobs:
       - name: Build the static site and check its headers, scripts, fonts and size budgets
         run: mise run web:check
 
+      # Each job builds for itself, and two builds need not give the same bytes: the log says
+      # which files each one had.
+      - name: Digest of the built site
+        working-directory: apps/web/out
+        run: |
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "${RUNNER_TEMP}/site.sha256"
+          echo "::group::Each file"
+          cat "${RUNNER_TEMP}/site.sha256"
+          echo "::endgroup::"
+          sha256sum < "${RUNNER_TEMP}/site.sha256"
+
       - name: Verify the same export in the local Cloudflare Static Assets runtime
         run: mise exec -- pnpm --filter @globalens/web exec playwright test --config playwright.hosting.config.ts
 
-      - name: Run the desktop and phone viewport suites against that export
+  browser:
+    # A quarter of the desktop and phone viewport suites, one worker per machine: the globe is
+    # drawn in software. Each part builds the site itself and checks it as `check` does, which
+    # takes less time than waiting for another job's copy (ADR-0011).
+    name: browser suite, part ${{ matrix.part }} of ${{ strategy.job-total }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked (pnpm --frozen-lockfile, uv sync --locked)
+        run: mise run install
+
+      - name: Build the static site and check its headers, scripts, fonts and size budgets
+        run: mise run web:check
+
+      # Each job builds for itself, and two builds need not give the same bytes: the log says
+      # which files each one had.
+      - name: Digest of the built site
+        working-directory: apps/web/out
+        run: |
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "${RUNNER_TEMP}/site.sha256"
+          echo "::group::Each file"
+          cat "${RUNNER_TEMP}/site.sha256"
+          echo "::endgroup::"
+          sha256sum < "${RUNNER_TEMP}/site.sha256"
+
+      - name: Run this part of the desktop and phone viewport suites against that export
         env:
           GLOBALENS_BROWSER_CHANNEL: chrome
-        run: mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: mise exec -- pnpm --filter @globalens/web exec playwright test --workers=1 --shard="${PART}/${PARTS}"
+
+      # What Chrome saw, what was expected and the difference, for each failed comparison. Fetch
+      # with: gh run download <run-id> --name browser-part-<n>-attempt-<a>
+      - name: Keep the pictures of a part that failed
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
   test:
     # Every suite on both architectures: the unit tests, the GDELT contract tests among them,
@@ -249,7 +341,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [check, test, zizmor, osv-scanner]
+    needs: [check, browser, test, zizmor, osv-scanner]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -260,8 +352,11 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
 
-      - name: Fail if a needed job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      # A skipped job checked nothing, so it counts too: no job here may be left out.
+      - name: Fail if a needed job failed, was cancelled or did not run
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || contains(needs.*.result, 'skipped')
         run: |
-          echo "::error title=ci-ok::A job that ci-ok needs failed or was cancelled; see its log."
+          echo "::error title=ci-ok::A job that ci-ok needs failed, was cancelled or did not run; see its log."
           exit 1

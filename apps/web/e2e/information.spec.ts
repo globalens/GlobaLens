@@ -9,7 +9,7 @@ test("open source credits from the globe and read the privacy data map", async (
   await expect(page.getByRole("link", { name: "GDELT Terms of Use" })).toHaveAttribute("href", "https://www.gdeltproject.org/about.html");
   await page.getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page.getByText(/finds places and headlines in your browser, and does not send the words you type/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Map tiles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The detailed map" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Read OpenFreeMap’s privacy policy" })).toHaveAttribute("href", "https://openfreemap.org/privacy/");
   await expect(page.getByRole("link", { name: "GlobaLens, the globe" })).toHaveAttribute("href", "/");
 });

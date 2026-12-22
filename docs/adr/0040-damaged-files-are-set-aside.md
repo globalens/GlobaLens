@@ -38,8 +38,10 @@ The mark on the row.
    long each time, up to 6 hours, and never gives up.
 3. The interval returns with the next pass. If it had been published before, it keeps its pass number
    and time: nothing is published twice in the ledger.
-4. At most eight files from the last 26 hours can be aside. The ninth makes the pass fail. That many
-   means the store or the release is at fault, and the alarm for a stopped feed is then the right one.
+4. The publisher sets a damaged file aside only while fewer than eight from the last 26 hours are.
+   With eight or more, the next one it finds makes the pass fail. That many means the store or the
+   release is at fault, and the alarm for a stopped feed is then the right one. Tier 1 (point 5) does
+   not check this limit, so more than eight can be aside.
 
 5. Tier 1 uses the same mark for a file it has checked and cannot finish: the stored zip was lost or
    damaged after the check and GDELT does not serve a good one, or every name for the lake files

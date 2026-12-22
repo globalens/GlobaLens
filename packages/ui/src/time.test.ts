@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { formatClock, formatUtc, formatUtcClock } from "./time";
+import { formatClock, formatMoment, formatUtc } from "./time";
 
 const t = Date.parse("2026-11-25T14:02:09Z");
 
@@ -27,7 +27,10 @@ describe("formatUtc: what hover shows", () => {
   test("date, time and the zone name", () => {
     expect(formatUtc(t)).toBe("2026-11-25 14:02 UTC");
   });
-  test("the clock alone, for copy that names UTC itself", () => {
-    expect(formatUtcClock(t)).toBe("14:02");
-  });
+});
+
+test("a moment always names its day, day first", () => {
+  const late = Date.parse("2026-11-10T23:45:00Z");
+  expect(formatMoment(late, "Europe/Kyiv")).toBe("11 Nov 01:45");
+  expect(formatMoment(late, "America/New_York")).toBe("10 Nov 18:45");
 });

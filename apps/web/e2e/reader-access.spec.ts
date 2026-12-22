@@ -30,7 +30,7 @@ test("keyboard-only readers can find the source, change time and read the search
 
 test("the content and controls fit the viewport", async ({page}) => {
   await page.goto("/?ll=20,30");
-  const nav = page.getByRole("navigation",{name:"Explore coverage"});
+  const nav = page.getByRole("navigation",{name:"Explore the news"});
   for (const button of await nav.getByRole("button").all()) {
     await expect(button).toBeInViewport();
     const hit = await button.evaluate(el => {
@@ -44,7 +44,7 @@ test("the content and controls fit the viewport", async ({page}) => {
 
 test("closing a newspaper pin returns keyboard focus to its Map button", async ({page}) => {
   await page.goto("/?ll=20,30");
-  const paper = page.getByRole("region",{name:"Headlines in the Lens"});
+  const paper = page.getByRole("region",{name:"Headlines from this area"});
   const source = paper.getByRole("button",{name:/Show on map/}).first();
   await source.focus();
   await page.keyboard.press("Enter");

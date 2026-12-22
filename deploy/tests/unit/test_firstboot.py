@@ -6,6 +6,7 @@ with a real nft, real network namespaces and a real HTTPS server.
 """
 
 import base64
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -38,8 +39,12 @@ def _load() -> Any:
 fb = _load()
 
 
-def token_for(bundle: bytes, url: str = BUNDLE_URL) -> str:
-    body = json.dumps({"url": url, "sha256": hashlib.sha256(bundle).hexdigest()}).encode()
+KEY_OF_THE_BUNDLE = "5" * 64
+
+
+def token_for(stored: bytes, url: str = BUNDLE_URL) -> str:
+    named = {"url": url, "sha256": hashlib.sha256(stored).hexdigest(), "key": KEY_OF_THE_BUNDLE}
+    body = json.dumps(named).encode()
     return "glboot1." + base64.urlsafe_b64encode(body).decode().rstrip("=")
 
 
@@ -65,6 +70,7 @@ def bundle_of(settings: object = SETTINGS, **found: object) -> bytes:
 
 
 BUNDLE = bundle_of(tunnel_token=TUNNEL_TOKEN)
+SEALED = fb.seal(BUNDLE, KEY_OF_THE_BUNDLE)
 
 
 def test_a_command_failure_reports_only_the_program_and_status(
@@ -135,7 +141,7 @@ class Server:
     """Serves the bundle from a dict of address to bytes, and counts the requests."""
 
     def __init__(self, pages: dict[str, bytes] | None = None) -> None:
-        self.pages = {BUNDLE_URL: BUNDLE} if pages is None else pages
+        self.pages = {BUNDLE_URL: SEALED} if pages is None else pages
         self.requests: list[str] = []
 
     def __call__(self, url: str) -> bytes:
@@ -173,43 +179,45 @@ def root(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def token(tmp_path: Path) -> Path:
-    return write_token(tmp_path / "firstboot.token", token_for(BUNDLE))
+    return write_token(tmp_path / "firstboot.token", token_for(SEALED))
 
 
 # --- the token -------------------------------------------------------------------------------
 
 
-def test_a_token_names_an_https_address_and_a_digest() -> None:
-    parsed = fb.parse_token(token_for(BUNDLE) + "\n")
+def test_a_token_names_an_https_address_a_digest_and_a_key() -> None:
+    parsed = fb.parse_token(token_for(SEALED) + "\n")
     assert parsed.url == BUNDLE_URL
-    assert parsed.sha256 == hashlib.sha256(BUNDLE).hexdigest()
-    assert BUNDLE_URL not in repr(parsed)
+    assert parsed.sha256 == hashlib.sha256(SEALED).hexdigest()
+    assert BUNDLE_URL not in repr(parsed) and KEY_OF_THE_BUNDLE not in repr(parsed)
 
 
 def _raw(document: object) -> str:
     return "glboot1." + base64.urlsafe_b64encode(json.dumps(document).encode()).decode()
 
 
-GOOD_DIGEST = "0" * 64
+GOOD_DIGEST = GOOD_KEY = "0" * 64
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "",
-        "glboot2." + token_for(BUNDLE)[8:],
+        "glboot2." + token_for(SEALED)[8:],
         "glboot1.not base64!",
         "glboot1." + base64.urlsafe_b64encode(b"not json").decode(),
         _raw(["https://a.example", GOOD_DIGEST]),
         _raw({"url": "https://a.example"}),
-        _raw({"url": "https://a.example", "sha256": GOOD_DIGEST, "node": "paid"}),
-        _raw({"url": "http://a.example/x", "sha256": GOOD_DIGEST}),
-        _raw({"url": "file:///etc/shadow", "sha256": GOOD_DIGEST}),
-        _raw({"url": "https://a.example/x y", "sha256": GOOD_DIGEST}),
-        _raw({"url": "https://a.example/" + "x" * 4100, "sha256": GOOD_DIGEST}),
-        _raw({"url": "https://a.example/x", "sha256": "A" * 64}),
-        _raw({"url": "https://a.example/x", "sha256": "0" * 63}),
-        _raw({"url": 1, "sha256": GOOD_DIGEST}),
+        _raw({"url": "https://a.example", "sha256": GOOD_DIGEST, "node": "paid", "key": GOOD_KEY}),
+        _raw({"url": "http://a.example/x", "sha256": GOOD_DIGEST, "key": GOOD_KEY}),
+        _raw({"url": "file:///etc/shadow", "sha256": GOOD_DIGEST, "key": GOOD_KEY}),
+        _raw({"url": "https://a.example/x y", "sha256": GOOD_DIGEST, "key": GOOD_KEY}),
+        _raw({"url": "https://a.example/" + "x" * 4100, "sha256": GOOD_DIGEST, "key": GOOD_KEY}),
+        _raw({"url": "https://a.example/x", "sha256": "A" * 64, "key": GOOD_KEY}),
+        _raw({"url": "https://a.example/x", "sha256": "0" * 63, "key": GOOD_KEY}),
+        _raw({"url": "https://a.example/x", "sha256": GOOD_DIGEST}),
+        _raw({"url": "https://a.example/x", "sha256": GOOD_DIGEST, "key": "0" * 63}),
+        _raw({"url": 1, "sha256": GOOD_DIGEST, "key": GOOD_KEY}),
     ],
 )
 def test_anything_else_is_not_a_token(text: str) -> None:
@@ -235,7 +243,7 @@ def test_a_token_file_must_be_readable_by_its_owner_alone(tmp_path: Path) -> Non
 
 
 def test_a_bundle_gives_the_secrets_it_holds() -> None:
-    bundle = fb.parse_bundle(BUNDLE, hashlib.sha256(BUNDLE).hexdigest())
+    bundle = fb.parse_bundle(BUNDLE)
     assert bundle.secrets == REQUIRED | {"tunnel_token": TUNNEL_TOKEN}
     assert bundle.settings == SETTINGS
     assert TUNNEL_TOKEN not in repr(bundle)
@@ -244,7 +252,7 @@ def test_a_bundle_gives_the_secrets_it_holds() -> None:
 def test_a_bundle_may_hold_what_the_reports_and_the_deployer_need() -> None:
     extra = {"r2_analytics_token": "fake", "deploy_ping_url": "https://monitor.example/x"}
     data = bundle_of(**extra)
-    assert fb.parse_bundle(data, hashlib.sha256(data).hexdigest()).secrets == REQUIRED | extra
+    assert fb.parse_bundle(data).secrets == REQUIRED | extra
 
 
 @pytest.mark.parametrize(
@@ -274,18 +282,31 @@ def test_a_bundle_may_hold_what_the_reports_and_the_deployer_need() -> None:
 )
 def test_a_bundle_that_is_not_exactly_what_a_node_takes_is_refused(data: bytes) -> None:
     with pytest.raises(fb.BootError):
-        fb.parse_bundle(data, hashlib.sha256(data).hexdigest())
+        fb.parse_bundle(data)
 
 
 def test_a_bundle_that_is_not_the_one_the_token_names_is_refused() -> None:
+    token = fb.parse_token(token_for(SEALED))
+    assert fb.unseal(SEALED, token) == BUNDLE
     with pytest.raises(fb.BootError, match="SHA-256"):
-        fb.parse_bundle(BUNDLE, hashlib.sha256(b"another bundle").hexdigest())
+        fb.unseal(fb.seal(BUNDLE, KEY_OF_THE_BUNDLE), token)  # the same, sealed another time
+
+
+def test_a_bundle_cannot_be_read_without_its_key() -> None:
+    assert TUNNEL_TOKEN.encode() not in SEALED
+    wrong = dataclasses.replace(fb.parse_token(token_for(SEALED)), key="6" * 64)
+    try:
+        found = fb.unseal(SEALED, wrong)
+    except fb.BootError as failure:  # nearly always: the padding is wrong, too
+        assert str(failure) == "openssl exited with status 1"
+    else:
+        assert TUNNEL_TOKEN.encode() not in found
 
 
 def test_an_unknown_bundle_field_is_refused_without_echoing_its_name() -> None:
     data = bundle_of(tunnel_token=TUNNEL_TOKEN, **{"synthetic-private-field": "placeholder"})
     with pytest.raises(fb.BootError) as failure:
-        fb.parse_bundle(data, hashlib.sha256(data).hexdigest())
+        fb.parse_bundle(data)
     assert str(failure.value) == "the bundle contains an unrecognized field"
 
 
@@ -295,12 +316,12 @@ def test_an_unknown_bundle_field_is_refused_without_echoing_its_name() -> None:
 def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    token = fb.parse_token(token_for(BUNDLE))
+    token = fb.parse_token(token_for(SEALED))
     waits: list[float] = []
     answers: list[Exception | bytes] = [
         fb.FetchFailed("synthetic-private-network-detail", retryable=True),
         fb.FetchFailed("HTTP 503", retryable=True),
-        BUNDLE,
+        SEALED,
     ]
 
     def flaky(url: str) -> bytes:
@@ -309,7 +330,7 @@ def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not(
             raise answer
         return answer
 
-    assert fb.redeem(token, flaky, waits.append) == BUNDLE
+    assert fb.redeem(token, flaky, waits.append) == SEALED
     assert waits == [5.0, 10.0]
     printed = capsys.readouterr().out
     assert "trying again in 5 s" in printed
@@ -322,7 +343,7 @@ def test_a_failed_fetch_is_tried_again_and_a_spent_token_is_not(
 
 
 def test_fetching_gives_up_after_six_tries() -> None:
-    token = fb.parse_token(token_for(BUNDLE))
+    token = fb.parse_token(token_for(SEALED))
     waits: list[float] = []
 
     def down(url: str) -> bytes:
@@ -450,7 +471,13 @@ def test_a_first_boot_locks_the_node_then_takes_its_secrets(
     assert server.requests == [BUNDLE_URL]
 
     printed = capsys.readouterr()
-    for secret in [TUNNEL_TOKEN, BUNDLE_URL, token_for(BUNDLE), "bundles.example"]:
+    for secret in [
+        TUNNEL_TOKEN,
+        KEY_OF_THE_BUNDLE,
+        BUNDLE_URL,
+        token_for(SEALED),
+        "bundles.example",
+    ]:
         assert secret not in printed.out + printed.err
 
 
@@ -459,7 +486,7 @@ def test_a_second_run_changes_nothing_and_reads_no_token(root: Path, token: Path
     folder = root / "etc/globalens/secrets"
     before = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
 
-    again = write_token(token, token_for(BUNDLE))
+    again = write_token(token, token_for(SEALED))
     server = Server()
     boot(root, again, Node(), server)
     assert server.requests == []

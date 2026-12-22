@@ -24,7 +24,7 @@ In this order, every step safe to repeat (the program's docstring has the detail
    when an update of its package restarts it: Docker's rules are among them.
 3. Masks sshd. There is no SSH to a node; it changes only through CI.
 4. Generates the four database passwords, if missing. They never leave the node.
-5. Reads the one-time token, fetches the bundle it names over HTTPS, checks its SHA-256 and writes
+5. Reads the one-time token, fetches the bundle it names over HTTPS, checks its SHA-256, decrypts it and writes
    its secrets, one file each, and its two settings to `/etc/globalens/node.env`. The token file is
    deleted afterwards, whether or not that worked; a node that has finished this step reads no
    token again.
@@ -45,7 +45,8 @@ change it in `firstboot.py` and rebuild the node.
 ## The token and the bundle
 
 The token is `glboot1.` followed by the base64url (padding optional) of
-`{"url": "https://…", "sha256": "<64 lowercase hex>"}`; the bundle it names is
+`{"url": "https://…", "sha256": "<64 lowercase hex>", "key": "<64 lowercase hex>"}`. The digest is of
+the bundle as it is stored, encrypted with that key (`seal` and `unseal` in `firstboot.py`). Decrypted, it is
 `{"v": 1, "secrets": {…}, "settings": {…}}`. [The secrets inventory](../../docs/secrets.md) lists the
 secrets. The settings are `GL_NOW_JSON`, the public address of `now.json`, and `GL_R2_ACCOUNT_ID`.
 The program refuses a bundle with a name it does not know or without one it requires, so adding a
@@ -65,9 +66,9 @@ The provider contract and its local rehearsal are described in [ADR-0027](../../
   The boot-time firewall unit can refer back to these persistent files. The first real
   rebuild shows whether OVH takes a script of this size and runs it once, as root, in time.
 - **Minting the token.** The rebuild workflow ([`deploy/rebuild/server.py`](../rebuild/server.py);
-  how to use it: [the server runbook](../../docs/runbooks/server.md)) builds the bundle, stores it in
+  how to use it: [the server runbook](../../docs/runbooks/server.md)) builds the bundle, encrypts it, stores it in
   a private R2 bucket, gives it a presigned address that expires within 30 minutes, puts that
-  address and the bundle's SHA-256 in the token, and deletes the bundle when it ends. The bundle
+  address, the bundle's SHA-256 and its key in the token, and deletes the bundle when it ends. The bundle
   never enters the repository, a log or a workflow's output.
 - **A change to the firewall** reaches a node with a rebuild, not with a release: the boot-time
   check runs from the approved copy above.

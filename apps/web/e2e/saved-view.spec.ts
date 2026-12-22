@@ -2,7 +2,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import {expect,test,type Page} from "@playwright/test";
 
-const panel = (page:Page) => page.getByRole("complementary",{name:"In the Lens"});
+const panel = (page:Page) => page.getByRole("complementary",{name:"News from this area"});
 const headline = (page:Page) => page.getByRole("link",{name:"Synthetic city dispatch"});
 const latest = (page:Page) => page.getByRole("button",{name:"See the latest",exact:true});
 
@@ -21,7 +21,7 @@ test("an old shared link is a saved view, not a paused feed, and leads to the la
   link.searchParams.set("span","1");
   await page.goto(link.href);
   await expect(headline(page)).toBeVisible();
-  await expect(panel(page).getByRole("button",{name:/Clear replay/})).toBeVisible();
+  await expect(panel(page).getByRole("button",{name:/Go back to the latest news/})).toBeVisible();
   await expect(panel(page).getByText(/^Saved view from .*30.*\./)).toBeVisible();
   await expect(page.getByText(/updates paused/i)).toHaveCount(0);
   await expect(page.locator("#data-clock-summary")).toContainText("Saved view");
@@ -34,7 +34,7 @@ test("an old shared link is a saved view, not a paused feed, and leads to the la
   await expect(page.locator("#data-clock-summary")).toBeFocused();
   const url = new URL(page.url());
   for (const key of ["edition","at","span"]) expect(url.searchParams.has(key),key).toBe(false);
-  await expect(panel(page).getByRole("button",{name:/Clear replay/})).toHaveCount(0);
+  await expect(panel(page).getByRole("button",{name:/Go back to the latest news/})).toHaveCount(0);
   expect(url.searchParams.get("ll")).toBe(link.searchParams.get("ll"));
   await expect(headline(page)).toBeVisible();
 
@@ -111,6 +111,6 @@ test.describe("west of Greenwich", () => {
     if (isMobile) link.searchParams.set("drawer","half");
     await page.goto(link.href);
     await expect(panel(page).getByText(/^Saved view from .*29.*\./)).toBeVisible();
-    await expect(page.locator("#data-clock-summary")).toContainText("Nov 29");
+    await expect(page.locator("#data-clock-summary")).toContainText("29 Nov");
   });
 });

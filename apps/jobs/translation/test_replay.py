@@ -453,7 +453,8 @@ def test_an_approved_language_needs_every_judgment_under_the_name_the_code_reads
         assert "nothing is published" in capsys.readouterr().err
     # A rejection that does not say which headline it is about could miss its next wording.
     del no[0]["headline"]
-    assert withheld(tmp_path, {"assessments": study(model), "judgments": no})
+    unnamed: dict[str, object] = {"assessments": study(model), "judgments": no}
+    assert shown(tmp_path, unnamed, "The park is opening") is None
 
 
 class Scripts(HTMLParser):
