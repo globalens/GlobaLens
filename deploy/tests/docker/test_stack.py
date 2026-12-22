@@ -258,10 +258,8 @@ def test_the_migration_runs_first_and_leaves_the_schema_applied(stack: Stack) ->
     assert migrate["State"] == "exited" and migrate["ExitCode"] == 0
     logs = stack.compose("logs", "--no-log-prefix", "migrate").stdout
     assert "Applied: 0001_ingest.sql" in logs
-    assert (
-        stack.psql("select version from public.schema_migrations order by version")
-        == "0001\n0002\n0003"
-    )
+    versions = stack.psql("select version from public.schema_migrations order by version")
+    assert versions.split() == ["0001", "0002", "0003"]
 
 
 def test_the_poller_worker_and_publisher_are_connected_as_worker(stack: Stack) -> None:
@@ -342,10 +340,8 @@ def test_the_migration_step_runs_again_and_changes_nothing(stack: Stack) -> None
     again = stack.compose("run", "--rm", "-T", "--no-deps", "migrate")
     assert again.returncode == 0, again.stdout + again.stderr
     assert "Applying" not in again.stdout
-    assert (
-        stack.psql("select version from public.schema_migrations order by version")
-        == "0001\n0002\n0003"
-    )
+    versions = stack.psql("select version from public.schema_migrations order by version")
+    assert versions.split() == ["0001", "0002", "0003"]
 
 
 def test_cloudflared_starts_only_on_the_named_primary_with_a_current_epoch(
