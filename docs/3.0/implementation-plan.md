@@ -64,10 +64,11 @@ Two tracks close the wave:
 - **1J · Checks that can be trusted.** The browser suite takes about 15 minutes, and 5 of the last 26 runs on branches that never touch the web app still went red *(research)*. Tracks 1D and 1E have found the causes, and most were faults that a reader would meet. What is left is to split the suite, so that a pull request gets its answer sooner. That can follow the landing.
 - **1I · Landing.** It joins every track early, so that clashes show up while the reviews still run. When the reviews have passed, it brings in the fixes, connects 1C's restore to 1A's rebuild, regenerates the reference screenshots once, and finishes the landing pull request.
 
-Two tracks start from the landing branch, land after it, and come before the free preview. A walk through the joined site on 22 December showed why: each track had added its own box, label or wording, and together they buried the globe on a phone.
+Three tracks start from the landing branch and land after it. The first two come before the free preview. A walk through the joined site on 22 December showed why: each track had added its own box, label or wording, and together they buried the globe on a phone.
 
 - **1K · The look.** One chat owns the whole screen. The map carries one line of numbers, the ring, the zoom buttons and one button for everything else. Globe and newspaper stand side by side from 16:10 windows up. Every page shares one top bar and one set of words. This is the first half of 2C, brought forward.
 - **1L · One story, one row.** Near-identical headlines become one row, the leading story is one the visitor can read, and page titles that aren't headlines leave the list. Its merges are judged by hand on the private day. 3A's story groups replace it later.
+- **1M · Before the first server.** Four points from the review of the landing that matter once a server exists: replacing it, a late approval, a backup key that doesn't fit, and a release check that never answers.
 
 **Gate 1**
 
