@@ -57,7 +57,7 @@ test("words that are not a place name never answer as one", () => {
   }
   expect(searchPlaces("oil", names)).toEqual([]);
   expect(searchPlaces("ai", names).map(place => place.name).join()).not.toContain("Taiwan");
-  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India"]);
+  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India", "Varna, Bulgaria"]);
 });
 
 test("a small place whose name is an everyday word is listed, but Enter does not go there", () => {
@@ -90,13 +90,42 @@ test("a slip of one letter offers the nearest place, and a short or distant word
   const names = {cities:read("latin"), countries:new Map<string,string[]>()};
   for (const [typed, name] of [["Berln","Berlin, Germany"], ["Pariss","Paris, France"], ["Lodnon","London, United Kingdom"], ["Germny","Germany"]] as const) {
     expect(searchPlaces(typed, names), typed).toEqual([]);
-    expect(nearestPlace(typed, names)?.name, typed).toBe(name);
+    expect(nearestPlace(typed)?.name, typed).toBe(name);
   }
-  for (const word of ["oik", "tariffs", "Lnodno"]) expect(nearestPlace(word, names), word).toBeNull();
+  for (const word of ["oik", "tariffs", "Lnodno"]) expect(nearestPlace(word), word).toBeNull();
+});
+
+test("a real place that is not in the list gets no other place offered", () => {
+  // Each is one letter from a listed place, or from its name in another language.
+  for (const word of ["Taos", "Davos", "Okhla", "Nile", "Shap", "Hubei", "Rampur", "Greene", "Hainan", "Samaria",
+    "Charlestown", "Montpelier", "Rayleigh", "Chiang Rai", "Zhangjiang"]) expect(nearestPlace(word), word).toBeNull();
+  // One letter from Niger is a slur, so that country is never offered.
+  expect(nearestPlace("Nigerr")?.name).not.toBe("Niger");
+});
+
+test("large cities and places in the news that Natural Earth's list lacks are found", () => {
+  const latin = {cities:read("latin"), countries:new Map<string,string[]>()};
+  for (const [typed, name, longitude, latitude] of [["Cologne","Cologne, Germany",6.96,50.94], ["Köln","Cologne, Germany",6.96,50.94],
+    ["Giza","Giza, Egypt",31.21,30.01], ["Haifa","Haifa, Israel",35,32.82], ["Luhansk","Luhansk, Ukraine",39.3,48.57], ["Lugansk","Luhansk, Ukraine",39.3,48.57],
+    ["Jenin","Jenin, Palestine",35.3,32.46], ["Liverpool","Liverpool, United Kingdom",-2.99,53.41], ["Yokohama","Yokohama, Japan",139.64,35.44],
+    ["Rafah","Rafah, Palestine",34.25,31.29], ["Lodz","Łódź, Poland",19.46,51.76]] as const) {
+    const [first] = searchPlaces(typed, latin);
+    expect(first, typed).toMatchObject({name, exact:true});
+    expect(Math.abs((first?.longitude ?? 0) - longitude), typed).toBeLessThan(0.1);
+    expect(Math.abs((first?.latitude ?? 0) - latitude), typed).toBeLessThan(0.1);
+  }
+  for (const [script, typed, name] of [["hebrew","חיפה","Haifa, Israel"], ["arabic","رفح","Rafah, Palestine"], ["cyrillic","Луганськ","Luhansk, Ukraine"], ["han","横浜","Yokohama, Japan"]] as const) {
+    expect(searchPlaces(typed, {cities:read(script), countries:new Map<string,string[]>()})[0], typed).toMatchObject({name, exact:true});
+  }
+  for (const word of ["nice", "mobile", "van", "split", "cork", "flint", "providence"]) {
+    expect(searchPlaces(word)[0], word).toMatchObject({exact:false});
+    expect(searchPlaces(word)[0]?.name.toLowerCase(), word).toMatch(new RegExp("^" + word + ", "));
+  }
 });
 
 test("two cities with one name in one country show their province", () => {
-  expect(searchPlaces("suzhou").map(place => place.name)).toEqual(["Suzhou, Anhui, China", "Suzhou, Jiangsu, China"]);
+  // The larger one, in Jiangsu, comes first.
+  expect(searchPlaces("suzhou").map(place => place.name)).toEqual(["Suzhou, Jiangsu, China", "Suzhou, Anhui, China"]);
   expect(searchPlaces("niamey").map(place => place.name)).toEqual(["Niamey, Niger"]);
   expect(searchPlaces("maradi")[0]?.name).toBe("Maradi, Niger");
 });
@@ -139,6 +168,6 @@ test("a country can follow the city, and its own names lead to it", () => {
 test("each script's file has one row per city and stays small", () => {
   for (const script of scripts) {
     expect(read(script), script).toHaveLength(index.name.length);
-    expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(24_000);
+    expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(28_000);
   }
 });

@@ -33,7 +33,7 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   }, [text]);
   const places = useMemo(() => searchPlaces(text,names), [text,names]);
   // Enter never uses a guess. It waits for the other spellings, one of which may be what was typed.
-  const guess = useMemo(() => !places.length && names ? nearestPlace(text,names) : null, [places,text,names]);
+  const guess = useMemo(() => !places.length && names ? nearestPlace(text) : null, [places,text,names]);
   const destination = places[0]?.exact ? places[0] : null;
   function choosePlace(place: {longitude:number;latitude:number}) {
     goToPlace(place.longitude,place.latitude); done();

@@ -1,5 +1,8 @@
 """Build the offline reader index from Natural Earth v5.1.2 populated places (1:50m).
 
+more-places.json, beside this file, adds large cities and places in the news that the 1:50m list
+lacks. Each row names the Wikidata item (CC0) that its coordinate and other spellings come from.
+
 Writes src/globe/place-index.json, and one file of other spellings for each script in
 public/place-names/. The search box loads such a file only when someone types in that script.
 
@@ -9,6 +12,7 @@ Usage: python3 apps/web/scripts/gen-places.py /path/to/ne_50m_populated_places.g
 
 import hashlib
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -64,8 +68,15 @@ SCRIPTS = {
     "BENGALI": "bengali",
 }
 # Spellings that are everyday English words. Someone who types one means the word.
-ORDINARY = {"barrow", "bose", "brack", "canton", "caza", "palmer", "pristine", "valence"}
+ORDINARY = {
+    *("bale", "barrow", "bose", "brack", "canton", "caza", "grenade", "humus", "luck", "palmer"),
+    *("pristine", "rest", "valence"),
+}
 
+# Natural Earth counts more people in the smaller Suzhou, in Anhui. People mean the one in Jiangsu.
+SMALLER = {("Suzhou", "Anhui"): ("Suzhou", "Jiangsu")}
+# Natural Earth puts Prague in Chicago's time zone.
+ZONES = {("Prague", "Czechia"): "Europe/Prague"}
 # Natural Earth gives this city in Niger its capital's English name. Its other names say Maradi.
 RENAMED = {(7.096, 13.492): "Maradi"}
 # Everyday spellings that Natural Earth lacks, or has only in a longer form such as "תל אביב-יפו".
@@ -134,15 +145,48 @@ for feature in json.loads(source)["features"]:
             row["ADM0NAME"],
             round(row["LONGITUDE"], 3),
             round(row["LATITUDE"], 3),
-            row["TIMEZONE"] or "",
+            ZONES.get((row["NAME_EN"], row["ADM0NAME"])) or row["TIMEZONE"] or "",
             row["ADM0CAP"],
             # Natural Earth has no code for Kosovo or Somaliland. Browsers know Kosovo as XK.
             {"Kosovo": "XK", "Somaliland": ""}.get(row["ADM0NAME"], row["ISO_A2"]),
             row,
         )
     )
+people = {(name, row["ADM1NAME"]): count for count, name, *_, row in places}
+places = [
+    (
+        people[SMALLER[key]] - 1 if (key := (name, rest[-1]["ADM1NAME"])) in SMALLER else count,
+        name,
+        *rest,
+    )
+    for count, name, *rest in places
+]
 # Population order gives ambiguous searches their most likely first match.
 places.sort(key=lambda row: (-row[0], row[1], row[2]))
+
+
+def zone_near(country, longitude, latitude):
+    """The time zone of the closest Natural Earth city in the same country."""
+
+    def distance(place):
+        across = (place[3] - longitude) * math.cos(math.radians(latitude))
+        return across**2 + (place[4] - latitude) ** 2
+
+    closest = min((place for place in known if place[2] == country), key=distance)
+    return closest[5], closest[7]
+
+
+# The added cities follow in the order of their table, so no Natural Earth city moves.
+known = tuple(places)
+taken_names = {(place[1], place[2]) for place in known}
+for city in json.loads((Path(__file__).parent / "more-places.json").read_text()):
+    if (city["name"], city["country"]) in taken_names:
+        raise SystemExit(f"{city['name']} is already in Natural Earth's list")
+    zone, code = zone_near(city["country"], city["longitude"], city["latitude"])
+    row = dict.fromkeys(OTHER_NAMES) | {"NAMEALT": "|".join(city["names"]), "ADM1NAME": None}
+    places.append(
+        (0, city["name"], city["country"], city["longitude"], city["latitude"], zone, 0, code, row)
+    )
 output = Path(__file__).resolve().parents[1] / "src/globe/place-index.json"
 # Cities often share both their country and time zone. Store each pair once.
 regions = {}

@@ -28,7 +28,14 @@ export interface PlaceHit extends Place {
 // Small places whose whole name is an everyday English word or a first name. Someone who types one
 // usually means the word, so the place is listed but Enter searches the headlines.
 const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "helena", "karma", "katherine", "leticia",
-  "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria"]);
+  "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria",
+  "cork", "flint", "ganja", "hue", "mobile", "nice", "providence", "split", "tamale", "tyre", "van"]);
+
+// Real places that the list lacks and that are one letter from a listed one. Nobody mistyped them.
+const elsewhere = new Set(["armadale", "badung", "bandon", "castres", "changdu", "charlestown", "chiang rai", "chitra",
+  "constantia", "frankfort", "georgina", "hainan", "huadian", "katanga", "khanpur", "malabon", "mendota", "milwaukie",
+  "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "palamu", "petrolia", "rayleigh", "samaria",
+  "stawley", "taian", "whitehouse", "yunyang", "yuyang", "zhangjiang"]);
 
 // Persian and Urdu keyboards have their own kaf, yeh and heh.
 const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe",
@@ -102,25 +109,30 @@ export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit
 }
 
 /** One letter wrong, missing, extra, or swapped with the next. */
-function oneSlip(a: string, b: string): boolean {
-  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+function oneSlip(typed: string, name: string): boolean {
+  if (typed === name || Math.abs(typed.length - name.length) > 1) return false;
+  const shorter = Math.min(typed.length, name.length);
   let start = 0, end = 0;
-  while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
-  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++;
-  const left = a.slice(start, a.length - end), right = b.slice(start, b.length - end);
-  return (left.length <= 1 && right.length <= 1) || (left.length === 2 && left === [...right].reverse().join(""));
+  while (start < shorter && typed[start] === name[start]) start++;
+  while (end < shorter - start && typed.at(-1 - end) === name.at(-1 - end)) end++;
+  const left = typed.slice(start, typed.length - end), right = name.slice(start, name.length - end);
+  // Two real names often differ in one letter (Hubei and Hubli), so a changed letter needs a longer word.
+  if (left.length === 1 && right.length === 1) return typed.length >= 7;
+  return left.length + right.length === 1 || (left.length === 2 && left === [...right].reverse().join(""));
 }
 
-/** The largest place whose name is one slip away, for a search that found none. */
-export function nearestPlace(input: string, names: PlaceNames): Place | null {
+/** The largest place whose English name is one slip away, for a search that found none. A wrong place is
+ * worse than none, so the first letter has to agree, short words get no answer, and names in other
+ * languages do not count: "Cologne" is one letter from the French name of Poland. */
+export function nearestPlace(input: string): Place | null {
   const term = fold(input);
-  if (term.length < 4) return null;
-  const other = foldedNames(names);
-  const near = (keys: readonly string[]) => keys.some(key => key.length > 3 && oneSlip(term, key));
+  if (term.length < 5 || elsewhere.has(term)) return null;
+  // Niger is one letter from a slur, and a guess must not answer that.
+  const near = (key: string) => key !== "niger" && key[0] === term[0] && Math.max(key.length, term.length) >= 6 && oneSlip(term, key);
   for (const [i, city] of cities.entries()) {
     const key = cityKeys[i];
-    if (key && near([key.name, ...other.cities[i] ?? []])) return display(city);
-    if (key && city[5] && near([key.country, ...other.countries.get(city[1]) ?? []])) return {name:city[1], longitude:city[2], latitude:city[3]};
+    if (key && near(key.name)) return display(city);
+    if (key && city[5] && near(key.country)) return {name:city[1], longitude:city[2], latitude:city[3]};
   }
   return null;
 }
