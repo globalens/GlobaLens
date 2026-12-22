@@ -142,7 +142,7 @@ test.describe("with motion", () => {
     const answers = () => page.evaluate(() => (window as unknown as {__answers:string[]}).__answers);
     await openMap(page, "/?ll=20,30&r=1500");
     const ring = page.locator("[data-lens-ring]");
-    const line = () => ring.evaluate(element => Number(getComputedStyle(element, "::before").scale.replace("none", "1")));
+    const line = () => ring.evaluate(element => Number(getComputedStyle(element, "::after").scale.replace("none", "1")));
     await expect.poll(line).toBe(1);
     const box = await ring.boundingBox();
     await expect.poll(answers).toHaveLength(1);
@@ -173,12 +173,35 @@ test.describe("with motion", () => {
   });
 });
 
+test("the ring's line lies exactly on the circle it counts, at all three sizes", async ({page}, info) => {
+  test.skip(info.project.name !== "desktop", "the test sets its own sizes");
+  for (const [width, height] of [[390, 844], [1440, 900], [2560, 1080]] as const) {
+    await page.setViewportSize({width, height});
+    await openMap(page, "/?ll=20,30&r=600");
+    const drawn = await page.locator("[data-lens-ring]").evaluate(element => {
+      const px = Number.parseFloat;
+      const lines = ["::before", "::after"].map(part => getComputedStyle(element, part)).filter(style => px(style.borderTopWidth) > 0);
+      const box = getComputedStyle(element);
+      return {
+        ring: {top:0, left:0, width:px(box.width), height:px(box.height), scale:"none"},
+        lines: lines.map(style => {
+          const border = style.boxSizing === "border-box" ? 0 : 2 * px(style.borderTopWidth);
+          return {top:px(style.top), left:px(style.left), width:px(style.width) + border, height:px(style.height) + border, scale:style.scale};
+        }),
+      };
+    });
+    expect(drawn.ring.width).toBeGreaterThan(100);
+    expect(drawn.lines, `${width}×${height}`).toEqual([drawn.ring]);
+  }
+});
+
 test("reduced motion cuts straight to a search result", async ({page}) => {
   await watchCamera(page);
   await openMap(page, "/?ll=20,30&r=900");
   const before = (await trail(page)).length;
   await searchTokyo(page);
-  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+  // The trail is noted once a frame, so wait for its last step rather than for the label.
+  await expect.poll(async () => (await trail(page)).at(-1)?.radius).toBe("≈ 150 km");
   expect((await trail(page)).length - before).toBe(1);
 });
 

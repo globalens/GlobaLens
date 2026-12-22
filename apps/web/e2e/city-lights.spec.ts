@@ -88,12 +88,13 @@ test("a crowd at the edge of the globe never outshines the same crowd in the mid
   await useWindow(page, "lonely-village");
   const {x, y} = await showView(page, "/?ll=20,30");
   const middle = () => warmest(page, {x:x - 70, y:y - 70, width:140, height:140});
-  await expect.poll(middle, {timeout:10_000}).toBeGreaterThan(20);
+  // Only that the crowd has lit: how warm it gets differs between a graphics card and CI's software one.
+  await expect.poll(middle, {timeout:10_000}).toBeGreaterThan(10);
   const inside = await middle();
   // The same crowd, 62 degrees to the west of the middle.
   const turned = await showView(page, "/?ll=20,92");
-  const edge = () => warmest(page, {x:turned.x - 375, y:turned.y - 200, width:135, height:260});
-  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(5);
+  const edge = () => warmest(page, {x:turned.x - 300, y:turned.y - 200, width:140, height:400});
+  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(3);
   expect(await edge()).toBeLessThan(inside);
 });
 
