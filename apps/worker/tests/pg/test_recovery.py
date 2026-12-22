@@ -220,6 +220,28 @@ def test_a_file_that_came_late_after_the_newest_backup_is_looked_for_again(
     assert states[(EN.value, node.start + Q)] == "listed"
 
 
+def test_a_backup_made_just_before_a_commit_does_not_hide_that_pass(node: Node, key: Path) -> None:
+    """The backup has the number of the pass that `now.json` names, and not what it published."""
+    node.publish(0)
+    for stream in Stream:
+        node.load(stream, node.start + Q)
+    with node.connect_worker() as conn:
+        plane = dataplane.DataPlane(dataplane.lake_reader(node.store.get))
+        steps = publish.run_pass(conn, node.store, plane)
+        while next(steps).point is not publish.Point.COMMIT:
+            pass
+        settings = backed_up(node, key)
+        with pytest.raises(StopIteration) as done:
+            next(steps)
+        assert done.value.value.outcome is Outcome.PUBLISHED
+    before = [(r["stream"], r["stamp"], r["state"], r["seq"]) for r in node.table("interval")]
+    node.lose_the_database()
+    guard = node.guard("publish", **settings)
+    assert guard.returncode == 0 and "from the backup of" in guard.stderr, guard.stderr
+    after = [(r["stream"], r["stamp"], r["state"], r["seq"]) for r in node.table("interval")]
+    assert after == before
+
+
 def test_a_backup_that_cannot_be_read_gives_way_to_an_older_one(node: Node, key: Path) -> None:
     node.publish(0)
     settings = backed_up(node, key)

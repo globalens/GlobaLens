@@ -45,8 +45,8 @@ must be short, automatic and tested on every change.
    becomes the newest backup. Columns are named, so a backup from before a migration that adds one
    still loads.
 3. **Recovery.** When the guard finds the ledger behind `now.json`, and only for `publish`, it
-   rebuilds it in one transaction: load the newest backup, then add the passes since from the
-   journal. If a backup cannot be read or does not fit, the transaction is undone and an older one is
+   rebuilds it in one transaction: load the newest backup, then add every pass
+   it had not finished from the journal. If a backup cannot be read or does not fit, the transaction is undone and an older one is
    tried, up to seven, and then the journal alone. If nothing fits, the ledger is left as it was and
    the guard refuses, as before. The other services wait until it has worked.
 4. **What was on its way** when the database was lost is listed again: every quarter hour between the

@@ -36,7 +36,9 @@ from worker.ledger import fence
 from worker.ledger.fence import Connection, Listing
 from worker.manifest import Now, dump, time_text
 
-__all__ = ["Broken", "Replayed", "behind", "compaction_hour", "entry", "relist", "replay"]
+__all__ = [
+    "Broken", "Replayed", "behind", "compaction_hour", "entry", "lacks", "relist", "replay",
+]  # fmt: skip
 
 VERSION = 1
 
@@ -181,6 +183,18 @@ def behind(conn: Connection, visible: int) -> bool:
     return bool(visible > row[0])
 
 
+def lacks(conn: Connection, visible: int) -> bool:
+    """True if this ledger has not finished the pass that the public pointer names.
+
+    For a ledger that was just restored. It may hold that pass's number and not what it published:
+    a backup can be made between the write of `now.json` and the commit. A ledger that lost nothing
+    looks the same after a crash there, and its next pass publishes those rows again, so the guard
+    asks `behind`.
+    """
+    last = _last(conn)
+    return last is None or last[0] < visible
+
+
 def _read(get: Get, key: str) -> dict[str, Any]:
     data = get(f"cdn/{key}")
     if data is None:
@@ -229,8 +243,8 @@ def replay(conn: Connection, get: Get, visible: Now) -> Replayed:
     The caller has opened a transaction, holds publish.LOCK and publish.SERIAL in it, and rolls it
     back if this raises Broken.
     """
-    if not behind(conn, visible.seq):
-        raise Broken("the ledger is not behind the public pointer")
+    if not lacks(conn, visible.seq):
+        raise Broken("the ledger has the pass that now.json names")
     passes = intervals = 0
     for key, record in _missing(get, visible, _last(conn)):
         passes += 1

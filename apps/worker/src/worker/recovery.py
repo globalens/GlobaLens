@@ -73,7 +73,7 @@ def _attempt(conn: Connection, store: ObjectStore, data: bytes | None) -> str | 
             source = f"the backup of {header.taken_at} (pass {header.last_seq})"
         elif _empty(conn):
             source = "no backup"
-        if journal.behind(conn, visible.seq):
+        if journal.lacks(conn, visible.seq):
             added = journal.replay(conn, store.get, visible)
         else:
             added = journal.Replayed(0, 0)

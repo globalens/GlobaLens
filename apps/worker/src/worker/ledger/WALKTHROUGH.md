@@ -517,8 +517,14 @@ that an older pass has published already. The caller holds one transaction, so a
 nothing behind. Entries are read one at a time, because without a backup there is one for every pass
 since the first.
 
-**`relist`** then lists the holes, after a backup with nothing to replay too: every quarter hour between the oldest and the newest known file of a stream
-that has no row and is not a known gap. The poller asks for stamps after the newest it knows, so
+**`behind` and `lacks`** ask two questions. The guard asks `behind`: is there a pass that this ledger
+never numbered? If so, it lost something. After a backup is loaded the question is `lacks`: is there a
+pass that it has not finished? A backup made between `now.json` and the commit holds the pass's number
+and not its rows. Asking `behind` there would skip the journal, and those rows would be published a
+second time under another number.
+
+**`relist`** then lists the holes, after a backup with nothing to replay too: every quarter hour
+between the oldest and the newest known file of a stream that has no row and is not a known gap. The poller asks for stamps after the newest it knows, so
 these would be lost. They are listed without size or checksum, and the poller completes such a row
 when it next sees the listing (`fence.enlist`).
 
@@ -608,7 +614,7 @@ the next pass.
 | `tests/pg/test_histories.py` | The property test, below |
 | `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
 | `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result |
-| `tests/pg/test_recovery.py` | A database that was lost, through the role guard as a process: an older backup and the journal, a damaged newest backup, no backup, an older copy, another history, a broken chain |
+| `tests/pg/test_recovery.py` | A database that was lost, through the role guard as a process: an older backup and the journal, a backup made just before a commit, a damaged newest backup, no backup, an older copy, another history, a broken chain |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.
