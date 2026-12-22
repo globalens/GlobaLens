@@ -8,7 +8,7 @@ async function type(page: Page, text: string) {
   await page.getByRole("searchbox").fill(text);
 }
 
-for (const word of ["war", "oil", "ai"]) {
+for (const word of ["war", "oil", "ai", "orange", "mary", "island"]) {
   test(`Enter on "${word}" searches headlines and does not move the globe`, async ({ page }) => {
     await page.goto("/?ll=20,30");
     await type(page, word);
@@ -70,4 +70,13 @@ test("a topic with nothing in this area can be searched worldwide from the list"
   await page.getByRole("region", { name: "Headlines in the Lens" }).getByRole("button", { name: /Search worldwide/ }).click();
   await expect(page.getByRole("searchbox")).toHaveValue("nothing-like-this");
   await expect(page.getByText("No matching city headlines in this edition.")).toBeVisible();
+});
+
+test("requests carry only the site's name, never the words in the address", async ({ page }) => {
+  await page.goto("/?ll=20,30&q=secretword");
+  const names = page.waitForRequest("**/place-names/arabic.json");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("searchbox").fill("القاهرة");
+  const { referer } = await (await names).allHeaders();
+  expect(referer).toBe(new URL("/", page.url()).href);
 });

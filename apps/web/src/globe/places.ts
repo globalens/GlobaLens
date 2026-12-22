@@ -24,6 +24,11 @@ export interface PlaceHit extends Place {
   exact: boolean;
 }
 
+// Small places whose whole name is an everyday English word or a first name. Someone who types one
+// usually means the word, so the place is listed but Enter searches the headlines.
+const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "helena", "karma", "katherine", "leticia",
+  "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria"]);
+
 const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe"};
 /** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay. */
 export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{sc=Zinh}\p{Mn}]/gu,
@@ -53,6 +58,7 @@ function foldedNames(names: PlaceNames) {
 export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit[] {
   const term = fold(input);
   if (!term) return [];
+  const isWord = everyday.has(term) && input.trim().toLowerCase() === term;
   const other = names && foldedNames(names);
   const found: {place: PlaceHit; rank: number}[] = [];
   const countries = new Set<string>();
@@ -79,7 +85,7 @@ export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit
     else if (rank !== null) {
       // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
       const shown = rankOf([key.name]) === null ? 0.75 : 0.5;
-      found.push({place: {...display(city), exact: rank === 0}, rank: rank === 0 ? 0 : rank + shown});
+      found.push({place: {...display(city), exact: rank === 0 && !isWord}, rank: rank === 0 ? 0 : rank + shown});
     }
     else if (rankOf([key.country]) !== null || (term.includes(" ") && (key.name + " " + key.country).startsWith(term))) {
       found.push({place: {...display(city), exact: false}, rank: 3});

@@ -60,6 +60,26 @@ test("words that are not a place name never answer as one", () => {
   expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India"]);
 });
 
+test("a small place whose name is an everyday word is listed, but Enter does not go there", () => {
+  for (const [word, name] of [["orange","Orange, Australia"], ["mary","Mary, Turkmenistan"], ["male","Malé, Maldives"], ["troll","Troll, Antarctica"]] as const) {
+    const [first] = searchPlaces(word);
+    expect(first, word).toMatchObject({name, exact:false});
+  }
+  // Its own accent, its country, or a place people do mean by the word still goes there.
+  expect(searchPlaces("Malé")[0]).toMatchObject({name:"Malé, Maldives", exact:true});
+  expect(searchPlaces("Orange, Australia")[0]).toMatchObject({name:"Orange, Australia", exact:true});
+  for (const word of ["turkey", "phoenix", "chad"]) expect(searchPlaces(word)[0]?.exact, word).toBe(true);
+});
+
+test("vowel signs count in Hindi and Bengali names", () => {
+  // Each wrong word differs from the city beside it only in its vowel signs.
+  for (const [script, right, wrong] of [["devanagari","दिल्ली","दुल्ला"], ["bengali","মুম্বই","মম্বই"]] as const) {
+    const names = {cities:read(script), countries:new Map<string,string[]>()};
+    expect(searchPlaces(right, names)[0]?.exact, right).toBe(true);
+    expect(searchPlaces(wrong, names), wrong).toEqual([]);
+  }
+});
+
 test("a city answers to its old, foreign and native spellings", () => {
   for (const [script, typed, name] of [
     ["latin","kiev","Kyiv, Ukraine"], ["latin","Moskau","Moscow, Russia"], ["cyrillic","Київ","Kyiv, Ukraine"],

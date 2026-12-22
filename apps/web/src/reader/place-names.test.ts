@@ -16,3 +16,23 @@ test("a place answers to the spelling typed, from the one file for its script", 
   }
   expect(read.mock.calls.map(([path]) => path)).toEqual(["/place-names/latin.json","/place-names/han.json","/place-names/arabic.json"]);
 });
+
+test("foreign country names that are everyday English words do not answer", async () => {
+  vi.stubGlobal("fetch",vi.fn<typeof fetch>(async path =>
+    new Response(readFileSync(new URL("../../public" + String(path), import.meta.url)))));
+  for (const word of ["island","grenade","swiss","chili","suede"]) {
+    expect(searchPlaces(word,await placeNames(word)).filter(place => place.exact),word).toEqual([]);
+  }
+});
+
+test("a file that failed is asked for again", async () => {
+  vi.resetModules();
+  const {placeNames:fresh} = await import("./place-names");
+  const read = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockImplementation(async path => new Response(readFileSync(new URL("../../public" + String(path), import.meta.url))));
+  vi.stubGlobal("fetch",read);
+  await expect(fresh("東京")).rejects.toThrow("offline");
+  expect(searchPlaces("東京",await fresh("東京"))[0]).toMatchObject({name:"Tokyo, Japan",exact:true});
+  expect(read).toHaveBeenCalledTimes(2);
+});
