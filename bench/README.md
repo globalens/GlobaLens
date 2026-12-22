@@ -7,6 +7,7 @@ Benchmark and measurement scripts. A number in `metrics/ledger.jsonl` is produce
 |---|---|---|
 | `smoke.py` | `bench:smoke` | Nothing: a placeholder that proves the wiring |
 | `parse_bench.py` | `bench:parse` | Rows per second of `packages/gdelt` on one core, from unzipped bytes to lean rows |
+| `feed_lateness.py` | `bench:feed-lateness` | How old GDELT's newest GKG file ever gets before the next one is up, from response headers alone; it sets the limit of the stopped-feed alarm |
 
 `mise run bench:parse` on its own runs on synthetic rows, which shows that the benchmark
 works and is not a result. For a result, give it real GKG files and, to record it, the ledger:

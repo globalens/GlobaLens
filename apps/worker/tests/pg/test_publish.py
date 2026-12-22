@@ -18,7 +18,7 @@ import psycopg
 import pytest
 from gdelt import Stream, parse_gkg
 from psycopg.rows import dict_row
-from worker import dataplane, lake, manifest, publisher
+from worker import dataplane, freshness, lake, manifest, publisher
 from worker.dataplane import NOW_KEY, DataPlane, Interval, Plan, Put
 from worker.ledger import keys, publish
 from worker.ledger.publish import Outcome, Point
@@ -678,25 +678,95 @@ def test_a_second_publisher_process_exits_with_its_own_status(
     assert status == publisher.EXIT_LOCKED
 
 
-def test_the_process_publishes_pings_after_each_commit_and_stops_when_told(
-    connect: Callable[[], Connection], world: World, row: ReadRow
-) -> None:
-    world.load(EN, HOUR, at=HOUR - timedelta(hours=1))  # long since loaded: ready on its own
-    stop = threading.Event()
-    pings: list[str | None] = []
+class StopAtFirstWait(threading.Event):
+    """Ends `serve` the first time it has nothing left to do."""
 
-    def pinger(url: str | None) -> bool:
-        pings.append(url)
-        stop.set()  # one pass is enough
+    def wait(self, timeout: float | None = None) -> bool:
+        self.set()
+        return True
+
+
+def newest_stamp() -> datetime:
+    """The quarter hour the real clock is in: `serve` runs on the database's own time."""
+    now = datetime.now(UTC)
+    return now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+
+
+def serve_until_idle(conn: Connection, world: World) -> list[tuple[str | None, str | None]]:
+    pings: list[tuple[str | None, str | None]] = []
+
+    def pinger(url: str | None, failure: str | None = None) -> bool:
+        pings.append((url, failure))
         return True
 
     status = publisher.serve(
-        connect(), world.store, stop, healthcheck_url="https://hc.test/x", pinger=pinger
+        conn, world.store, StopAtFirstWait(), healthcheck_url="https://hc.test/x", pinger=pinger
     )
     assert status == 0
-    assert pings == ["https://hc.test/x"]
-    assert row(EN, HOUR)["state"] == "published"
+    return pings
+
+
+def test_the_process_publishes_and_pings_while_both_streams_are_fresh(
+    connect: Callable[[], Connection], world: World, row: ReadRow
+) -> None:
+    stamp = newest_stamp()
+    for stream in Stream:
+        world.load(stream, stamp, at=stamp)
+    pings = serve_until_idle(connect(), world)
+    assert pings == [("https://hc.test/x", None)]
+    assert row(EN, stamp)["state"] == "published"
     assert NOW_KEY in world.store.objects
+
+
+@pytest.mark.parametrize("stopped", [(EN,), (TR,), (EN, TR)])
+def test_a_commit_does_not_report_health_while_a_stream_has_stopped(
+    connect: Callable[[], Connection], world: World, stopped: tuple[Stream, ...]
+) -> None:
+    """The dead-man switch used to be fed by any committed pass, so the hourly tidy-up passes
+    kept it quiet for a day after the last file."""
+    for stream in Stream:
+        age = timedelta(hours=2) if stream in stopped else timedelta(0)
+        world.load(stream, newest_stamp() - age, at=newest_stamp() - timedelta(hours=1))
+    pings = serve_until_idle(connect(), world)
+    assert NOW_KEY in world.store.objects, "the pass itself committed"
+    assert ("https://hc.test/x", None) not in pings
+
+
+def test_freshness_reads_the_newest_published_and_the_newest_listed_stamp(
+    conn: Connection, world: World
+) -> None:
+    empty = freshness.read(conn)
+    assert [(s.stream, s.published, s.listed) for s in empty] == [
+        (EN, None, None),
+        (TR, None, None),
+    ]
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    world.now = HOUR + 5 * MINUTE
+    assert world.run(conn).outcome is Outcome.PUBLISHED
+    world.load(EN, HOUR + Q)  # loaded, not published
+    world.set_state(TR, HOUR + 2 * Q, "listed")
+    read = freshness.read(conn)
+    assert [(s.stream, s.published, s.listed) for s in read] == [
+        (EN, HOUR, HOUR + Q),
+        (TR, HOUR, HOUR + 2 * Q),
+    ]
+    assert abs(read[0].now - datetime.now(UTC)) < timedelta(minutes=5)
+
+
+def test_a_publisher_whose_passes_all_fail_still_reports_the_stopped_streams(
+    connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> publish.Result:
+        raise LookupError("a lake file is missing")
+
+    monkeypatch.setattr(publish, "run", broken)
+    monkeypatch.setattr(freshness, "SETTLE", 0.0)
+    world.set_state(EN, newest_stamp(), "listed")
+    ((url, failure),) = serve_until_idle(connect(), world)
+    assert url == "https://hc.test/x"
+    assert failure is not None and "english: nothing is published" in failure
+    assert "stuck on this node" in failure and "translated" in failure
 
 
 def test_the_process_stops_when_another_publisher_overtakes_it(

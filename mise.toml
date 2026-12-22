@@ -107,6 +107,11 @@ description = "The data plane's bytes and R2 writes against the P1 budgets: `mea
 depends = ["install"]
 run = "uv run --no-sync python bench/data_plane.py"
 
+[tasks."bench:feed-lateness"]
+description = "How late GDELT put its GKG files up over the last days, from response headers alone: the evidence behind the stopped-feed alarm. Arguments after --."
+depends = ["install"]
+run = "uv run --no-sync python bench/feed_lateness.py"
+
 [tasks."bench:lens-selection"]
 description = "Browser timing of the typed Lens selection and dedicated worker on a frozen publisher window"
 run = "node bench/lens-selection.mjs"
