@@ -95,6 +95,12 @@ export function localityMatcher(city: string, country: string): (text: string) =
   };
 }
 
+/** Every name that a list's headlines can have because of where they are, not because of what happened:
+ * the city's, its country's, and those of the country's states, in the spellings known here. */
+export const placeNames = (place: string, country: string) => [...spellings(place, country), ...spellings(country, country),
+  // Without the abbreviations: "Miss." and "Ill." are words too.
+  ...(subdivisions[country] ?? []).filter(name => /\p{Ll}{3}/u.test(name) && !name.endsWith("."))];
+
 // "In Georgia" in an English headline is far likelier the American state, so it proves nothing for Tbilisi.
 const ambiguousCountries = new Set(["Georgia"]);
 
@@ -104,7 +110,7 @@ export async function localityForCap(cap: LensCap) {
   const degrees = 180 / Math.PI;
   const radius = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(cap.chordSquared) / 2));
   const place = nearbyCity(Math.atan2(y,x) * degrees, Math.atan2(z,Math.hypot(x,y)) * degrees, Math.min(radius,28));
-  return place ? {names:[...spellings(place.city, place.country), ...spellings(place.country, place.country)],
+  return place ? {names:placeNames(place.city, place.country),
     city:localityMatcher(place.city, place.country),
     country:ambiguousCountries.has(place.country) ? undefined : localityMatcher(place.country, place.country)} : undefined;
 }

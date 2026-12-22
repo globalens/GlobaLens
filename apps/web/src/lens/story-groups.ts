@@ -43,6 +43,25 @@ const MANY_OUTLETS = 10;
 
 interface Told { shown: number }
 
+/** Frequent words that stand beside another word each time, so that no second word is in half of
+ * their headlines. A place's name does that, in a spelling the site doesn't know. An event's own word
+ * brings others along, even when it is the name of the person it happened to. */
+function loneWords(rows: readonly {marks: readonly string[]; outlet: string}[], usedBy: ReadonlyMap<string, ReadonlySet<string>>): Set<string> {
+  const often = Math.max(4, new Set(rows.map(row => row.outlet)).size / 6);
+  const lone = new Set<string>();
+  for (const [mark, users] of usedBy) {
+    if (users.size < often) continue;
+    const beside = new Map<string, number>();
+    let headlines = 0;
+    for (const {marks} of rows) if (marks.includes(mark)) {
+      headlines++;
+      for (const other of marks) if (other !== mark) beside.set(other, (beside.get(other) ?? 0) + 1);
+    }
+    if (Math.max(0, ...beside.values()) < headlines / 2) lone.add(mark);
+  }
+  return lone;
+}
+
 /** The event each row tells, as far as its words show it. */
 function eventsOf(rows: readonly {marks: readonly string[]; outlet: string; outlets: number}[]): Told[] {
   // Counted by outlet, because one outlet can put its own name in every title.
@@ -51,15 +70,17 @@ function eventsOf(rows: readonly {marks: readonly string[]; outlet: string; outl
     const users = usedBy.get(mark);
     if (users) users.add(outlet); else usedBy.set(mark, new Set([outlet]));
   }
-  const sizes = rows.map(({marks}) => marks.reduce((sum,mark) => sum + markWeight(mark), 0));
+  const lone = loneWords(rows, usedBy);
+  const weigh = (mark: string) => lone.has(mark) ? markWeight(mark) / 2 : markWeight(mark);
+  const sizes = rows.map(({marks}) => marks.reduce((sum,mark) => sum + weigh(mark), 0));
   const events: Told[] = [];
   const byMark = new Map<string, number[]>();
   rows.forEach(({marks, outlets}, row) => {
     const shared = new Map<number, {all: number; often: number}>();
     for (const mark of marks) {
       const others = byMark.get(mark);
-      const weight = markWeight(mark);
-      const often = (usedBy.get(mark)?.size ?? 0) >= 3 ? weight : 0;
+      const weight = weigh(mark);
+      const often = Number(weight === 1 && (usedBy.get(mark)?.size ?? 0) >= 3);
       for (const other of others ?? []) {
         const have = shared.get(other) ?? {all:0, often:0};
         have.all += weight;
@@ -72,8 +93,9 @@ function eventsOf(rows: readonly {marks: readonly string[]; outlet: string; outl
     let best = 0;
     for (const [other, {all, often}] of shared) {
       const alike = sameEvent(all, Math.min(sizes[row] as number, sizes[other] as number));
-      // Two words that keep returning in this list are its big event. That is a weaker sign, so it
-      // can't hold back a story that many outlets carry.
+      // Two words that keep returning in this list are its big event. That is a weaker sign: a word
+      // that returns alone or a pair of characters doesn't give it, and it can't hold back a story
+      // that many outlets carry.
       const score = alike ? 100 + all : often >= 2 && outlets < MANY_OUTLETS ? all : 0;
       if (score > best) [best, event] = [score, events[other]];
     }

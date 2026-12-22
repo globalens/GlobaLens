@@ -416,6 +416,33 @@ test("the place's own name makes no event", () => {
   expect(order()).not.toEqual(titles);
 });
 
+test("a name the site doesn't know makes no event, however many headlines have it", () => {
+  // The site knows the town in Latin letters only. Here its name stands beside different words each time.
+  const ru = LANGS.findIndex(lang => lang.tag === "ru");
+  const town = ["В Эллерийской области подорожали паромы до островов", "Музей маяка в Эллерийской области открыл башню", "Хор Эллерийской области победил на северном конкурсе",
+    "Музей гавани в Эллерийской области закрыли на ремонт", "Паромы Эллери встали из-за дождя", "Хор и трамвай Эллери сняли в кино", "Паромы и трамвай Эллери подешевели"];
+  const rest = ["Пекари предупредили о нехватке муки", "Дождь перенёс финал гребцов", "Библиотека выдаёт телескопы", "Шахматная школа переехала на мельницу",
+    "Пасечники собрали рекордный урожай"];
+  expect(listed([...town, ...rest],ru).ranked(undefined,["ru"]).map(row => row.title)).toEqual([...town, ...rest]);
+});
+
+test("the filler words of every language make no event", () => {
+  // Two of these words together would tell an event if they counted.
+  const id = LANGS.findIndex(lang => lang.tag === "id");
+  const filler = ["Feri baru dengan harga murah untuk pelajar", "Mercusuar dibuka dengan pesta untuk warga", "Paduan suara berlatih dengan guru untuk lomba",
+    "Tukang roti bekerja dengan tepung untuk pasar"];
+  const rest = ["Trem mencapai pelabuhan", "Hujan menunda balap dayung", "Perpustakaan meminjamkan teleskop", "Sekolah catur pindah gedung", "Peternak lebah panen besar"];
+  expect(listed([...filler, ...rest],id).ranked(undefined,["id"]).map(row => row.title)).toEqual([...filler, ...rest]);
+});
+
+test("a big event keeps its own name, for it brings other words with it", () => {
+  // Everything the town reports that day is about one singer, whose name is in every headline.
+  const singer = ["Fans mourn singer Tobias Wrenfield at the harbour", "Singer Tobias Wrenfield dies aged 81", "Tobias Wrenfield: a singer and his harbour",
+    "Mayor remembers Tobias Wrenfield", "Why Tobias Wrenfield never left the island", "Last concert of Tobias Wrenfield shown again"];
+  const rows = listed([...singer, ...others]).ranked(undefined,["en"]).map(row => row.title);
+  expect(rows.slice(0,8).filter(title => singer.includes(title))).toHaveLength(2);
+});
+
 test("a name that one outlet puts in all its titles makes no event", () => {
   const order = (outlet: (i: number) => string) => {
     const groups = new StoryGroups();
@@ -433,4 +460,22 @@ test("an event is told apart in a language that writes no spaces", () => {
   const rest = ["渡轮票价下月上涨","灯塔博物馆重新开放","合唱团赢得北方大奖","面包师警告面粉短缺","新电车线通往港口","大雨推迟赛艇决赛","图书馆出借望远镜"];
   const rows = listed([...event, ...rest],zh).ranked(undefined,["zh"]).map(row => row.title);
   expect(rows.slice(0,8).filter(title => event.includes(title))).toHaveLength(2);
+});
+
+test("unrelated headlines in an alphabet without spaces make no event", () => {
+  const th = LANGS.findIndex(lang => lang.tag === "th");
+  const titles = ["ค่าเรือข้ามฟากขึ้นราคาเดือนหน้า", "พิพิธภัณฑ์ประภาคารเปิดหอคอย", "คณะนักร้องประสานเสียงชนะรางวัลภาคเหนือ", "ร้านขนมปังเตือนแป้งขาดตลาด",
+    "รถรางสายใหม่ถึงท่าเรือแล้ว", "ฝนตกเลื่อนการแข่งขันเรือพาย", "ห้องสมุดให้ยืมกล้องดูดาวครั้งแรก", "โรงเรียนหมากรุกย้ายไปโรงสีเก่า",
+    "คนเลี้ยงผึ้งเก็บน้ำผึ้งได้มากที่สุด", "ชาวเมืองร่วมซ่อมสะพานไม้ริมน้ำ"];
+  expect(listed(titles,th).ranked(undefined,["th"]).map(row => row.title)).toEqual(titles);
+});
+
+test("a date, a column's name or a paper's name makes no event in Japanese", () => {
+  const ja = LANGS.findIndex(lang => lang.tag === "ja");
+  const stories = ["渡し船が値上げ", "灯台の塔を公開", "合唱団に北の賞", "小麦粉が不足", "路面電車が港へ", "雨で決勝を延期", "図書館が望遠鏡を貸す", "将棋教室が水車小屋に移転",
+    "養蜂家が豊作を喜ぶ"];
+  for (const added of ["2026年11月14日 ", "週末の話題 ", "東西新聞デジタル 北浜のニュースサイト ", "Web東西北浜 "]) {
+    const titles = stories.map((title,i) => i < 5 ? added + title : title);
+    expect(listed(titles,ja).ranked(undefined,["ja"]).map(row => row.title)).toEqual(titles);
+  }
 });

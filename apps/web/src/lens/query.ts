@@ -1,4 +1,4 @@
-import {localityForCap} from "./locality";
+import {localityForCap, placeNames} from "./locality";
 import { topicMatcher } from "../reader/topic";
 import { StoryGroups, type RankedTitle } from "./story-groups";
 export type { RankedTitle } from "./story-groups";
@@ -69,6 +69,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   #initialRead = false;
   /** A country or region opened by hand, without a search word. */
   readonly #opened: boolean;
+  readonly #areaNames: readonly string[];
   #cityCap: LensCap | null;
   #locality: Awaited<ReturnType<typeof localityForCap>>;
   #group = 0;
@@ -80,6 +81,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader, sharedEntryCount = entries.length) {
     this.#cityCap = area ? null : cap;
     this.#opened = !!area && !topic.trim();
+    this.#areaNames = area?.name ? placeNames(area.name, area.name) : [];
     this.#match = topicMatcher(topic);
     this.#base = base;
     this.#cache = cache?.base === base ? cache : undefined;
@@ -250,7 +252,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       signal.throwIfAborted();
       this.#cityCap = null;
     }
-    const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country, this.#locality?.names);
+    const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country, this.#locality?.names ?? this.#areaNames);
     const rows = ranked.slice(0, target);
     this.#initialRead = true;
     this.#visible = rows.length;

@@ -171,7 +171,7 @@ export function addedWords(a: readonly string[], b: readonly string[]): number |
 }
 
 // Frequent words that say nothing about an event, in the languages with the most reports.
-const everyday = new Set(wording("the and for with from after over says said that this will have has was are not but his her its who how why what when all new one two " +
+const everyday = new Set(("the and for with from after over says said that this will have has was are not but his her its who how why what when all new one two " +
   "out off can may now get got more than about into first year years week today news live latest update updates amid could would should " +
   "been they your here there during before between while where which most best make makes made take takes back " +
   "que los las del una por con sin más para como esta este tras sobre pero desde hasta entre también dos sus fue ser " +
@@ -180,8 +180,16 @@ const everyday = new Set(wording("the and for with from after over says said tha
   "der die das den dem und von mit für auf ist nach über einer eine einen beim wird sind auch nicht mehr aus bei zum zur " +
   "pentru după este sunt care peste din mai nie dla się przez jest oraz что как для под при его это после через может более від про " +
   "της την τον των στο στη στην στις για που και από με bir için olan daha ile yang dengan untuk dari pada akan dalam " +
-  "được trong những người của với không các", "und"));
-const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+  "được trong những người của với không các " +
+  // A region's name comes with one of these: "in the Example oblast".
+  "область области областью областной областная областного областях області областю обласна обласної район района районе районі")
+  // Word by word, because `wording` reads no further than a headline can be long.
+  .split(" ").flatMap(word => wording(word,"und")));
+const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+// These write no spaces either, but have too few letters: any two headlines share many pairs.
+const unspacedLetters = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+// "Example news digital", "Example prefecture's news site": Japanese papers sign their headlines so.
+const signature = /新聞(?:社|web|デジタル)?$|新報|民報|日報|ニュース|^web\p{sc=Han}/u;
 
 /** Cut so that "arrest" and "arrested", "Russia" and "Russian" agree. */
 export const eventStem = (word: string) => word.replace(/^ال/,"").slice(0,5);
@@ -196,7 +204,9 @@ export function eventMarks(words: readonly string[], placeNames: ReadonlySet<str
   const marks = new Set<string>();
   let before = "";
   for (const word of words) {
-    if (unspaced.test(word)) for (let at = 0; at < word.length - 1; at++) marks.add(word.slice(at,at + 2));
+    if (unspacedLetters.test(word) || signature.test(word)) continue;
+    // A date says nothing about an event.
+    if (unspaced.test(word)) for (const run of word.split(/\p{N}+[年月日]?/u)) for (let at = 0; at < run.length - 1; at++) marks.add(run.slice(at,at + 2));
     // Numbers and the countries that `wording` has found are in too many reports.
     if (word.length < 3 || /^\p{N}|_/u.test(word) || unspaced.test(word) || everyday.has(word)) continue;
     const stem = eventStem(word);

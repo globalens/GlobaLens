@@ -287,7 +287,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
         return (
           <div className={styles.group} key={key}>
             <button type="button" aria-expanded={expanded} disabled={view.moving} onClick={() => {
-              if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
+              if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code, ...(group.name && {name:group.name})}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count > 0 ? group.count.toLocaleString() : copy.olderGroup}</span>}

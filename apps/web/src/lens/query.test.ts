@@ -205,6 +205,24 @@ test("opening a country reads on until it has headlines, though its first hour i
   expect(await open("lighthouse")).toEqual({rows:[], more:true});
 });
 
+test("a country's own name makes no event in its list", async () => {
+  const titles = ["Ferry fares rise in Port Ruritania", "Port Ruritania lighthouse opens its tower", "Choir of Port Ruritania wins a prize", "Port Ruritania bakers warn of a shortage",
+    "New tram line reaches the harbour", "Rain delays the rowing final", "Library lends its first telescopes", "Chess school moves to the old mill", "Beekeepers count a record harvest"];
+  const decoder = vi.spyOn(titleTables,"decodeAreaTitles").mockImplementation(() => titles.map((title,i) =>
+    ({key:i, iv:123456, t:1000 - i, outlet:"desk" + i + ".example", hash:String(i), title, url:null, lang:0, kind:1, code:"XX"})));
+  const areaEntry = {data:{...entry.data, areas:{kind:Uint8Array.of(1), code:["XX"], lang:Uint8Array.of(0), n:Uint32Array.of(9)}},
+    titles:{kind:"unit" as const, index:{cells:{}, country:ref}}};
+  const order = async (name?: string) => (await new LensQuery(base,[areaEntry],cap,() => vectors,
+    async () => new Response(new Uint8Array(data)),{kind:1, code:"XX", ...(name && {name})}).next(new AbortController().signal)).rows.map(row => row.title);
+  try {
+    expect(await order("Port Ruritania")).toEqual(titles);
+    // Two words that always stand together could also be a person the news is about, so without the name they count.
+    expect(await order()).not.toEqual(titles);
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 test("a cancelled settle cannot produce a headline page", async () => {
   const controller = new AbortController();
   const fetcher = vi.fn<typeof fetch>(async () => {

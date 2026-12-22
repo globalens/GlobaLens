@@ -43,6 +43,13 @@ test("requires the catalogued centre to be inside the ring and within the named-
   expect(await localityForCap(createLensCap(-144,0,3000/6371))).toBeUndefined();
 });
 
+test("the states of a city's country are names of places too, but not their abbreviations", async () => {
+  const names = (await localityForCap(createLensCap(-87.63,41.88,25/6371)))?.names;
+  expect(names?.[0]).toBe("Chicago");
+  expect(names).toEqual(expect.arrayContaining(["United States of America","USA","Illinois","West Virginia"]));
+  for (const word of ["Ill.","Miss.","OR"]) expect(names).not.toContain(word);
+});
+
 test("a local festival can lead while a clearly qualified namesake cannot", () => {
   const cairo = localityMatcher("Cairo", "Egypt");
   expect(cairo("Youth orchestra opens the Cairo Film Festival")).toBe(true);
