@@ -217,3 +217,21 @@ for (const [topic,answer] of [["nothing-like-this","No matching headlines in thi
     if (topic === "nothing-like-this") await expect(list(page).getByRole("button",{name:/Search worldwide/})).toBeInViewport();
   });
 }
+
+test("after a click on the live globe, the place in the list belongs to the new area", async ({page,isMobile}) => {
+  test.skip(isMobile,"a full drawer covers the globe on a phone");
+  const {title,before} = await readTo26(page,isMobile);
+  const globe = page.getByRole("region",{name:"Interactive globe"});
+  const box = await globe.boundingBox();
+  if (!box) throw new Error("no globe");
+  await page.mouse.click(box.x + box.width / 2 + 40, box.y + box.height / 2 + 30);
+  await expect.poll(() => new URL(page.url()).searchParams.get("ll")).not.toBe("20,30");
+  // Nothing was scrolled, and the entry already names the new area.
+  await expect.poll(() => page.evaluate(() => {
+    const {area} = (history.state as {glListPlace?:{area?:string}} | null)?.glListPlace ?? {};
+    return area?.split("/")[0] === new URLSearchParams(location.search).get("ll");
+  })).toBe(true);
+  await page.reload();
+  await expect(list(page).getByRole("link",{name:title,exact:true})).toBeInViewport();
+  await expect.poll(async () => Math.abs(await top(page,title) - before)).toBeLessThan(2);
+});
