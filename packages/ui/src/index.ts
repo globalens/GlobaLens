@@ -8,7 +8,7 @@ export { Panel, type PanelProps } from "./primitives/Panel";
 export { Readout, type ReadoutProps } from "./primitives/Readout";
 export { Time, type TimeProps } from "./primitives/Time";
 export { isKnownForeign } from "./device-translation";
-export { directionOf, langByIndex, LANGS, type Direction, type Lang } from "./lang";
+export { directionOf, langByIndex, languageName, LANGS, type Direction, type Lang } from "./lang";
 export { copiesLabel, information, interpolate, staleCopy, strings, type Stream } from "./strings";
 export { formatClock, formatUtc, formatUtcClock } from "./time";
 

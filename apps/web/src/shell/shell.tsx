@@ -170,7 +170,10 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     document.getElementById("data-clock-summary")?.focus({preventScroll: true});
   }
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
-  const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
+  const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
+  // The city large, its country beside it. The heading still reads as one name.
+  const [town, ...country] = placeName?.split(", ") ?? [];
+  const reach = staticLens ? staticRadiusKm : settled?.radiusKm;
 
   return (
     <>
@@ -185,14 +188,12 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         header={
           <>
             <div className={styles.panelHeading}>
-              {peeking && <button type="button" className={styles.readHeadlines}
-                onClick={() => {setDetent("full"); drawerHandle.current?.focus({preventScroll:true});}}>{strings.panel.read}</button>}
               <button
                 type="button"
                 className={styles.grab}
                 ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
-                aria-label={detent === "full" ? strings.panel.collapse : `${drawerDestination} · ${strings.panel.expand}`}
+                aria-label={drawerAction}
                 onPointerDown={event => {
                   if (!event.isPrimary || event.button !== 0) return;
                   wasSwipe.current = false;
@@ -216,20 +217,18 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
               >
                 <span className={styles.grabBar} aria-hidden="true" />
                 <span className={styles.detentAction} aria-hidden="true">
-                  {detent === "full" ? strings.panel.less : `${drawerDestination} ↑`}
+                  {drawerAction} {detent === "full" ? "↓" : "↑"}
                 </span>
               </button>
-              {detent === "half" && <button type="button" className={styles.backToMap} aria-label={strings.panel.expandMap}
-                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap}</button>}
-              <p className={styles.eyebrow}>{strings.panel.eyebrow}
-                {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              {detent === "half" && <button type="button" className={styles.backToMap}
+                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap} <span aria-hidden="true">↓</span></button>}
+              {/* One phrase in two sizes: "News within 100 km of" and then the place. */}
+              <p className={styles.reach}>
+                {placeName && reach !== undefined ? strings.panel.reach.replace("{radius}", readableKm(reach)) : "\u00a0"}
               </p>
-              <h2 className={styles.place}>
-                {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
+              <h2 className={styles.place} title={placeName ?? undefined}>
+                {placeName ? <bdi lang="en" dir="ltr">{town}{country.length > 0 && <span className={styles.country}>, {country.join(", ")}</span>}</bdi> : strings.panel.local}
               </h2>
-              {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", readableKm(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM))}
-              </p>}
             </div>
             <LanguageControls />
           </>

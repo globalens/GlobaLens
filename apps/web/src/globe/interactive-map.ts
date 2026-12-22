@@ -43,11 +43,14 @@ interface Flight {
 const DISSOLVE_MS = 450;
 const OPENING_WAIT_MS = 1500;
 
+/** The globe radius that .rim is drawn for (stage.module.css). */
+const RIM_PX = 500;
 interface Options {
   container: HTMLDivElement;
   placeholder: HTMLElement | null;
   viewport: HTMLElement;
   ring: HTMLElement;
+  rim: HTMLElement;
   base: string;
   center: [number, number];
   onAreas(codes: readonly AreaCode[]): void;
@@ -68,7 +71,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, placeholder, viewport, ring, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
+export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -91,14 +94,15 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       sky: {
         "sky-color": "#030509", "horizon-color": "#030509", "fog-color": "#030910",
         "sky-horizon-blend": 0, "horizon-fog-blend": 0, "fog-ground-blend": 0,
-        "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.23, 3, 0.17, 5, 0],
+        // The glow around the globe is the page's (stage.module.css .rim), the same as in the first picture.
+        "atmosphere-blend": 0,
       },
       projection: { type: "globe" },
     } as StyleSpecification,
     locale: { "Map.Title": strings.globe.interactive, "Map.Description": strings.globe.instructions },
   });
   const stage = container.parentElement;
-  const {ringPixels, sample, fitAperture, clampAperture, alignFieldOfView, placeholderZoom, onGlobe} =
+  const {ringPixels, sample, fitAperture, clampAperture, alignFieldOfView, placeholderZoom, limb, onGlobe} =
     createCamera(map, {container, ring, placeholder});
   let width = container.clientWidth;
   let height = container.clientHeight;
@@ -545,7 +549,17 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     if (flight?.waiting) onCamera(sample(), "flying");
     scheduleOpening();
   }
+  let rimSize = 0;
+  function drawRim() {
+    const size = limb();
+    if (size === rimSize) return;
+    rimSize = size;
+    // Close up the edge of the globe is far outside the window.
+    rim.hidden = !(size > 0) || size > Math.hypot(width, height);
+    if (!rim.hidden) rim.style.scale = String(size / RIM_PX);
+  }
   map.on("render", () => {
+    drawRim();
     // Close views add finer tiles from a public server. It can be slow or silent, and MapLibre is
     // not idle until it answers. The globe opens on our own map, and the finer one joins it later.
     if (drawn || !loaded || !map.getSource(SOURCE_IDS.openmaptiles) || !map.isSourceLoaded(SOURCE_IDS.protomaps)) return;

@@ -23,10 +23,10 @@ interface Props {
   entries:readonly CoverageEntry[];
   camera:CameraSample;
   language:number | null;
-  stories:number | null;
-  areaReports:number | null;
   topic:string;
   compact:boolean;
+  /** The ring's reach in words, for screens with room for it. */
+  within:string;
   /** Topic rows on the map, or null while the current page is still loading. */
   matches:readonly RankedTitle[] | null;
   /** Whether the timing panel is open, or null until the visitor first opens it. */
@@ -35,8 +35,8 @@ interface Props {
 }
 
 /** Numeric text updates on the map's camera callback, independently of headline I/O and motion. */
-export function Instrument({ref, entries, camera, language, stories, areaReports, topic, compact, matches, timing, onToggleTiming}:Props) {
-  const root = useRef<HTMLDivElement>(null), city = useRef<HTMLElement>(null), sources = useRef<HTMLSpanElement>(null);
+export function Instrument({ref, entries, camera, language, topic, compact, within, matches, timing, onToggleTiming}:Props) {
+  const root = useRef<HTMLDivElement>(null), city = useRef<HTMLElement>(null), sources = useRef<HTMLSpanElement>(null), tongues = useRef<HTMLSpanElement>(null);
   const elapsed = useRef(new ReadoutTiming());
   const open = timing === true;
   const [stats, setStats] = useState<ReturnType<ReadoutTiming["stats"]>>(null);
@@ -45,20 +45,20 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
   useLayoutEffect(() => { latest.current = {camera,language,open}; }, [camera,language,open]);
   useEffect(() => {
     // The previous window's numbers no longer describe the ring while the new one prepares.
-    if (city.current) city.current.textContent = copy.measuring;
-    if (sources.current) sources.current.textContent = "";
-    if (root.current) delete root.current.dataset["prepared"];
+    if (root.current) { delete root.current.dataset["prepared"]; delete root.current.dataset["counted"]; }
     if (topic) return;
     const columns = entries.map(entry => ({vectors:vectorsFor(entry), lang:entry.data.points.lang, outlet:entry.data.points.outlet}));
     elapsed.current = new ReadoutTiming();
     setStats(null);
     const current = new LiveMeter(columns, (counts,start,prepared) => {
-      if (!city.current || !sources.current) return;
+      if (!root.current || !city.current || !sources.current || !tongues.current) return;
       // Browser checks read where the outlet index was built: page, worker or fallback.
-      if (root.current) root.current.dataset["prepared"] = prepared;
+      root.current.dataset["prepared"] = prepared;
+      // Over an empty place the line goes away. The list says that there is no news.
+      root.current.dataset["counted"] = String(counts.reports);
       city.current.textContent = label(counts.reports,copy.report,copy.reports);
-      sources.current.textContent = label(counts.outlets,copy.outlet,copy.outlets) + " · " +
-        label(counts.languages,copy.language,copy.languages);
+      sources.current.textContent = label(counts.outlets,copy.outlet,copy.outlets);
+      tongues.current.textContent = label(counts.languages,copy.language,copy.languages);
       if (start !== null) elapsed.current.add(performance.now() - start);
       if (latest.current.open) setStats(elapsed.current.stats());
     });
@@ -94,19 +94,18 @@ export function Instrument({ref, entries, camera, language, stories, areaReports
       for (const outlet of story.byOutlet ?? []) if (outlet.outlet) outlets.add(outlet.outlet);
       for (const language of story.languages) if (language !== 255) languages.add(language);
     }
-    return label(outlets.size,copy.outlet,copy.outlets) + " · " + label(languages.size,copy.language,copy.languages);
+    return [label(outlets.size,copy.outlet,copy.outlets), label(languages.size,copy.language,copy.languages)] as const;
   }, [matches]);
-  const count = topic ? matches?.length : stories;
-  return <div ref={root} className={styles.instrument} data-lens-readout data-compact={compact || undefined}>
-    <section className={styles.reading} aria-label={copy.name}>
-      {topic ? <><b>{copy.topicMatches}</b><span>{matchCounts ?? copy.measuring}</span></> : <>
-        <b ref={city}>{copy.measuring}</b>
-        <span ref={sources} />
+  // React writes a topic's counts. The meter writes the others between renders.
+  return <div ref={root} className={styles.instrument} data-lens-readout data-topic={topic ? matches?.length ?? 0 : undefined} data-compact={compact || undefined}>
+    <p className={styles.reading} role="region" aria-label={copy.name}>
+      {topic ? <><b key="topic">{label(matches?.length ?? 0,copy.match,copy.matches)}</b><span key="t1">{matchCounts?.[0]}</span>
+        <span key="t2" className={styles.roomy}>{matchCounts?.[1]}</span></> : <>
+        <b key="city" ref={city} /><span key="s1" ref={sources} /><span key="s2" ref={tongues} className={styles.roomy} />
       </>}
-      {count != null && <span>{label(count,copy.story,copy.stories)}</span>}
-      {!topic && areaReports !== null && areaReports > 0 &&
-        <span className={styles.area}>{label(areaReports,copy.areaReport,copy.areaReports)}</span>}
-    </section>
+      {/* The heading of the list says it to the eye. */}
+      <span className="visually-hidden" aria-label={strings.globe.radius}>{within}</span>
+    </p>
     {open && <section className={styles.timing} aria-label={copy.timing}
       data-p95={stats?.p95} data-samples={stats?.count ?? 0}>
       <b>{copy.timing}</b>

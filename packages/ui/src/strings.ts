@@ -40,13 +40,11 @@ export const strings = {
     home: "GlobaLens, the globe",
   },
   instrument: {
-    name: "Lens readout", measuring: "Measuring the ring…",
-    report: "city-tagged report", reports: "city-tagged reports",
+    name: "News inside the ring",
+    report: "report", reports: "reports",
     outlet: "outlet", outlets: "outlets", language: "language", languages: "languages",
-    story: "story loaded", stories: "stories loaded",
-    scope: "The Lens counts city mentions in the newest reports, the window that phones and desktops share. A desktop map can also draw older dots, which these counts leave out. Stories group the headlines loaded so far. Wider-area totals cover whole regions touching the ring.",
-    areaReport: "report tagged to a wider area", areaReports: "reports tagged to wider areas",
-    topicMatches: "Topic matches on the map", topicTiming: "Clear the topic filter to time the moving ring.", timing: "Lens timing", toggleTiming: "Lens timing (Shift+P)",
+    match: "headline with this topic", matches: "headlines with this topic",
+    within: "within {radius} km", topicTiming: "Clear the topic filter to time the moving ring.", timing: "Lens timing", toggleTiming: "Show how fast the numbers follow the globe (Shift+P)",
     timingShown: "Lens timing shown", timingHidden: "Lens timing hidden",
     interval: "Camera sample to count update", turn: "Turn the globe to measure a reading.", milliseconds: "ms", p95: "p95",
     sample: "camera reading", samples: "camera readings",
@@ -61,7 +59,7 @@ export const strings = {
     tagExplanation: "The report may only mention this place.",
     pinnedTagExplanation: "GDELT tag · The report may only mention this place.",
     nearPlace: "Near {place}",
-    explore: "Turn the globe. Brighter places have more news.",
+    explore: "Every light is a place in the news. Turn the globe.",
     zoom: "Map zoom",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
@@ -76,16 +74,27 @@ export const strings = {
     coverageUpdateFailed: "Couldn’t update coverage. Showing the previous window.",
     dayLimit: "This free preview has used up its reads for today. The news is back after midnight UTC.",
     center: "Lens centre",
-    auto: "auto",
-    key: "Map key",
     openWater: "Beyond mapped places",
-    city: "Places in reports: more reports, brighter light",
-    area: "Stories linked to a wider area",
-    unlocated: "Reports worldwide without a mapped location",
-    scanning: "Scanning…",
     staticLens: "Showing reports that mention places within {radius} km of the shared coordinates.",
     mapFailed: "The interactive map is unavailable. You can still read the headlines.",
     coarse: "Showing the low-detail map.",
+  },
+  about: {
+    title: "About this map",
+    close: "Close",
+    seeing: "What you see",
+    light: "A light is a town or city in the news. The more reports, the brighter it is.",
+    area: "A tinted country or state has news that names no town.",
+    unlocated: "{count} reports from around the world name no place, so the map can’t show them.",
+    counting: "What the numbers count",
+    counted: "Reports that mention a town or city inside the ring, and the outlets that published them. A report can mention a place without being about it.",
+    wider: "{count} more name only a country, state or region that the ring touches.",
+    older: "A large screen can draw some older lights too. The numbers leave those out.",
+    collected: "Collected by GDELT {range}.",
+    where: "Where the ring is",
+    credits: "Who made the data",
+    more: "More about GlobaLens",
+    sources: "Sources", stats: "Stats", cost: "Cost", privacy: "Privacy",
   },
   controls: {
     languages: "Source language",
@@ -117,17 +126,10 @@ export const strings = {
   },
   panel: {
     label: "In the Lens",
-    eyebrow: "In the Lens",
-    radius: "Places mentioned within {radius} km",
+    reach: "News within {radius} km of",
     local: "World",
-    expand: "Show more of the list",
-    halfPage: "Half page",
-    fullPage: "Full page",
-    read: "Read headlines",
-    moreMap: "More map ↓",
-    expandMap: "Show more map",
-    less: "Show less ↓",
-    collapse: "Show less of the list",
+    moreNews: "More news",
+    moreMap: "More map",
   },
   states: {
     loading: "Loading the latest data",
@@ -153,6 +155,7 @@ export const strings = {
     naturalEarthTitle: "Made with Natural Earth",
     protomaps: "Protomaps",
     osm: "© OpenStreetMap contributors",
+    osmShort: "© OpenStreetMap",
     openFreeMap: "OpenFreeMap",
     openMapTiles: "© OpenMapTiles",
   },
@@ -176,9 +179,9 @@ export function staleCopy({ streams, sinceUtc }: { streams: readonly Stream[]; s
   return `GDELT hasn’t published ${what}since ${sinceUtc} UTC; showing the last good data`;
 }
 
-/** "+11 copies · 4 outlets" (plan §4; design note Q10: counted over the rows loaded). */
+/** Who ran a story: "4 outlets", or "ran it 12 times" for one outlet with many copies (counted over the rows loaded). */
 export function copiesLabel(copies: number, outlets: number, namedOnly = false): string {
-  return `+${copies} ${copies === 1 ? "copy" : "copies"} · ${outlets} ${namedOnly ? "named " : ""}${outlets === 1 ? "outlet" : "outlets"}`;
+  return outlets === 1 && !namedOnly ? `ran it ${copies + 1} times` : `${outlets} ${namedOnly ? "named " : ""}${outlets === 1 ? "outlet" : "outlets"}`;
 }
 
 /** Split a template around {name} placeholders, so a value can be an element, not only text. */

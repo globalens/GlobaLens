@@ -17,7 +17,7 @@ export function addGlobeLabels(map: LibreMap) {
     )},
   });
   map.addLayer({
-    id:"country-names", type:"symbol", source:"country-names", maxzoom:3.5,
+    id:"country-names", type:"symbol", source:"country-names", maxzoom:3,
     filter:["<=", ["get","minZoom"], ["+", ["zoom"], 2.2]],
     layout:{
       "text-field":["get","name"], "text-font":["Arial","Helvetica Neue","sans-serif"],

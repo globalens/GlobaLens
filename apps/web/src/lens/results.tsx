@@ -8,7 +8,7 @@ import {collectionRange,countCollectionRange,latestEdition} from "../reader/edit
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
-import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
+import { coordinatesAt, formatCoordinates, nearestNewsPoint } from "../globe/news-point";
 import { nearbyCity } from "../globe/places";
 import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
@@ -33,6 +33,9 @@ export interface LensResultsProps<T extends TitleEntry> {
   onCopiesOpen?: (() => void) | undefined;
   areaCodes: readonly AreaCode[];
 }
+
+/** The languages this browser asks for. A headline in one of them needs no label. */
+const spoken = typeof navigator === "undefined" ? [] : navigator.languages.map(tag => tag.split("-")[0] ?? tag);
 
 interface Selection {
   query: LensQuery;
@@ -143,6 +146,25 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     return point && {...point, name:nearbyCity(point.longitude, point.latitude)?.name ?? formatCoordinates(point.latitude, point.longitude)};
   }, [empty, cap, area, entries, vectorsFor, language]);
 
+  // A row names its place only where the heading does not already.
+  const places = useMemo(() => {
+    if (area || !cap) return [];
+    const [x,y,z] = cap.center;
+    const here = nearbyCity(Math.atan2(y,x)*180/Math.PI, Math.atan2(z,Math.hypot(x,y))*180/Math.PI)?.name;
+    return display.map(row => {
+      for (const entry of entries) {
+        const {key, iv} = entry.data.points;
+        for (let at = key.indexOf(row.key); at !== -1; at = key.indexOf(row.key, at + 1)) {
+          if (iv[at] !== row.iv) continue;
+          const {longitude, latitude} = coordinatesAt(vectorsFor(entry), at);
+          const city = nearbyCity(longitude, latitude);
+          return city && city.name !== here ? city.city : undefined;
+        }
+      }
+      return undefined;
+    });
+  }, [display, entries, vectorsFor, cap, area]);
+
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
@@ -153,7 +175,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
-              lead={!area && index === 0 && !!row.namesPlace}
+              lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
               mentionLabel={!area && !row.namesPlace && (index === 0 || !!display[index - 1]?.namesPlace)} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}

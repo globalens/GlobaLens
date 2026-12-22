@@ -110,7 +110,7 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
             : dateLabel && <span className={styles.archive} aria-hidden="true">{savedView ? copy.savedShort : readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={plainAge ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
-          {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes}m`}</span>}
+          {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes} min old`}</span>}
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}

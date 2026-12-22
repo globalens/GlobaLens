@@ -6,12 +6,16 @@ import { useGlobeStage } from "../globe/provider";
 
 import styles from "./shell.module.css";
 
-export function Attribution({zoom}: {zoom?: number | undefined}) {
+export function Attribution({zoom, className = styles.attribution, more = true}: {
+  zoom?: number | undefined; className?: string | undefined;
+  /** Link to the page with every source. */
+  more?: boolean;
+}) {
   const { webgl, mapMode, settled } = useGlobeStage();
   const showingMap = webgl === "ready";
   const showingHighZoom = mapMode === "openfreemap-only" || (mapMode === "full" && (zoom ?? settled?.zoom ?? 0) >= 7);
   return (
-    <nav className={styles.attribution} aria-label={strings.attribution.label}>
+    <nav className={className} aria-label={strings.attribution.label}>
       <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>
         {strings.attribution.gdelt}
       </a>
@@ -26,7 +30,7 @@ export function Attribution({zoom}: {zoom?: number | undefined}) {
         </> : <a href="https://protomaps.com/">{strings.attribution.protomaps}</a>}
         {" · "}<a href="https://www.openstreetmap.org/copyright">{strings.attribution.osm}</a>
       </>}
-      {" · "}<Link href="/attributions" prefetch={false}>{strings.attribution.sources}</Link>
+      {more && <>{" · "}<Link href="/attributions" prefetch={false}>{strings.attribution.sources}</Link></>}
     </nav>
   );
 }
