@@ -6,7 +6,6 @@
     release.py join      one two-architecture image out of the two single ones
     release.py request   open or refresh the one pull request that carries the release, or
                          withdraw it when main is back at what the lock already says
-    release.py compose   resolve an approved checkout's Compose model
 
 An image is rebuilt only if a committed file that goes into it (INPUTS) differs from the locked
 release. The others keep the digest that the owner already approved, so a release that only
@@ -19,13 +18,11 @@ import argparse
 import base64
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from worker.prodlock import DIGEST, IMAGE_PREFIX, IMAGES, LockError, Release, parse_lock
@@ -79,18 +76,6 @@ NOT_SHIPPED = (
 )
 """A change to these alone is no release: neither the node nor the site is built from them.
 prod.lock is here so that merging a release does not propose the next one."""
-
-COMPOSE = "deploy/compose/node-paid/compose.yaml"
-REPORTS = "deploy/compose/node-paid/reports.yaml"
-REPORT_ROLES = ("report-generate", "report-deliver", "report-observe")
-SERVICES = {
-    "postgres": "postgres",
-    "migrate": "migrate",
-    "poll": "worker",
-    "work": "worker",
-    "publish": "worker",
-    "cloudflared": "edge",
-}
 
 Run = Callable[..., bytes]
 
@@ -293,81 +278,6 @@ def description(before: Release | None, after: Release) -> str:
     return "\n".join(lines) + "\n"
 
 
-def check_model(result: dict[str, Any], release: Release, lock_path: Path, reports: bool) -> None:
-    services = record(result.get("services"))
-    expected = dict(SERVICES)
-    if reports:
-        expected.update(dict.fromkeys(REPORT_ROLES, "worker"))
-    if set(services) != set(expected):
-        raise ValueError("the Compose service set differs from the released node contract")
-    for service, image in expected.items():
-        spec = record(services[service])
-        if "build" in spec or spec.get("image") != release.images[image]:
-            raise ValueError(f"{service} did not resolve to its approved image")
-        if image not in {"worker", "edge"}:
-            continue
-        if service in REPORT_ROLES:
-            if spec.get("profiles") != ["reports"]:
-                raise ValueError(f"{service} must remain behind the reports profile")
-            target, source, lock = (
-                "/etc/globalens/deploy",
-                lock_path.parent,
-                "/etc/globalens/deploy/prod.lock",
-            )
-        else:
-            target, source, lock = "/etc/globalens/prod.lock", lock_path, "/etc/globalens/prod.lock"
-        mounts = [v for v in spec.get("volumes", []) if v.get("target") == target]
-        if (
-            record(spec.get("environment")).get("GL_PROD_LOCK") != lock
-            or len(mounts) != 1
-            or mounts[0].get("type") != "bind"
-            or mounts[0].get("source") != str(source)
-            or mounts[0].get("read_only") is not True
-        ):
-            raise ValueError(f"{service} must bind the approved lock read-only")
-
-
-def compose(checkout: Path, env_file: Path) -> str:
-    """Read the recipe from the build revision and mount the lock from the approval revision."""
-    checkout = checkout.resolve()
-    lock_path = checkout / "deploy/prod.lock"
-    approved = git(checkout, "show", "HEAD:deploy/prod.lock")
-    if lock_path.read_bytes() != approved:
-        raise ValueError("working prod.lock differs from the selected commit")
-    release = parse_lock(approved.decode()).release
-    if release is None:
-        raise ValueError("this pre-image lock has no node release to resolve")
-    if git(checkout, "cat-file", "-t", release.source).strip() != b"commit":
-        raise ValueError("release.source must resolve to a Git commit")
-    git(checkout, "merge-base", "--is-ancestor", release.source, "HEAD")
-    reports = bool(git(checkout, "ls-tree", "--name-only", release.source, "--", REPORTS))
-    # Shell interpolation otherwise wins over --env-file. Host configuration comes from the
-    # explicit file and image references always come from the reviewed lock.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GL_", "COMPOSE_"))}
-    env.update({f"GL_{name.upper()}_IMAGE": ref for name, ref in release.images.items()})
-    command = [
-        "docker",
-        "compose",
-        "--project-directory",
-        str((checkout / COMPOSE).parent),
-        "--env-file",
-        str(env_file.resolve()),
-    ]
-    with TemporaryDirectory() as folder:
-        for path in [COMPOSE, REPORTS] if reports else [COMPOSE]:
-            recipe = Path(folder) / Path(path).name
-            recipe.write_bytes(git(checkout, "show", f"{release.source}:{path}"))
-            command.extend(["-f", str(recipe)])
-        if reports:
-            # Include the definitions in config output. Their original startup profiles survive.
-            command.extend(["--profile", "reports"])
-        proc = subprocess.run(
-            [*command, "config", "--format", "json"], stdout=subprocess.PIPE, check=True, env=env
-        )
-    check_model(record(json.loads(proc.stdout)), release, lock_path, reports)
-    return proc.stdout.decode()
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -383,7 +293,6 @@ def main() -> int:
     command("bake").add_argument("--arch", required=True, choices=ARCHITECTURES)
     for name in ("join", "request"):
         command(name).add_argument("--built", required=True, metavar="JSON")
-    command("compose").add_argument("--env-file", required=True, type=Path)
     args = parser.parse_args()
     checkout: Path = args.checkout
     try:
@@ -395,10 +304,8 @@ def main() -> int:
             result = bake_override(args.arch)
         elif args.command == "join":
             result = json.dumps(join(json.loads(args.built), head(checkout))) + "\n"
-        elif args.command == "request":
-            result = request(checkout, json.loads(args.built or "{}")) + "\n"
         else:
-            result = compose(checkout, args.env_file)
+            result = request(checkout, json.loads(args.built or "{}")) + "\n"
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"release: {error}\n")
     sys.stdout.write(result)

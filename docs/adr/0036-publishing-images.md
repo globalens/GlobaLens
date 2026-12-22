@@ -39,7 +39,7 @@ Three facts shaped this decision:
 - Until a release is merged, each push to main builds the changed images again. That is a few minutes of free runner time.
 - A new input to an image must be added to `INPUTS`. The test fails until it is.
 - The base images are pinned by digest inside the Dockerfiles, so a security update to one is a commit like any other.
-- Phase 2 adds a signed attestation for each digest in the **index** job. The deployer has a place to check it (ADR-0035).
+- Phase 2 adds a signed attestation for each digest in the **index** job. The deployer has a place to check it ([ADR-0035](0035-pull-deployer.md)).
 - To undo: revert the workflow. Published images stay, and the lock keeps working.
 
 ## What the owner does once
