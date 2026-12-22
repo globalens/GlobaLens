@@ -40,6 +40,21 @@ TOKEN = Path("/run/globalens/firstboot.token")
 LAB = os.path.abspath(__file__)
 TUNNEL_TOKEN = "fake-tunnel-token-for-the-lab"
 BUNDLE_URL = "https://10.9.0.2:8443/bundle.json"
+BUNDLE = {
+    "v": 1,
+    "secrets": {
+        "tunnel_token": TUNNEL_TOKEN,
+        "healthcheck_url": "https://monitor.example/ping",
+        "backup_key": "synthetic",
+        "backup_ping_url": "https://monitor.example/backup",
+        **{
+            f"r2_{scope}_{field}": "synthetic"
+            for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
+            for field in ("access_key_id", "secret_access_key")
+        },
+    },
+    "settings": {"GL_NOW_JSON": "https://cdn.example/now.json", "GL_R2_ACCOUNT_ID": "0" * 32},
+}
 
 FAKE_DOCKER = """
 table ip fakedocker {
@@ -319,7 +334,7 @@ def verify_units() -> dict[str, Any]:
 def boot() -> dict[str, Any]:
     WORK.mkdir(exist_ok=True)
     certificate_authority(WORK)
-    bundle = json.dumps({"v": 1, "secrets": {"tunnel_token": TUNNEL_TOKEN}}).encode()
+    bundle = json.dumps(BUNDLE).encode()
     (WORK / "bundle.json").write_bytes(bundle)
     network()
     processes = start("once")
@@ -369,7 +384,7 @@ def boot() -> dict[str, Any]:
 def spent() -> dict[str, Any]:
     WORK.mkdir(exist_ok=True)
     certificate_authority(WORK)
-    bundle = json.dumps({"v": 1, "secrets": {"tunnel_token": TUNNEL_TOKEN}}).encode()
+    bundle = json.dumps(BUNDLE).encode()
     (WORK / "bundle.json").write_bytes(bundle)
     network()
     processes = start("gone")

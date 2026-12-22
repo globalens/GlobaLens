@@ -22,6 +22,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from gdelt import ParseStats, parse_gkg
 
@@ -34,11 +35,12 @@ from worker.store import ObjectStore
 __all__ = [
     "BROKEN_LIMIT_PERCENT",
     "MAX_UNZIPPED",
+    "NO_NAME",
     "At",
-    "MissingObject",
     "Outcome",
     "Point",
     "Unreadable",
+    "as_listed",
     "run_one",
     "too_broken",
     "unzip",
@@ -56,6 +58,8 @@ BROKEN_LIMIT_PERCENT = 10
 MAX_UNZIPPED = 1024 * 1024 * 1024
 
 _MISMATCH = "the size or MD5 of the download differs from the listing"
+
+NO_NAME = "every name for the lake files holds a damaged file"
 
 # What the zip reader raises for an archive it cannot read: a damaged structure or checksum,
 # a compression method it does not have, a password, a file name that is not what it claims.
@@ -102,6 +106,7 @@ class Outcome(StrEnum):
     RELEASED = "released"  # back to `listed`, to be tried again later
     GAP = "gap"
     DEAD = "dead"
+    SET_ASIDE = "set aside"  # the lake files cannot be made now: `worker.ledger.aside` goes on
     FENCED = "fenced"  # a commit changed no row: the lease was no longer this walk's
 
 
@@ -109,15 +114,20 @@ class Unreadable(Exception):
     """A zip that cannot be opened as one GKG file."""
 
 
-class MissingObject(Exception):
-    """The ledger names a raw object that the store does not have."""
-
-
 def _database_time() -> datetime | None:
     return None
 
 
-def _as_listed(held: Lease, data: bytes) -> bool:
+class Listed(Protocol):
+    """What the listing said of a file, as a lease carries it."""
+
+    @property
+    def size(self) -> int | None: ...
+    @property
+    def md5(self) -> str | None: ...
+
+
+def as_listed(held: Listed, data: bytes) -> bool:
     """True when `data` has the size and the MD5 that the listing gave for the file."""
     return (
         held.size is not None
@@ -174,6 +184,26 @@ def _park(conn: Connection, held: Lease, error: str, clock: Clock) -> Generator[
     return Outcome.DEAD
 
 
+def _set_aside(
+    conn: Connection, held: Lease, reason: str, clock: Clock
+) -> Generator[At, None, Outcome]:
+    """A verified file is good and this node cannot finish it now. Hand it to the repair, which
+    waits longer after each try, and which /stats and the operator can see."""
+    yield At(Point.COMMIT, held, State.VERIFIED, State.LOADED)
+    if not fence.to_aside(conn, held, reason, now=clock()):
+        return Outcome.FENCED
+    log.warning("%s %s is set aside: %s", held.stream, held.stamp, reason)
+    return Outcome.SET_ASIDE
+
+
+def _keep(store: ObjectStore, raw_key: str, data: bytes) -> None:
+    """Keep a zip under its own MD5. An object that is there already is this zip, or was damaged
+    later, and then the store would refuse to replace it, on every try. The walk does not depend
+    on it: whatever it reads back it checks, and what fails the check it downloads again."""
+    if not store.exists(raw_key):
+        store.put(raw_key, data)
+
+
 def walk(
     conn: Connection, store: ObjectStore, fetch: Fetch, *, clock: Clock = _database_time
 ) -> Generator[At, None, Outcome]:
@@ -196,11 +226,11 @@ def walk(
         except FetchError as error:
             return (yield from _put_off(conn, held, f"download failed: {error}", clock))
         yield At(Point.DOWNLOADED, held)
-        if held.overdue and not _as_listed(held, data):
+        if held.overdue and not as_listed(held, data):
             # The last try of a file that has failed for 7 days: do not store it again.
             return (yield from _put_off(conn, held, _MISMATCH, clock))
         raw_key = keys.raw_key(held.stream, held.stamp, data)
-        store.put(raw_key, data)
+        _keep(store, raw_key, data)
         yield At(Point.COMMIT, held, State.LISTED, State.FETCHED)
         if not fence.to_fetched(conn, held, raw_key, now=clock()):
             return Outcome.FENCED
@@ -209,7 +239,7 @@ def walk(
     if state is State.FETCHED:
         if data is None and raw_key is not None:
             data = store.get(raw_key)  # a walk that died after its commit left it there
-        if data is None or not _as_listed(held, data):
+        if data is None or not as_listed(held, data):
             yield At(Point.COMMIT, held, State.FETCHED, State.LISTED)
             wait = backoff.delay(held.attempts)
             if not fence.release(conn, held, State.FETCHED, _MISMATCH, wait, now=clock()):
@@ -221,11 +251,21 @@ def walk(
             return Outcome.FENCED
         state = State.VERIFIED
 
-    # The row is `verified`: the stored zip is the file GDELT listed.
+    # The row is `verified`: the stored zip was the file GDELT listed. A walk that takes over from
+    # one that died reads it back, and the store may have lost or damaged it since.
     if data is None:
         data = store.get(raw_key) if raw_key is not None else None
-        if data is None:
-            raise MissingObject(f"{held.stream} {held.stamp}: {raw_key} is not in the store")
+        if data is None or not as_listed(held, data):
+            try:
+                data = fetch(held.url)
+            except FetchError as error:
+                reason = f"the stored zip is unusable; download failed: {error}"
+                return (yield from _set_aside(conn, held, reason, clock))
+            yield At(Point.DOWNLOADED, held)
+            if not as_listed(held, data):
+                reason = "the stored zip and GDELT's differ from the listing"
+                return (yield from _set_aside(conn, held, reason, clock))
+            _keep(store, keys.raw_key(held.stream, held.stamp, data), data)
     try:
         parsed = parse_gkg(unzip(data))
     except Unreadable as error:
@@ -242,7 +282,10 @@ def walk(
         )
         return (yield from _park(conn, held, error, clock))
     facts, display = lake.build(parsed.rows, parsed.stats)
-    facts_key, display_key = keys.lake_keys(held.stream, held.stamp, facts, display)
+    free = keys.free_keys(store.get, held.stream, held.stamp, facts, display)
+    if free is None:
+        return (yield from _set_aside(conn, held, NO_NAME, clock))
+    facts_key, display_key = free
     store.put(display_key, display)
     yield At(Point.STORED, held)
     store.put(facts_key, facts)

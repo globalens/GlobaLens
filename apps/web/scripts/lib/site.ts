@@ -5,6 +5,7 @@ export interface SiteConfig {
   production: { site: string | null; dataPlane: string | null };
   preview: { siteSuffix: string | null; dataPlane: string | null };
   connect: string[];
+  savedDay: string | null;
 }
 
 export function readSiteConfig(path = new URL("../../site.config.json", import.meta.url)): SiteConfig {

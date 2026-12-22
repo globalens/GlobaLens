@@ -44,7 +44,7 @@ export interface MapLike {
   addSource(id: string, source: object): unknown;
   getLayer(id: string): unknown;
   addLayer(layer: object, beforeId?: string): unknown;
-  getStyle(): { layers?: readonly { id: string }[] } | undefined;
+  getLayersOrder(): readonly string[];
   setLayerZoomRange(id: string, minzoom: number, maxzoom: number): unknown;
   setLayoutProperty(id: string, name: "visibility", value: "visible" | "none"): unknown;
 }
@@ -80,10 +80,12 @@ function setOf(event: unknown): BasemapSet | undefined {
   return undefined;
 }
 
-/** The first layer above the basemap, which OpenMapTiles' layers go below, if there is one. */
+/**
+ * The first layer above the basemap, which OpenMapTiles' layers go below, if there is one.
+ * Not from getStyle(), which leaves out custom layers: the detail map would cover the city lights.
+ */
 function layerAboveBasemap(map: MapLike): string | undefined {
-  const ids = (map.getStyle()?.layers ?? []).map((layer) => layer.id);
-  return ids.find(id => !BASEMAP_IDS.has(id));
+  return map.getLayersOrder().find(id => !BASEMAP_IDS.has(id));
 }
 
 function place(map: MapLike, layer: Layer): void {

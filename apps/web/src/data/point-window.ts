@@ -2,6 +2,7 @@
 // Arrow object per entry. A combined object holds point and area tables; area counts represent
 // the entire unit/hour, so an hour crossing the window boundary cannot be partially included.
 import { editionEnd, HOUR, latestEdition, type Edition } from "../reader/edition";
+import { dayFetch } from "./day-limit";
 import { lastDataTime, parseUtcTimestamp, type NowDoc, type StreamName } from "./now";
 import { FIRST_LOAD_BYTES, UPDATE_BYTES, boundedBody, objectKey, readJson } from "./point-window-http";
 
@@ -170,7 +171,7 @@ export async function readSharedPass(base:string, key:string, signal:AbortSignal
   let bytes = 0;
   async function read(path:string) {
     const safe = objectKey(path,"manifest");
-    const response = await fetch(new URL(safe,base),{credentials:"omit",redirect:"error",signal});
+    const response = await dayFetch(new URL(safe,base),{credentials:"omit",redirect:"error",signal});
     const body = await boundedBody(response,FIRST_LOAD_BYTES - bytes);
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(body)));
     const prefix = Array.from(hash.subarray(0,16),b => b.toString(16).padStart(2,"0")).join("");
@@ -202,7 +203,7 @@ export async function readSharedPass(base:string, key:string, signal:AbortSignal
 }
 
 export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<PointWindow<T>> {
-  const { base, now, signal, maxPoints, decode, fetcher = fetch } = options;
+  const { base, now, signal, maxPoints, decode, fetcher = dayFetch } = options;
   signal.throwIfAborted();
   if (!base.endsWith("/")) throw new Error("data-plane base needs a trailing slash");
   if (count(maxPoints) > 300_000) throw new Error("render budget exceeds the desktop cap");

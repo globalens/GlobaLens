@@ -103,7 +103,7 @@ def replay(
             stamps_added = {row.stamp for row in result.published}
             assert mode == "outage" or len(stamps_added) <= 1
             added = next(iter(stamps_added), None)
-            kinds = {put.key: put.kind for put in result.plan.puts}
+            kinds = result.plan.kinds
             for key, _ in capture.puts[before:]:
                 kind = "now" if key == dataplane.NOW_KEY else kinds[key]
                 if kind.startswith("hour-") or added is None:

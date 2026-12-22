@@ -36,11 +36,13 @@ __all__ = [
     "lease",
     "newest_stamp",
     "release",
+    "to_aside",
     "to_dead",
     "to_fetched",
     "to_gap",
     "to_loaded",
     "to_verified",
+    "unlisted",
 ]
 
 Connection = psycopg.Connection[tuple[Any, ...]]
@@ -91,10 +93,27 @@ _NOW: LiteralString = "coalesce(%(now)s::timestamptz, now())"
 
 _CLOCK: LiteralString = f"select {_NOW}"
 
+# A file that is already there keeps its row. The one thing listing it again can do is give a
+# listing to a row that has none, and only while no worker holds the row: a lease is granted on a
+# row with its listing, so a listing never changes under one. If a lease and this statement meet,
+# the second waits for the first and then reads the row again, token included.
 _ENLIST: LiteralString = f"""
 insert into ingest.interval (stream, stamp, url, size, md5, listed_at, next_attempt_at)
 values (%(stream)s::ingest.stream, %(stamp)s, %(url)s, %(size)s, %(md5)s, {_NOW}, {_NOW})
-on conflict (stream, stamp) do nothing
+on conflict (stream, stamp) do update
+   set size = excluded.size, md5 = excluded.md5, next_attempt_at = excluded.next_attempt_at
+ where interval.state = 'listed'
+   and interval.lease_token is null
+   and (interval.size is null or interval.md5 is null)
+   and excluded.size is not null
+   and excluded.md5 is not null
+"""
+
+_UNLISTED: LiteralString = """
+select stamp from ingest.interval
+ where stream = %(stream)s::ingest.stream
+   and state = 'listed' and (size is null or md5 is null)
+ order by stamp
 """
 
 _NEWEST: LiteralString = """
@@ -143,6 +162,12 @@ _LOADED: LiteralString = f"""
        state = 'loaded', parquet_key = %(parquet_key)s, rows = %(rows)s, loaded_at = {_NOW},
        lease_token = null, lease_until = null
 """
+# `loaded`, and set aside in the same write: it has no lake files yet, so nothing may read it.
+_ASIDE: LiteralString = f"""
+       state = 'loaded', loaded_at = {_NOW},
+       aside_at = {_NOW}, aside_reason = %(reason)s, repair_tries = 0, next_attempt_at = {_NOW},
+       lease_token = null, lease_until = null
+"""
 _RELEASED: LiteralString = f"""
        state = 'listed', raw_key = null,
        next_attempt_at = {_NOW} + %(delay)s, last_error = %(error)s,
@@ -181,7 +206,9 @@ def clock(conn: Connection, *, now: datetime | None = None) -> datetime:
 
 def enlist(conn: Connection, listings: Iterable[Listing], *, now: datetime | None = None) -> int:
     """Add files to the ledger as `listed`. A file that is already there is left exactly as it
-    is, whatever its state. Returns the number of rows added."""
+    is, whatever its state, but for one case: a `listed` row that has no size and MD5, and that
+    nobody holds, is given the ones listed now and can be leased at once. Returns the number of
+    rows added or completed."""
     _autocommit(conn)
     added = 0
     with conn.transaction():
@@ -196,6 +223,12 @@ def enlist(conn: Connection, listings: Iterable[Listing], *, now: datetime | Non
             }
             added += conn.execute(_ENLIST, parameters).rowcount
     return added
+
+
+def unlisted(conn: Connection, stream: Stream) -> list[datetime]:
+    """The stamps of `stream` that still wait for a size and an MD5, oldest first."""
+    _autocommit(conn)
+    return [row[0] for row in conn.execute(_UNLISTED, {"stream": stream.value})]
 
 
 def newest_stamp(conn: Connection, stream: Stream) -> datetime | None:
@@ -267,6 +300,12 @@ def to_loaded(
     """`verified` to `loaded`: the lake files are in the store. The lease ends."""
     values = {"parquet_key": parquet_key, "rows": rows}
     return _commit(conn, held, State.VERIFIED, _LOADED, values, now)
+
+
+def to_aside(conn: Connection, held: Lease, reason: str, *, now: datetime | None = None) -> bool:
+    """`verified` to `loaded` and set aside: its lake files cannot be made now. The lease ends, and
+    `worker.ledger.aside` makes them later. No pass takes the file before that."""
+    return _commit(conn, held, State.VERIFIED, _ASIDE, {"reason": reason}, now)
 
 
 def release(

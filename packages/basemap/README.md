@@ -18,7 +18,7 @@ To reproduce a candidate, run the extract again with the same daily build and fr
 mise exec -- node packages/basemap/build/pin.ts .data/basemap-build/manifest.json
 ```
 
-Package and workflow pull requests run the extraction and check both archives against the newest compatible daily build. Use the local command above to retain the files and provenance for review. The owner can approve scheduled generation and artifact publication separately. Task 16 owns production publication and pin updates.
+Package and workflow pull requests run the extraction and check both archives against the newest compatible daily build. Use the local command above to retain the files and provenance for review. To put a new map in storage and propose its hashes, start the `basemap-publish` workflow ([runbook](../../docs/runbooks/basemap.md)). There is no schedule.
 
 ## Use in the globe
 

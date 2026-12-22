@@ -87,8 +87,8 @@ class FakeMap implements MapLike {
     this.layers.splice(index < 0 ? this.layers.length : index, 0, item);
     this.added.push(`layer ${item.id}`);
   }
-  getStyle(): { layers: { id: string }[] } {
-    return { layers: this.layers.map(({ id }) => ({ id })) };
+  getLayersOrder(): string[] {
+    return this.layers.map(({ id }) => id);
   }
   setLayerZoomRange(id: string, minzoom: number, maxzoom: number): void {
     const layer = this.layers.find((candidate) => candidate.id === id);

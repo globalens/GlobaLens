@@ -342,6 +342,16 @@ def test_an_epoch_that_cannot_be_read_is_refused(setup: dict[str, str], tmp_path
     assert (status, execvp.calls) == (guard.EXIT_REFUSED, [])
 
 
+def test_a_release_that_cannot_be_read_does_not_stop_the_primary(
+    setup: dict[str, str], tmp_path: Path
+) -> None:
+    """The deployer keeps the last good release up under such a lock. A restart must work."""
+    write(tmp_path / "prod.lock", LOCK + '[release]\nsource = "x"\n')
+    assert run(setup)[0] is None
+    write(tmp_path / "prod.lock", 'primary = "free"\n[release]\nsource = "x"\n')
+    assert run(setup)[0] == guard.EXIT_REFUSED
+
+
 def test_a_lock_that_cannot_be_read_is_refused(setup: dict[str, str], tmp_path: Path) -> None:
     write(tmp_path / "prod.lock", "primary = \n")
     assert run(setup)[0] == guard.EXIT_REFUSED
@@ -397,3 +407,63 @@ def test_only_a_definite_missing_object_can_bootstrap(status: int) -> None:
     with pytest.raises(EpochUnreadable) as caught:
         guard.read_now_json(DATA_PLANE, opener=Opener(error=error))
     assert isinstance(caught.value, guard.PointerMissing) == (status == 404)
+
+
+# --- a lost database --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def behind(setup: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """A ledger behind now.json until the list it returns says it was recovered."""
+    write(tmp_path / "now.json", now_json().decode())
+    recovered: list[bool] = []
+
+    def read(dsn: str, *, writer: bool = False, visible_seq: int | None = None) -> int:
+        assert writer and visible_seq == 7
+        if not recovered:
+            raise guard.Behind("now.json is ahead of this node's publication history")
+        return 0
+
+    monkeypatch.setattr(guard, "read_database_epoch", read)
+    return recovered
+
+
+def test_only_the_publisher_recovers_and_then_it_starts(
+    behind: list[bool], setup: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    started: list[str] = []
+
+    def recover(environ: object) -> str:
+        behind.append(True)
+        return "rebuilt"
+
+    def start(service: str) -> int:
+        def execvp(file: str, args: list[str], environ: object) -> None:
+            started.append(service)
+
+        # The database answers. A service that is not held to the writers' rule would start here.
+        return guard.main(
+            [service, "--", "run"], setup, read_epoch=lambda _: 0, execvp=execvp, recover=recover
+        )
+
+    # A backup of a ledger that is behind would become the newest one.
+    for service in ("poll", "work", "backup"):
+        assert start(service) == guard.EXIT_REFUSED
+    assert started == [] and behind == []
+    start("publish")
+    assert started == ["publish"] and "guard: rebuilt" in capsys.readouterr().err
+    start("poll")
+    assert started == ["publish", "poll"]
+
+
+def test_a_recovery_that_fails_keeps_the_publisher_down(
+    behind: list[bool], setup: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def recover(environ: object) -> str:
+        raise guard.EpochUnreadable("the ledger could not be recovered: no journal")
+
+    def execvp(file: str, args: list[str], environ: object) -> None:
+        raise AssertionError("started")
+
+    done = guard.main(["publish", "--", "run"], setup, execvp=execvp, recover=recover)
+    assert done == guard.EXIT_REFUSED and "no journal" in capsys.readouterr().err

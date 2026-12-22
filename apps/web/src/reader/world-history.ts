@@ -37,6 +37,13 @@ export function dismissWorldSearch() {
   if (next !== current) history.replaceState(next,"");
 }
 
+/** The reader has chosen another place in this entry, so the headline they were reading is not where to return. */
+export function dismissListPlace() {
+  const current = history.state;
+  const next = without(current,LIST_PLACE);
+  if (next !== current) history.replaceState(next,"");
+}
+
 export function pushPlace(next:URL, source?:WorldSearchReturn) {
   if (next.href === location.href && !source) return;
   // The new entry starts at the top of its own list.

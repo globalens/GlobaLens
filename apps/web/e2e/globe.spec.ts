@@ -20,14 +20,25 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await globe.press("ArrowLeft");
   await expect(coordinates).not.toHaveText(before);
   const longitude = () => Math.abs(Number(new URL(page.url()).searchParams.get("ll")?.split(",")[1]));
+  // The address follows the camera within a quarter of a second.
+  await expect.poll(longitude).not.toBe(30);
   const smallStep = Math.abs(30 - longitude());
-  expect(smallStep).toBeGreaterThan(0);
   expect(smallStep).toBeLessThan(5);
   const after = longitude();
   await globe.press("Shift+ArrowLeft");
   await expect.poll(() => Math.abs(after - longitude())).toBeGreaterThan(smallStep * 2);
   await expect(page.getByRole("link", { name: "OpenStreetMap contributors" })).toBeVisible();
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
+});
+
+test("a close shared link opens while the public tile server is silent", async ({page}) => {
+  let asked = 0;
+  // The request is never answered.
+  await page.route("https://tiles.openfreemap.org/**", () => { asked++; });
+  await page.goto("/?ll=20,30&z=8");
+  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible();
+  expect(asked).toBeGreaterThan(0);
 });
 
 test("the desktop wheel scrolls the paper over space and zooms over the globe", async ({page}, info) => {
@@ -311,7 +322,9 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
     return canvas.width / canvas.clientWidth;
   });
   await page.setViewportSize({width:844, height:390});
-  await expect.poll(mapDpr).toBeCloseTo(3, 1);
+  // Turning a phone sideways makes it wide, not powerful. It keeps the phone's canvas.
+  await expect.poll(() => globe.evaluate(element => element.clientWidth)).toBeGreaterThan(400);
+  expect(await mapDpr()).toBeCloseTo(1.5, 1);
   await page.setViewportSize({width:390, height:844});
   await expect.poll(mapDpr).toBeCloseTo(1.5, 1);
 });

@@ -2,7 +2,8 @@
 
 import re
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -10,6 +11,11 @@ NODES = frozenset({"paid", "free"})
 SERVICE_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 _DRILL_KEYS = {"node", "services"}
 IMAGES = ("postgres", "migrate", "worker", "edge")
+"""What every lock must name. It may name more: the release that brings a new image is read by the
+programs of the release before it. So a new image takes two releases. The first adds it to the
+lock, and only a later one may add it here: until then, the lock on main and the one a revert
+brings back do not name it."""
+IMAGE_NAME = re.compile(r"[a-z][a-z0-9_]{0,62}")  # it becomes a variable: GL_<NAME>_IMAGE
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE_PREFIX = "ghcr.io/globalens/"
@@ -34,14 +40,14 @@ def _parse_release(doc: dict[str, Any]) -> Release | None:
     source = cast("dict[str, object]", identity)["source"]
     if not isinstance(source, str) or not COMMIT.fullmatch(source):
         raise LockError("release.source must be a full lowercase Git commit")
-    if not isinstance(images, dict) or set(cast("dict[str, object]", images)) != set(IMAGES):
-        raise LockError("[images] must name exactly postgres, migrate, worker and edge")
+    if not isinstance(images, dict) or not set(IMAGES) <= set(cast("dict[str, object]", images)):
+        raise LockError(f"[images] must name {', '.join(IMAGES)}")
     refs: dict[str, str] = {}
-    for name in IMAGES:
-        ref = cast("dict[str, object]", images)[name]
+    for name, ref in cast("dict[str, object]", images).items():
         prefix = f"{IMAGE_PREFIX}{name}@"
         if (
-            not isinstance(ref, str)
+            not IMAGE_NAME.fullmatch(name)
+            or not isinstance(ref, str)
             or not ref.startswith(prefix)
             or not DIGEST.fullmatch(ref[len(prefix) :])
         ):
@@ -68,8 +74,14 @@ class Lock:
 
 
 def parse_lock(text: str) -> Lock:
-    """Read deploy/prod.lock (TOML). Raises LockError unless `primary` names a node and any
-    `[drill]` names a node and at least one service."""
+    """Read deploy/prod.lock (TOML). Raises LockError unless `primary` names a node, any `[drill]`
+    names a node and at least one service, and any release is complete."""
+    return replace(parse_roles(text), release=_parse_release(tomllib.loads(text)))
+
+
+def parse_roles(text: str) -> Lock:
+    """The lock without its release, for whoever must obey the roles even when the release part
+    cannot be read."""
     try:
         document = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -77,7 +89,7 @@ def parse_lock(text: str) -> Lock:
     primary = document.get("primary")
     if not isinstance(primary, str) or primary not in NODES:
         raise LockError(f"`primary` must be one of {sorted(NODES)}, not {primary!r}")
-    return Lock(primary, _parse_drill(document.get("drill")), _parse_release(document))
+    return Lock(primary, _parse_drill(document.get("drill")))
 
 
 def _parse_drill(value: object) -> Drill | None:
@@ -101,9 +113,9 @@ def _parse_drill(value: object) -> Drill | None:
     return Drill(node=node, services=frozenset(cast("list[str]", names)))
 
 
-def read_lock(path: Path) -> Lock:
+def read_lock(path: Path, parse: Callable[[str], Lock] = parse_lock) -> Lock:
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise LockError(f"cannot read {path}: {error}") from None
-    return parse_lock(text)
+    return parse(text)

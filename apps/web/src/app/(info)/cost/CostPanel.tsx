@@ -4,7 +4,7 @@ import { costCopy as copy } from "@globalens/ui";
 import { useEffect, useState } from "react";
 import { dataPlaneBase } from "../../../data/base";
 import { BUDGET_CENTS, CHARGES, FREE, fetchCost, isCurrent, quotaState, spend, USAGE, type CostReport, type Usage } from "../../../data/cost";
-import { SITE_HOSTS } from "../../../data/hosts";
+import { SAVED_DAY, SITE_HOSTS } from "../../../data/hosts";
 import styles from "./cost.module.css";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -48,7 +48,15 @@ function Report({ report }: { report: CostReport }) {
   </>;
 }
 
-export function CostPanel() {
+/** A saved day has no running system behind it, so there is nothing to load and nothing to retry. */
+export function CostPanel({ savedDay = SAVED_DAY }: { savedDay?: string | null }) {
+  return <div className={styles.panel}>
+    {savedDay === null ? <LiveReport /> : <p>{copy.saved}</p>}
+    <p className={styles.excluded}>{copy.excluded}</p>
+  </div>;
+}
+
+function LiveReport() {
   const [report, setReport] = useState<CostReport | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -61,10 +69,7 @@ export function CostPanel() {
     void load.then(data => { if (active) setReport(data); }, () => { if (active) setFailed(true); });
     return () => { active = false; controller.abort(); };
   }, [attempt]);
-  return <div className={styles.panel}>
-    {report ? <Report report={report} /> : <div role="status"><p>{failed ? copy.failed : copy.waiting}</p>
-      {failed && <button type="button" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>{copy.retry}</button>}
-      <noscript>{copy.noScript}</noscript></div>}
-    <p className={styles.excluded}>{copy.excluded}</p>
-  </div>;
+  return report ? <Report report={report} /> : <div role="status"><p>{failed ? copy.failed : copy.waiting}</p>
+    {failed && <button type="button" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>{copy.retry}</button>}
+    <noscript>{copy.noScript}</noscript></div>;
 }

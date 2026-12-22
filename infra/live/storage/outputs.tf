@@ -5,6 +5,7 @@ output "buckets" {
     lake     = cloudflare_r2_bucket.lake.name
     cdn      = cloudflare_r2_bucket.cdn.name
     exports  = cloudflare_r2_bucket.exports.name
+    boot     = cloudflare_r2_bucket.boot.name
     fixtures = cloudflare_r2_bucket.fixtures.name
   }
 }

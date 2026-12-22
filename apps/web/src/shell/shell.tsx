@@ -8,12 +8,13 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
 import { viewName } from "../globe/geographic-name";
-import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
+import { SAVED_DAY } from "../data/hosts";
 import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
@@ -153,6 +154,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
+    savedDay: SAVED_DAY !== null,
   });
 
   // Keep the first original in view when the phone drawer is peeking.
@@ -172,7 +174,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
 
   return (
     <>
-      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+      <TopBar ref={topBarRef} savedDay={SAVED_DAY} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
       </TopBar>
       <Panel
@@ -226,7 +228,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
               {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
+                {strings.panel.radius.replace("{radius}", readableKm(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM))}
               </p>}
             </div>
             <LanguageControls />
@@ -236,8 +238,8 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       >
         <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={seeLatest} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
-        {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
+        {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p className={styles.state} role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
           <p className={styles.state} role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}

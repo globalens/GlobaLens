@@ -234,11 +234,13 @@ def test_up_records_each_migration(db: Database) -> None:
     assert db.column("select version from public.schema_migrations order by version") == [
         "0001",
         "0002",
+        "0003",
     ]
     status = db.dbmate("status")
     assert status.returncode == 0, status.stderr
     assert "[X] 0001_ingest.sql" in status.stdout
     assert "[X] 0002_provenance_review.sql" in status.stdout
+    assert "[X] 0003_set_aside.sql" in status.stdout
     assert "Pending: 0" in status.stdout
 
 
@@ -247,7 +249,15 @@ def test_up_again_changes_nothing(db: Database) -> None:
     assert db.column("select version from public.schema_migrations order by version") == [
         "0001",
         "0002",
+        "0003",
     ]
+
+
+def undo_to_the_review(db: Database) -> None:
+    """Take back 0003 and then 0002."""
+    for _ in range(2):
+        down = db.dbmate("down")
+        assert down.returncode == 0, down.stderr
 
 
 @pytest.mark.parametrize("preview", [False, True], ids=["main", "basemap-preview"])
@@ -279,8 +289,7 @@ def test_forward_review_upgrades_existing_databases(
             db.query(select) + extra, key=lambda r: r["source_id"]
         )
 
-    down = empty_db.dbmate("down")
-    assert down.returncode == 0, down.stderr
+    undo_to_the_review(empty_db)
     assert empty_db.query("select * from prov.source where source_id = 'extra'") == extra
     canonical = [dict(r, verified_on="2026-10-28") for r in before]
     assert empty_db.query(select) == sorted(canonical + extra, key=lambda r: r["source_id"])
@@ -290,8 +299,7 @@ def test_forward_review_upgrades_existing_databases(
 
 def test_review_preserves_later_dates_and_different_licence_terms(empty_db: Database) -> None:
     empty_db.up()
-    down = empty_db.dbmate("down")
-    assert down.returncode == 0, down.stderr
+    undo_to_the_review(empty_db)
     empty_db.execute(
         "update prov.source set licence = 'changed' where source_id = 'natural-earth';"
         "update prov.source set verified_on = date '2026-12-01' where source_id = 'openfreemap';",
@@ -389,8 +397,7 @@ def test_roles_sql_refuses_the_maintenance_database(server: Server) -> None:
 def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str, Any]) -> None:
     empty_db.up()
 
-    undo_review = empty_db.dbmate("down")
-    assert undo_review.returncode == 0, undo_review.stderr
+    undo_to_the_review(empty_db)
     down = empty_db.dbmate("down")
     assert down.returncode == 0, down.stdout + down.stderr
     assert empty_db.column("select version from public.schema_migrations") == []
@@ -413,6 +420,7 @@ def test_down_then_up_applies_again(empty_db: Database, expected_seed: dict[str,
     assert empty_db.column("select version from public.schema_migrations order by version") == [
         "0001",
         "0002",
+        "0003",
     ]
     gaps = empty_db.column("select count(*) from ingest.known_gap")
     sources = empty_db.column("select count(*) from prov.source")
@@ -463,6 +471,10 @@ def test_interval_has_the_columns_of_section_5(db: Database) -> None:
         ("loaded_at", tz, True),
         ("published_at", tz, True),
         ("last_error", "text", True),
+        ("aside_at", tz, True),
+        ("aside_reason", "text", True),
+        ("repair_tries", "integer", False),
+        ("repaired_at", tz, True),
     ]
 
 
@@ -529,8 +541,10 @@ def test_the_partial_index_on_claimable_intervals_exists(db: Database) -> None:
         " from pg_index i join pg_class c on c.oid = i.indexrelid"
         " where i.indrelid = 'ingest.interval'::regclass and not i.indisprimary"
     )
-    assert len(indexes) == 1, indexes
-    (index,) = indexes
+    by_name = {index["name"]: index for index in indexes}
+    # The other one, for files set aside, came with 0003 (docs/adr/0040).
+    assert set(by_name) == {"interval_next_attempt_at_idx", "interval_aside_idx"}
+    index = by_name["interval_next_attempt_at_idx"]
     assert index["columns"] == ["next_attempt_at"]
     assert index["predicate"] is not None, "the index must be partial"
     # The states a tier-1 worker may lease (§7.3), and no others.

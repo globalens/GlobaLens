@@ -24,6 +24,11 @@ A reserved pass can therefore be retried. Other services wait for the pointer. A
 failure, malformed pointer or missing previously published pointer stops startup. Phase 2
 must also fence already-running writers across promotion inside the ledger.
 
+**A lost database.** If `now.json` names a pass that this node's ledger never numbered, the
+database is new or an older copy, and no writer may start on it. Before `publish` starts, the
+guard then lets `worker.recovery` rebuild the ledger from the backup and the public journal, and
+reads it again. The other services refuse until that has worked.
+
 **Settings** (all required; the guard starts nothing without them):
 
     GL_NODE          this node's name, `paid` or `free`, written by the node's first boot
@@ -62,7 +67,16 @@ from typing import Any, Protocol, cast
 
 import psycopg
 
-from worker.prodlock import NODES, SERVICE_NAME, Drill, Lock, LockError, parse_lock, read_lock
+from worker.prodlock import (
+    NODES,
+    SERVICE_NAME,
+    Drill,
+    Lock,
+    LockError,
+    parse_lock,
+    parse_roles,
+    read_lock,
+)
 
 __all__ = [
     "EXIT_CANNOT_RUN",
@@ -99,6 +113,10 @@ _CONNECT_SECONDS = 10
 
 class EpochUnreadable(Exception):
     """A ledger epoch could not be read. The guard refuses, as it would for an old one."""
+
+
+class Behind(EpochUnreadable):
+    """The published now.json is ahead of this node's ledger."""
 
 
 class PointerMissing(EpochUnreadable):
@@ -231,7 +249,7 @@ def read_database_epoch(dsn: str, *, writer: bool = False, visible_seq: int | No
                 if visible_seq is None and (epoch != 0 or finished is not None):
                     raise EpochUnreadable("now.json is absent after publication")
                 if visible_seq is not None and (reserved is None or visible_seq > reserved):
-                    raise EpochUnreadable("now.json is ahead of this node's publication history")
+                    raise Behind("now.json is ahead of this node's publication history")
             return epoch
     except psycopg.Error as error:
         # psycopg's message names the host and the port, never the password.
@@ -252,6 +270,17 @@ def epoch_refusal(database: int, published: int) -> str | None:
 Execute = Callable[[str, list[str], Mapping[str, str]], object]
 
 
+def _recover(environ: Mapping[str, str]) -> str | None:
+    from worker import recovery  # only a node that lost its database pays for this import
+
+    try:
+        return recovery.run(environ)
+    except Exception as error:
+        # A store's error can name the account; only its type is written down.
+        reason = str(error) if isinstance(error, recovery.Failed) else type(error).__name__
+        raise EpochUnreadable(f"the ledger could not be recovered: {reason}") from None
+
+
 def main(
     argv: Sequence[str],
     environ: Mapping[str, str],
@@ -259,10 +288,11 @@ def main(
     read_now: Callable[[str], bytes] = read_now_json,
     read_epoch: Callable[[str], int] = read_database_epoch,
     execvp: Execute = os.execvpe,
+    recover: Callable[[Mapping[str, str]], str | None] = _recover,
 ) -> int:
     """Check, then hand over to the command. Returns an exit status only when it does not
     hand over; `read_now` (now.json's bytes), `read_epoch` (the database's epoch, from a DSN)
-    and `execvp` are replaced in tests."""
+    `execvp` and `recover` are replaced in tests."""
     usage = "usage: python -m worker.guard <service> -- <command> [<argument> ...]"
     if len(argv) < 3 or argv[1] != "--" or not SERVICE_NAME.fullmatch(argv[0]):
         return _stop(EXIT_CONFIG, usage)
@@ -281,13 +311,15 @@ def main(
         return _stop(EXIT_REFUSED, f"{service} refused on node {node!r}: {reason}")
 
     try:
-        lock = read_lock(Path(settings["GL_PROD_LOCK"]))
+        lock = read_lock(Path(settings["GL_PROD_LOCK"]), parse_roles)
     except LockError as error:
         return refused(f"prod.lock: {error}")
     reason = role_refusal(lock, node, service)
     if reason is not None:
         return refused(reason)
-    writer = service in {"poll", "work", "publish"}
+    # The backup is held to the writers' rule: a ledger that is behind the public files must not
+    # become the newest backup.
+    writer = service in {"poll", "work", "publish", "backup"}
     try:
         try:
             published, seq = _pointer(read_now(settings["GL_NOW_JSON"]))
@@ -296,9 +328,15 @@ def main(
                 raise
             published, seq = None, None
         if writer:
-            database = read_database_epoch(
-                settings["GL_DATABASE_URL"], writer=True, visible_seq=seq
-            )
+            dsn = settings["GL_DATABASE_URL"]
+            try:
+                database = read_database_epoch(dsn, writer=True, visible_seq=seq)
+            except Behind:
+                if service != "publish":
+                    raise
+                done = recover(environ)
+                print(f"guard: {done or 'the ledger is not behind any more'}", file=sys.stderr)
+                database = read_database_epoch(dsn, writer=True, visible_seq=seq)
         else:
             database = read_epoch(settings["GL_DATABASE_URL"])
     except EpochUnreadable as error:

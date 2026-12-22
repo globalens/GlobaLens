@@ -1,0 +1,232 @@
+# Puts up the page that site-preview.yml built for a pull request, at
+# https://globalens-pr-<number>.<account>.workers.dev, and deletes the pages of closed ones
+# (docs/adr/0038-production-through-ci.md, docs/runbooks/previews.md).
+#
+# GitHub always runs main's copy of this file, and the environment `site-preview`, which holds the
+# key, takes no other branch. So no pull request can reach the key, and nobody has to approve each
+# page. From the pull request come finished files only, and nothing in them is run here.
+name: site-preview-publish
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] it runs main's code only: the build's files are uploaded and never run, and the pull request is looked up at GitHub
+    workflows: [site-preview]
+    types: [completed]
+  # GitHub starts nothing when a pull request with a conflict closes, so its page is found here.
+  schedule:
+    - cron: "17 4 * * *"
+
+permissions: {}
+
+concurrency:
+  group: site-preview-publish-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch || 'sweep' }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+  DO_NOT_TRACK: "1"
+  MISE_USE_VERSIONS_HOST_TRACK: "false"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  ready:
+    name: which page, and is everything in place
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event.workflow_run.event == 'pull_request'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # to see how the environment is protected
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.look.outputs.number }}
+      host: ${{ steps.look.outputs.host }}
+      sweep: ${{ steps.look.outputs.sweep }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Look for the switch, the account and the pull request
+        id: look
+        env:
+          SWITCH: ${{ vars.SITE_PREVIEWS }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+          RUN: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=()
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SITE_PREVIEWS to on")
+          [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:site-preview)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::notice title=site-preview::Skipped: ${item} (docs/runbooks/previews.md)."
+            done
+            exit 0
+          fi
+          if [ "${EVENT}" = "schedule" ]; then
+            echo "sweep=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # Which pull request this is comes from GitHub, never from the files. Only one whose newest
+          # commit is the one that was built counts: a branch on top of it holds that commit too.
+          numbers=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/pulls?per_page=100" | jq --raw-output \
+            --arg head "${HEAD}" --arg repo "${GITHUB_REPOSITORY}" \
+            '.[] | select(.state == "open" and .user.type == "User" and .head.sha == $head and .head.repo.full_name == $repo) | .number')
+          if [ -z "${numbers}" ]; then
+            # Closed, or a newer commit is on its way.
+            echo "sweep=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if ! [[ "${numbers}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::notice title=site-preview::Skipped: more than one open pull request has this commit as its newest."
+            exit 0
+          fi
+          built=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/artifacts?name=preview" \
+            --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "${built}" = "0" ]; then
+            echo "::notice title=site-preview::Skipped: that run built no page. It says why."
+            exit 0
+          fi
+          { echo "number=${numbers}"; echo "host=globalens-pr-${numbers}.${SUBDOMAIN}.workers.dev"; } >> "${GITHUB_OUTPUT}"
+
+  publish:
+    name: put the page up
+    needs: ready
+    if: needs.ready.outputs.number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: site-preview
+      url: https://${{ needs.ready.outputs.host }}/
+    permissions:
+      actions: read # to fetch the files of the other run
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.cloudflare.com:443
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            *.workers.dev:443
+
+      - name: Check out main, not the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked
+        run: mise run install
+
+      # Into the one folder that is uploaded, so nothing of the pull request can stand in for a file
+      # of main's.
+      - name: Fetch the finished files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview
+          path: apps/web/free-preview/dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Publish
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: globalens-pr-${{ needs.ready.outputs.number }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: mise exec -- pnpm exec wrangler deploy --config free-preview/wrangler.json --name "${WORKER}" --message "${HEAD}"
+
+      - name: Wait until it answers
+        env:
+          HOST: ${{ needs.ready.outputs.host }}
+        run: |
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 10 --retry-all-errors \
+            --max-time 15 --user-agent "Mozilla/5.0 (compatible; site-smoke-test/1.0)" "https://${HOST}/"
+          echo "https://${HOST}/" >> "${GITHUB_STEP_SUMMARY}"
+
+  sweep:
+    # It installs nothing. It deletes a page only when GitHub says that its pull request is closed.
+    name: delete the pages of closed pull requests
+    needs: ready
+    if: needs.ready.outputs.sweep == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: site-preview
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.cloudflare.com:443
+            api.github.com:443
+            github.com:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Delete them
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I infra/ci/workers.py sweep

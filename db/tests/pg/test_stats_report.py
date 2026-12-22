@@ -59,6 +59,18 @@ def test_recovery_never_erases_a_missed_grid_deadline(empty_db: Database) -> Non
         update ingest.interval set seq=1 where published_at='2026-11-26 00:05Z';
         update ingest.publish_pass set manifest_key='cdn/live/dt=2026-11-26/manifest/' ||
             repeat('a',32) || '.json' where seq=1;
+        -- Damaged files, outside the report's window: one left out, two repaired in the last
+        -- seven days, one repaired before that.
+        insert into ingest.interval
+            (stream,stamp,url,listed_at,state,aside_at,aside_reason,repaired_at)
+        values ('english','2026-11-27 20:00Z','private-synthetic-d','2026-11-27 20:00Z','loaded',
+                '2026-11-27 21:00Z','private-synthetic-reason',null),
+               ('english','2026-11-27 20:15Z','private-synthetic-e','2026-11-27 20:00Z','loaded',
+                null,null,'2026-11-27 21:00Z'),
+               ('english','2026-11-22 20:15Z','private-synthetic-f','2026-11-22 20:00Z','loaded',
+                null,null,'2026-11-22 21:00Z'),
+               ('english','2026-11-02 20:15Z','private-synthetic-g','2026-11-02 20:00Z','loaded',
+                null,null,'2026-11-02 21:00Z');
     """)
     result = run_report(empty_db)
     assert result.returncode == 0, result.stderr
@@ -86,6 +98,7 @@ def test_empty_grid_and_unknown_publisher_measurements(empty_db: Database) -> No
         "puts": None,
         "bytes": None,
     }
+    assert report["set_aside"] == {"now": 0, "repaired_7d": 0}
 
 
 def test_reject_immature_window_without_partial_output(empty_db: Database) -> None:

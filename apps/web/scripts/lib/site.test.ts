@@ -11,6 +11,7 @@ test("configured data planes join connect-src by origin, once", () => {
     production: { site: "globalens.a.workers.dev", dataPlane: "https://pub-0123.r2.dev/" },
     preview: { siteSuffix: "-globalens.a.workers.dev", dataPlane: "https://pub-0123.r2.dev/preview/" },
     connect: ["https://tiles.openfreemap.org"],
+    savedDay: null,
   };
   expect(connectSources(config)).toEqual(["https://pub-0123.r2.dev", "https://tiles.openfreemap.org"]);
 });

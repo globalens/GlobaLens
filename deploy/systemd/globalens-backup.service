@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up the GlobaLens ledger, encrypted, to the private exports bucket
+Requires=docker.service
+After=docker.service time-sync.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/globalens
+UMask=0077
+TimeoutStartSec=20min
+# Waits for a deployment to finish, and no deployment starts while this runs.
+ExecStart=/usr/bin/flock --shared /run/globalens.lock /opt/globalens/deploy/systemd/run-backup.sh

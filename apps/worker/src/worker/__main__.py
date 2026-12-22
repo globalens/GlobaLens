@@ -53,11 +53,13 @@ def configured_store(role: str) -> ObjectStore:
 
 def _work(dsn: str, store: ObjectStore, stop: threading.Event) -> None:
     from worker import feed
-    from worker.ledger import tier1
+    from worker.ledger import aside, tier1
 
     with connect(dsn) as conn:
         while not stop.is_set():
             try:
+                # A damaged file first: it is rare, and it is news the site is missing.
+                aside.run_one(conn, store, feed.http_get)
                 outcome = tier1.run_one(conn, store, feed.http_get)
             except Exception:
                 if conn.broken:

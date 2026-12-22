@@ -83,6 +83,78 @@ def test_the_same_stamp_listed_twice_is_one_row_and_keeps_its_first_listing(
     assert (found["size"], found["md5"], found["listed_at"]) == (123, "b" * 32, T0)
 
 
+def unlisted(stamp: datetime = T0) -> Listing:
+    return listing(EN, stamp, None, None)
+
+
+def test_a_late_listing_completes_a_row_that_nobody_holds(conn: Connection, row: ReadRow) -> None:
+    fence.enlist(conn, [unlisted()], now=T0)
+    held = take(conn, T0)
+    assert fence.release(conn, held, State.LISTED, "no listing", QUARTER, now=T0)
+    before = row(EN, T0)
+    assert fence.unlisted(conn, EN) == [T0]
+    assert fence.enlist(conn, [listing(EN, T0, 123, "b" * 32)], now=T0 + MINUTE) == 1
+    changed = {"size": 123, "md5": "b" * 32, "next_attempt_at": T0 + MINUTE}
+    assert row(EN, T0) == before | changed
+    assert fence.unlisted(conn, EN) == []
+    # It is a first listing like any other now, and stays.
+    assert fence.enlist(conn, [listing(EN, T0, 999, "c" * 32)], now=T0 + QUARTER) == 0
+    assert row(EN, T0) == before | changed
+
+
+@pytest.mark.parametrize(("size", "md5"), [(None, None), (123, None), (None, "b" * 32)])
+def test_half_a_listing_completes_nothing(
+    conn: Connection, row: ReadRow, size: int | None, md5: str | None
+) -> None:
+    fence.enlist(conn, [unlisted()], now=T0)
+    before = row(EN, T0)
+    assert fence.enlist(conn, [listing(EN, T0, size, md5)], now=T0 + MINUTE) == 0
+    assert row(EN, T0) == before
+
+
+def test_a_late_listing_does_not_touch_a_row_under_a_lease(conn: Connection, row: ReadRow) -> None:
+    fence.enlist(conn, [unlisted()], now=T0)
+    held = take(conn, T0)
+    before = row(EN, T0)
+    full = [listing(EN, T0, 123, "b" * 32)]
+    assert fence.enlist(conn, full, now=T0 + MINUTE) == 0
+    # Not even a lease that has run out: its worker may only be slow.
+    assert fence.enlist(conn, full, now=T0 + QUARTER) == 0
+    assert row(EN, T0) == before
+    assert fence.release(conn, held, State.LISTED, "no listing", MINUTE, now=T0 + QUARTER)
+    assert fence.enlist(conn, full, now=T0 + QUARTER) == 1
+
+
+def test_a_late_listing_does_not_reopen_a_gap(conn: Connection, row: ReadRow) -> None:
+    fence.enlist(conn, [unlisted()], now=T0)
+    assert fence.to_gap(conn, take(conn, T0), "no listing", now=T0)
+    before = row(EN, T0)
+    assert fence.unlisted(conn, EN) == []
+    assert fence.enlist(conn, [listing(EN, T0, 123, "b" * 32)], now=T0 + MINUTE) == 0
+    assert row(EN, T0) == before
+
+
+def test_a_late_listing_waits_for_a_lease_in_progress_and_then_sees_it(
+    connect: Callable[[], Connection], row: ReadRow
+) -> None:
+    a, b = connect(), connect()
+    fence.enlist(a, [unlisted()], now=T0)
+    changed: list[int] = []
+
+    def complete() -> None:
+        changed.append(fence.enlist(b, [listing(EN, T0, 123, "b" * 32)], now=T0))
+
+    with a.transaction():
+        held = take(a, T0)  # not committed yet: b cannot see the token, only the lock
+        thread = threading.Thread(target=complete)
+        thread.start()
+        thread.join(timeout=1)
+        assert thread.is_alive()
+    thread.join(timeout=30)
+    assert changed == [0]
+    assert (row(EN, T0)["size"], row(EN, T0)["lease_token"]) == (None, held.token)
+
+
 def test_listing_again_does_not_touch_a_row_that_has_moved_on(
     conn: Connection, row: ReadRow
 ) -> None:
