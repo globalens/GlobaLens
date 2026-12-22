@@ -57,7 +57,7 @@ export const strings = {
     tagExplanation: "The report may only mention this place.",
     pinnedTagExplanation: "GDELT tag · The report may only mention this place.",
     nearPlace: "Near {place}",
-    explore: "Turn the globe. Dots mark places mentioned in the news.",
+    explore: "Turn the globe. Brighter places have more news.",
     zoom: "Map zoom",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
