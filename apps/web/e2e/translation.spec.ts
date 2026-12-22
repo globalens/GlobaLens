@@ -102,6 +102,8 @@ test("one choice translates every headline, is remembered, and offers each missi
   expect(await serious(page)).toEqual([]);
 
   await page.reload();
+  // Lines are made as rows come near the visible part of the list. On a phone this one starts further down.
+  await row("ar").scrollIntoViewIfNeeded();
   await expect(row("ar").locator("p[lang=en]")).toContainText("Machine translation · device");
   await list.getByRole("button", { name: "Turn off" }).click();
   await page.reload();
