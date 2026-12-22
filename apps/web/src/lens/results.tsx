@@ -215,7 +215,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const copy = strings.headlines;
   return (
     <section ref={section} tabIndex={-1} className={styles.section} aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
-      <div className={styles.offer} role="status">{fresh > 0 && <button type="button" onClick={showNew}>
+      <div className={styles.offer} aria-live="polite">{fresh > 0 && <button type="button" onClick={showNew}>
         {topic ? copy.newerTopic : fresh === 1 ? copy.newerOne : copy.newer.replace("{count}", fresh.toLocaleString())} <span>{copy.showNewer}</span>
       </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
