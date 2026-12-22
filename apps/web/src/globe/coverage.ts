@@ -5,6 +5,7 @@ import { decodeUnitVectors } from "@globalens/lens/cap";
 import type { PointWindow, PointWindowEntry } from "../data/point-window";
 import type { NowDoc } from "../data/now";
 import { dataPlaneBase } from "../data/base";
+import { DayLimit } from "../data/day-limit";
 import { SITE_HOSTS } from "../data/hosts";
 import { ObjectGone } from "../data/point-window-http";
 
@@ -46,6 +47,7 @@ export function useCoverage(now: NowDoc | null) {
   const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState(false);
+  const [atLimit, setAtLimit] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const previous = useRef<{data:Coverage; frozen:string | undefined} | null>(null);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
@@ -63,6 +65,7 @@ export function useCoverage(now: NowDoc | null) {
       const signal = AbortSignal.any([abort.signal, request.signal]);
       const current = ++version;
       setFailed(false);
+      setAtLimit(false);
       const decoder = media.matches && !previous.current
         ? openPointDecoder(signal,(shard,buffer) => vectors.set(shard,buffer)) : null;
       try {
@@ -79,7 +82,11 @@ export function useCoverage(now: NowDoc | null) {
         previous.current = {data:next, frozen:pointer.frozen};
         setSnapshot({windowData: next, now: pointer});
       } catch (error) {
-        if (!signal.aborted && current === version) { setGone(error instanceof ObjectGone); setFailed(true); }
+        if (!signal.aborted && current === version) {
+          setGone(error instanceof ObjectGone);
+          setAtLimit(error instanceof DayLimit);
+          setFailed(true);
+        }
       } finally { decoder?.close(); }
     }
 
@@ -99,5 +106,5 @@ export function useCoverage(now: NowDoc | null) {
     // Rows wait on the page for an hour that is loading, not for one that has been deleted.
     windowData:matches || (hold && sameEdition && !lost) ? snapshot.windowData : null,
     // The globe never goes dark between two windows of one edition.
-    mapData:sameEdition ? snapshot.windowData : null, current:matches, shownNow: sameEdition ? snapshot.now : null, failed, gone: lost, retry };
+    mapData:sameEdition ? snapshot.windowData : null, current:matches, shownNow: sameEdition ? snapshot.now : null, failed, atLimit, gone: lost, retry };
 }

@@ -117,7 +117,7 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
             {new Date(clock.latest).toISOString().slice(0,16).replace("T"," ")} UTC
           </time></p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} onLatest={onLatest} />}
-          {coverageFailed && <CoverageWarning cached announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
+          {coverageFailed && <CoverageWarning cached atLimit={coverage.atLimit} announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
           {!day && <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>}
           {replay && doc ? <p><strong>{readerStrings.replayFilter}</strong> · {collectionRange(coverage.selection,lastDataTime(doc),coverage.hours[0])}. {readerStrings.collectedHelp}</p>
             : <p>{day ? copy.savedClockHelp : copy.clockHelp}</p>}

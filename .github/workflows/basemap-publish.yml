@@ -6,8 +6,8 @@
 #   propose   one pull request that changes the hashes in packages/basemap/pins.json
 #
 # The site keeps the map it has until that pull request is merged and a release goes out. Until the
-# repository variable BASEMAP_PUBLISH is "on" and the site knows its storage, the first job says
-# what is missing and the rest is skipped.
+# repository variable BASEMAP_PUBLISH is "on", main is protected and the site knows its storage, the
+# first job says what is missing and the rest is skipped.
 name: basemap-publish
 
 on:
@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # to see how the environment is protected
       contents: read
     outputs:
       public: ${{ steps.look.outputs.public }}
@@ -40,6 +41,7 @@ jobs:
           egress-policy: block
           disable-telemetry: true
           allowed-endpoints: >-
+            api.github.com:443
             github.com:443
 
       - name: Check out main
@@ -53,6 +55,7 @@ jobs:
           SWITCH: ${{ vars.BASEMAP_PUBLISH }}
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BUILD: ${{ inputs.build }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           public=$(jq --raw-output '.production.dataPlane // ""' apps/web/site.config.json)
@@ -61,6 +64,10 @@ jobs:
           [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           [[ "${public}" =~ ^https://[a-z0-9.-]+/$ ]] || missing+=("name the storage's address in apps/web/site.config.json")
           [[ "${BUILD}" =~ ^(newest|[0-9]{8}\.pmtiles)$ ]] || missing+=("give a build such as 20261128.pmtiles, or newest")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:production)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
               echo "::notice title=basemap-publish::Skipped: ${item} (docs/runbooks/basemap.md)."

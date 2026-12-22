@@ -95,9 +95,9 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
   }
 }
 
-export function CoverageWarning({cached, onRetry, announce = true}: {cached: boolean; onRetry: () => void; announce?: boolean}) {
+export function CoverageWarning({cached, atLimit = false, onRetry, announce = true}: {cached: boolean; atLimit?: boolean; onRetry: () => void; announce?: boolean}) {
   return <div className={styles.state} role={announce ? "status" : undefined}>
-    <p>{cached ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
-    <button type="button" className={styles.button} onClick={onRetry}>{strings.globe.retryCoverage}</button>
+    <p>{atLimit ? strings.globe.dayLimit : cached ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
+    {!atLimit && <button type="button" className={styles.button} onClick={onRetry}>{strings.globe.retryCoverage}</button>}
   </div>;
 }

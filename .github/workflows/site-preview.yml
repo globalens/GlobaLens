@@ -1,21 +1,17 @@
-# A page for each pull request that touches the site, at
-# https://globalens-pr-<number>.<account>.workers.dev (docs/adr/0038-production-through-ci.md,
+# Builds a page for each pull request that touches the site (docs/adr/0038-production-through-ci.md,
 # docs/runbooks/previews.md). It shows an invented day, so it needs no storage and holds nobody's
-# headlines. Closing the pull request deletes it.
+# headlines.
 #
-# The pull request's code runs only in `build`, which has no key. `publish` has the key and runs
-# nothing from the pull request: it takes the finished files, and everything else from main.
-#
-# This file is a branch's to change, though, so nothing in it can protect the key from the branch.
-# The environment does: it asks the owner before each job that holds the key. The first job stops
-# when that is not set up. Pull requests from forks and from bots get no page.
+# This file is a branch's to change, so it holds no key and names no environment. It builds the page
+# and leaves the files behind. site-preview-publish.yml, which is always main's, puts them up, and
+# deletes the page when the pull request closes. Pull requests from forks and bots get no page.
 name: site-preview
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
-      - .github/workflows/site-preview.yml
+      - .github/workflows/site-preview*.yml
       - apps/web/**
       - packages/**
       - pnpm-lock.yaml
@@ -31,7 +27,6 @@ env:
   MISE_VERSION: 2026.11.4
   DO_NOT_TRACK: "1"
   MISE_USE_VERSIONS_HOST_TRACK: "false"
-  WRANGLER_SEND_METRICS: "false"
 
 jobs:
   ready:
@@ -59,11 +54,10 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Look for the switch, the account and who wrote it
+      - name: Look for the switch, the address and who wrote it
         id: look
         env:
           SWITCH: ${{ vars.SITE_PREVIEWS }}
-          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           AUTHOR: ${{ github.event.pull_request.user.type }}
@@ -75,12 +69,12 @@ jobs:
           [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no page")
           { [ "${AUTHOR}" = "User" ] && [ "${SENDER}" = "User" ]; } || missing+=("a pull request from a bot gets no page")
           [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SITE_PREVIEWS to on")
-          [ -n "${ACCOUNT}" ] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
           [ -f apps/web/free-preview/sample.ts ] || missing+=("main does not have the preview's Worker yet")
-          reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/site-preview" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
-          [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment site-preview with the owner as a required reviewer")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:site-preview)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
               echo "::notice title=site-preview::Skipped: ${item} (docs/runbooks/previews.md)."
@@ -90,7 +84,7 @@ jobs:
           echo "host=globalens-pr-${NUMBER}.${SUBDOMAIN}.workers.dev" >> "${GITHUB_OUTPUT}"
 
   build:
-    # No key reaches this job, which runs the pull request's code.
+    # This job runs the pull request's code. No key comes near it.
     name: build the page
     needs: ready
     if: needs.ready.outputs.host != '' && github.event.action != 'closed'
@@ -149,7 +143,7 @@ jobs:
       - name: Put the page and the invented day together
         run: mise exec -- node apps/web/free-preview/assemble.ts --sample
 
-      - name: Hand the files to the next job
+      - name: Leave the files for site-preview-publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview
@@ -157,146 +151,3 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
-
-  publish:
-    name: put the page up
-    needs: [ready, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment:
-      name: site-preview
-      url: https://${{ needs.ready.outputs.host }}/
-    permissions:
-      contents: read
-    steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: block
-          disable-telemetry: true
-          allowed-endpoints: >-
-            api.cloudflare.com:443
-            api.github.com:443
-            api.npmjs.org:443
-            api.osv.dev:443
-            endevco.github.io:443
-            files.pythonhosted.org:443
-            github.com:443
-            mise-versions.jdx.dev:443
-            mise.jdx.dev:443
-            nodejs.org:443
-            npm.jsr.io:443
-            objects.githubusercontent.com:443
-            pypi.org:443
-            registry.npmjs.org:443
-            release-assets.githubusercontent.com:443
-            releases.astral.sh:443
-            tuf-repo-cdn.sigstore.dev:443
-            *.actions.githubusercontent.com:443
-            *.blob.core.windows.net:443
-            *.workers.dev:443
-
-      - name: Check out main, not the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-
-      - name: Install mise and the tools pinned in mise.toml
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: ${{ env.MISE_VERSION }}
-          cache: false
-
-      - name: Install the dependencies exactly as locked
-        run: mise run install
-
-      - name: Fetch the finished files
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: preview
-          path: apps/web/free-preview/dist
-
-      - name: Publish
-        working-directory: apps/web
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PR_PREVIEW_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          WORKER: globalens-pr-${{ github.event.pull_request.number }}
-        run: mise exec -- pnpm exec wrangler deploy --config free-preview/wrangler.json --name "${WORKER}" --message "${GITHUB_SHA}"
-
-      - name: Wait until it answers
-        env:
-          HOST: ${{ needs.ready.outputs.host }}
-        run: |
-          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 10 --retry-all-errors \
-            --max-time 15 --user-agent "Mozilla/5.0 (compatible; site-smoke-test/1.0)" "https://${HOST}/"
-          echo "https://${HOST}/" >> "${GITHUB_STEP_SUMMARY}"
-
-  remove:
-    name: delete the page
-    needs: ready
-    if: needs.ready.outputs.host != '' && github.event.action == 'closed'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment:
-      name: site-preview
-    permissions:
-      contents: read
-    steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: block
-          disable-telemetry: true
-          allowed-endpoints: >-
-            api.cloudflare.com:443
-            api.github.com:443
-            api.npmjs.org:443
-            api.osv.dev:443
-            endevco.github.io:443
-            files.pythonhosted.org:443
-            github.com:443
-            mise-versions.jdx.dev:443
-            mise.jdx.dev:443
-            nodejs.org:443
-            npm.jsr.io:443
-            objects.githubusercontent.com:443
-            pypi.org:443
-            registry.npmjs.org:443
-            release-assets.githubusercontent.com:443
-            releases.astral.sh:443
-            tuf-repo-cdn.sigstore.dev:443
-            *.workers.dev:443
-
-      - name: Check out main, not the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-
-      - name: Install mise and the tools pinned in mise.toml
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: ${{ env.MISE_VERSION }}
-          cache: false
-
-      - name: Install the dependencies exactly as locked
-        run: mise run install
-
-      # A pull request can close before it ever had a page.
-      - name: Delete it
-        working-directory: apps/web
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PR_PREVIEW_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          WORKER: globalens-pr-${{ github.event.pull_request.number }}
-        run: |
-          if mise exec -- pnpm exec wrangler delete --config free-preview/wrangler.json --name "${WORKER}" --force > "${RUNNER_TEMP}/out" 2>&1; then
-            echo "Deleted ${WORKER}."
-          elif grep --quiet 'code: 10007' "${RUNNER_TEMP}/out"; then
-            echo "There was no ${WORKER}."
-          else
-            cat "${RUNNER_TEMP}/out"
-            exit 1
-          fi

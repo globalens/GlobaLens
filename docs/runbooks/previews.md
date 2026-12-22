@@ -1,29 +1,30 @@
 # A page for each pull request
 
-Each pull request that touches the site gets a page at `https://globalens-pr-<number>.<your name>.workers.dev`, linked from the pull request. It shows an invented day, says so with "Saved day, not live", and is deleted when the pull request closes. Why it works this way: [ADR-0038](../adr/0038-production-through-ci.md).
+Each pull request that touches the site gets a page at `https://globalens-pr-<number>.<your name>.workers.dev`. It shows an invented day and says so with "Saved day, not live". It is deleted when the pull request closes, or by the next morning. Why it works this way: [ADR-0038](../adr/0038-production-through-ci.md).
 
-**Cost: $0,** with no card. It does not need storage, so it can be the first thing you switch on.
+**Cost: $0,** with no card. It needs no storage, and nobody has to approve each page.
 
 ## Once (the owner)
 
-1. **Choose the address.** Cloudflare, Workers & Pages. The first visit asks for a `workers.dev` subdomain. Skip this if there is one.
-2. **Make a key.** My Profile, API Tokens, Create Custom Token: Account · Workers Scripts · **Edit**, your one account, 90 days.
-3. **Make the environment.** Settings, Environments, New environment, `site-preview`.
-   - Required reviewers: **yourself**. Leave "Prevent self-review" off. The workflow does nothing without this.
-   - No branch restriction: a pull request has to reach it.
-   - Secret: `CLOUDFLARE_PR_PREVIEW_TOKEN`.
-4. **Set three repository variables:** `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKERS_SUBDOMAIN` and `SITE_PREVIEWS` = `on`.
+Do [steps 1 and 2 of the list](README.md#step-1-only-you-can-change-main) first: the rule on `main`, the address and the key. These pages trust `main`, so the rule matters here.
 
-## Each time
+1. **Make the environment.** Settings, Environments, New environment, `site-preview`.
+   - Deployment branches and tags: Selected branches and tags, and add `main` alone. The workflow does nothing without this.
+   - Required reviewers: none.
+   - Secret: `CLOUDFLARE_WORKERS_TOKEN` (step 2 of the list).
+2. **Set the repository variable** `SITE_PREVIEWS` = `on`.
 
-A pull request's page waits for your approval, and so does deleting it when the pull request closes. **Before you approve, look at what the pull request changes under `.github/`.** The key can change the live site, and a branch can change the workflow that uses it, so your approval is what protects it.
+## How it runs
+
+`site-preview` builds the pull request's page with no key. When it has passed, `site-preview-publish` puts the finished files up. GitHub always runs that one from `main`, and no other branch can reach its key.
+
+The link is not posted on the pull request. Its address follows from the number, and it stands in the summary of the `site-preview-publish` run.
 
 ## What to know
 
-- **Forks and bots get no page.** Their code would come near a key that can change the site.
-- **For pages without the click,** put them in a second, free Cloudflare account that holds nothing else. Its key could not touch the site. The workflow would need a second account ID and a small change.
-- The map uses OpenFreeMap's tiles, since the preview carries no map of its own. So country shading is missing, and the browser's console shows two failed map requests. Both are expected here. The page uses the Worker of `main`, so a change to `apps/web/free-preview/worker.ts` shows only after it is merged.
-- The free plan holds 100 Workers. A page left behind by a failed run can be deleted in Workers & Pages.
-- Pages share the free 100,000 Worker requests a day with the free preview.
+- **Forks and bots get no page.**
+- The map uses OpenFreeMap's tiles, since the page carries no map of its own. So country shading is missing, and the browser's console shows two failed map requests. Both are expected here. The page uses the Worker of `main`, so a change to `apps/web/free-preview/worker.ts` shows only after it is merged.
+- GitHub starts nothing when a pull request with a conflict closes. Its page goes in the daily clean-up, at 04:17 UTC. GitHub pauses scheduled runs after 60 days without activity in the repository.
+- The free plan holds 100 Workers, and the pages share the free 100,000 Worker requests a day with the free preview.
 
-To stop them, set `SITE_PREVIEWS` to `off`.
+To stop them, set `SITE_PREVIEWS` to `off`. That stops the clean-up too, so delete the pages that are left in Cloudflare, Workers & Pages.

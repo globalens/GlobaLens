@@ -38,5 +38,6 @@ export const statsCopy = {
   noScript: "Enable JavaScript to load the published feed report.",
   waiting: "Loading feed statistics…",
   failed: "Feed statistics are unavailable.",
+  saved: "This page shows one saved day of news, so it has no live figures. Feed performance starts with the live site.",
   retry: "Retry feed statistics",
 } as const;

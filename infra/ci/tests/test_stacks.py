@@ -28,7 +28,7 @@ plan = json.loads((home / "plans.json").read_text()).get(stack, {{}})
 if verb == "plan":
     sys.exit(1 if plan == "broken" else 2 if plan else 0)
 if verb == "show":
-    print(json.dumps(plan) if "-json" in rest else f"the plan of {{stack}}")
+    print(json.dumps(plan) if "-json" in rest else plan.get("text", f"the plan of {{stack}}"))
 """
 CONFTEST = """#!{python}
 import json, sys
@@ -167,6 +167,13 @@ def test_one_broken_stack_stops_every_apply_but_the_others_are_still_shown(runne
     runner.plans(bootstrap="broken", storage=plan(BUCKET))
     assert runner.run("plan").returncode == 1
     assert "bootstrap: failed" in runner.summary() and "the plan of storage" in runner.summary()
+    assert (runner.folder / "output").read_text() == ""
+
+
+def test_a_plan_too_long_to_show_in_full_is_not_offered_for_approval(runner: Runner) -> None:
+    runner.plans(storage=plan(BUCKET, text="a line of the plan\n" * 11_000))
+    assert runner.run("plan").returncode == 1
+    assert "cut short" in runner.summary()
     assert (runner.folder / "output").read_text() == ""
 
 

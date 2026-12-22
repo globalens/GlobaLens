@@ -127,6 +127,17 @@ describe("headline shards", () => {
     expect([head.status, head.headers.get("content-length"), (await bytes(head)).length]).toEqual([200, "1000", 0]);
   });
 
+  test("a redirect from the static files is not followed: the reader would refuse it", async () => {
+    const { env, asked } = assets();
+    env.ASSETS.fetch.mockImplementationOnce(async (request) => {
+      asked.push(request);
+      return new Response(null, { status: 307, headers: { Location: "/elsewhere" } });
+    });
+    const response = await worker.fetch(get(TITLES, "bytes=0-9"), env);
+    expect(response.status).toBe(404);
+    expect(asked.map((request) => request.redirect)).toEqual(["manual"]);
+  });
+
   test("a shard that is not there is a plain 404, not the site's error page", async () => {
     const { env } = assets();
     const response = await worker.fetch(get(TITLES.replace("a1a1", "b2b2"), "bytes=0-9"), env);

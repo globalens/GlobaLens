@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { headersFor, parseHeadersFile } from "../scripts/lib/headers.ts";
 import { readSiteConfig } from "../scripts/lib/site.ts";
-import { assemble, previewHeaders } from "./assemble.ts";
+import { assemble, MAX_FILE_BYTES, MAX_FILES, previewHeaders } from "./assemble.ts";
 import { approvedDay, previewConfig, readEditionPin } from "./configure.ts";
 import { PART_BYTES, partPath } from "./parts.ts";
 import { sampleDay, writeSample } from "./sample.ts";
@@ -64,6 +64,18 @@ test("a file the reader never asks for is refused, and so is a link", () => {
   expect(() => run()).toThrow(/not a file/);
 });
 
+test("more files, or a bigger one, than Cloudflare's free plan takes is refused before the upload", () => {
+  expect([MAX_FILES, MAX_FILE_BYTES]).toEqual([20_000, 26_214_400]);
+  const pieces = { site: join(root, "site"), edition: join(root, "edition"), out: join(root, "dist"), day: DAY, maps: [pin] };
+  expect(assemble({ ...pieces, maxFiles: 7 }).files).toBe(7);
+  expect(() => assemble({ ...pieces, maxFiles: 6 })).toThrow(/7 files, over Cloudflare's 6/);
+  const shard = join(root, `edition/live/dt=${DAY}/titles/${HASH}.arrow`);
+  truncateSync(shard, MAX_FILE_BYTES);
+  expect(run().files).toBe(7);
+  truncateSync(shard, MAX_FILE_BYTES + 1);
+  expect(() => run()).toThrow(/26214401 bytes, over Cloudflare's 25 MiB/);
+});
+
 test("the headers keep the site's rules, stay out of search engines and hold hashed data", () => {
   const rules = parseHeadersFile(previewHeaders(siteHeaders));
   const page = new Map(headersFor(rules, "/"));
@@ -73,8 +85,10 @@ test("the headers keep the site's rules, stay out of search engines and hold has
   expect(new Map(headersFor(rules, `/data/reader-search/v1/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
 });
 
-test("the committed files approve nothing: no day, and a site that is not a preview", () => {
-  expect(() => approvedDay(readEditionPin())).toThrow(/no approved day/);
+test("the committed files name no day or a whole one, and a site that is not a preview", () => {
+  const pin = readEditionPin();
+  if (pin.day === null) expect(() => approvedDay(pin)).toThrow(/no approved day/);
+  else expect(approvedDay(pin)).toBe(pin.day);
   expect(readSiteConfig().savedDay).toBeNull();
 });
 

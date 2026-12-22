@@ -6,8 +6,8 @@
 #   environment `production`, which only main may use. infra/policy refuses any plan that destroys,
 #   and an apply stops if its plan is no longer the one its run showed.
 #
-# Until the repository variable INFRASTRUCTURE is "on", the first job says what is missing and the
-# rest is skipped. A pull request from a fork is skipped too: it never meets a key.
+# Until the repository variable INFRASTRUCTURE is "on" and main is protected, the first job says what
+# is missing and the rest is skipped. A pull request from a fork is skipped too: it never meets a key.
 name: infrastructure
 
 on:
@@ -47,6 +47,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read # to see how the environment is protected
+      contents: read
     outputs:
       go: ${{ steps.look.outputs.go }}
     steps:
@@ -58,6 +59,12 @@ jobs:
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+
+      - name: Check out main, not the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
 
       - name: Look for the switch and the account
         id: look
@@ -71,14 +78,17 @@ jobs:
           missing=()
           [ "${SWITCH}" = "on" ] || missing+=("set the repository variable INFRASTRUCTURE to on")
           [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          # A branch can change this file, so the owner's approval has to stand outside it.
           if [ "${EVENT}" = "pull_request" ]; then
             [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no plan")
-            # A branch can change this file, so the owner's approval has to stand outside it.
-            reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/infrastructure-plan" \
-              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
-            [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment infrastructure-plan with the owner as a required reviewer")
+            environment=asks:infrastructure-plan
           else
             [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
+            environment=only-main:production
+          fi
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main "${environment}")
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
           fi
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
@@ -120,20 +130,41 @@ jobs:
             tuf-repo-cdn.sigstore.dev:443
             *.r2.cloudflarestorage.com:443
 
-      - name: Check out the code
+      # mise takes programs, and variables for every later step, from its settings files. A pull
+      # request's own could run anything beside the keys, from a file nobody thinks to read here. So
+      # the tools come from main, in a folder of their own that the pull request's files are not above.
+      - name: Check out main's list of tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
+          path: tools
+          sparse-checkout: |
+            /mise.toml
+            /mise.lock
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Install OpenTofu and Conftest as pinned in mise.toml
+      - name: Install OpenTofu and Conftest as main pins them
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: opentofu conftest
+          working_directory: tools
+          add_shims_to_path: false # a shim would read the settings of the folder it runs in
           cache: false
+
+      # Today's main, not the commit that started the run: "Re-run" on an older run would otherwise
+      # undo what was merged since.
+      - name: Check out the change
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
+          path: change
+          persist-credentials: false
 
       - name: Plan, and check each plan against infra/policy
         id: plan
+        working-directory: change
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INFRA_CLOUDFLARE_TOKEN }}
           AWS_ACCESS_KEY_ID: ${{ secrets.INFRA_STATE_KEY_ID }}
@@ -178,9 +209,10 @@ jobs:
             tuf-repo-cdn.sigstore.dev:443
             *.r2.cloudflarestorage.com:443
 
-      - name: Check out the code
+      - name: Check out today's main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
 
       - name: Install OpenTofu and Conftest as pinned in mise.toml

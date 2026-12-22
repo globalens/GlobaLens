@@ -31,7 +31,7 @@ Read on 2026-12-21 from each provider's own pages.
 
 ## Options considered
 
-1. **Cloudflare Workers static files with a small range Worker.** The map is stored in 512 KiB parts. A Worker of about 100 lines answers the maps and the day's live files, with a `206` where a range is asked for. Pages, scripts, fonts and search are plain static files that never reach it. It uses the same host, the same headers and the same tool as the planned site, so it also rehearses the real deploy. Costs: one API token kept in GitHub, and a daily limit on map and live reads. Past the limit Cloudflare answers `429`; the map then falls back to OpenFreeMap and headlines say they could not load.
+1. **Cloudflare Workers static files with a small range Worker.** The map is stored in 512 KiB parts. A Worker of about 100 lines answers the maps and the day's live files, with a `206` where a range is asked for. Pages, scripts, fonts and search are plain static files that never reach it. It uses the same host, the same headers and the same tool as the planned site, so it also rehearses the real deploy. Costs: one API token kept in GitHub, and a daily limit on map and live reads. Past the limit Cloudflare answers `429`; the map then falls back to OpenFreeMap, and the page says the news is back after midnight UTC.
 2. **Cloudflare static files with no Worker, and OpenFreeMap at every zoom.** No limit to run into. But the place outlines have no other source, so the shaded regions go, and headline files need ranges as well, so headlines would fail until the reader is changed to fetch whole files. Splitting the map by zoom falls here too: each piece still needs ranges.
 3. **GitHub Pages.** No new account and no stored key. Ranges work. But it sets none of our response headers, so the rule against framing the page and the type-guessing rule are lost, and a project address has a `/GlobaLens/` prefix the site cannot run under. A second repository named after the organization would fix the prefix and needs a key to write to it.
 4. **R2 for the data, as planned.** The right home later. It asks for a payment method now, which is what this decision avoids.
@@ -44,7 +44,9 @@ Option 1. A separate Worker named `globalens-preview`, so the preview can come a
 
 **The news is never committed.** `apps/jobs/reader/edition.py` packs a day on the owner's machine: only files the edition's manifests name, the search built from them, and the two maps. The owner puts the pack in a release of a private repository. The workflow reads it with a key that can read that repository alone, and checks it against the SHA-256 in `apps/web/free-preview/edition.json`. It never becomes a build artifact, since those are public here.
 
-**Nobody but the owner starts it.** `.github/workflows/free-preview.yml` has a manual trigger only. It needs a merged day in `edition.json`, the repository variable `FREE_PREVIEW`, and an approval in the protected environment `free-preview` that holds the two keys. Without them it prints what is missing and stops. A preview that fails its checks is taken down again.
+**Nobody but the owner starts it.** `.github/workflows/free-preview.yml` has a manual trigger only. It needs a merged day in `edition.json`, the repository variable `FREE_PREVIEW`, the rule on `main` (ADR-0038), and an approval in the protected environment `free-preview` that holds the two keys. Without them it prints what is missing and stops. A preview that fails its checks is taken down again. One whose upload failed changed nothing, so what was up stays. A second run of an old commit is refused once `main` approves another day, so it cannot bring an outlet back.
+
+**Taking it down waits for nothing but the approval.** It needs no switch, no rule and no install, and it is red unless the address answers `404`. Green has to mean that the headlines are gone.
 
 ## What "rights-cleared" means here
 
@@ -60,7 +62,17 @@ The saved day of 10 November 2026 can be shown three ways (research: counted on 
 
 Recommended: A, without English lines. The English lines come from a model and may be shown only for outlets whose rules were read in the last 7 days (`apps/jobs/translation/gloss.py`). The readings on file are from 3 December, so none qualifies today. `edition.py` leaves them out unless it is given readings that are still in date.
 
-An outlet that objects is dropped with `--drop-outlets`: its headlines, links and name leave the files. Its dots stay on the map, without text. Taking everything down is one run of the same workflow.
+An outlet that objects is dropped with `--drop-outlets`: its headlines, links and name leave the files. Its dots stay on the map, without text. The packer stops when a name on that list matches no headline, because a misspelt name would leave the outlet in while the owner believes it is gone. Taking everything down is one run of the same workflow.
+
+**How an outlet asks.** Removal on request means little if nobody can make the request. There is one way out for the whole project: a public issue form on GitHub, "Publisher opt-out" (`.github/ISSUE_TEMPLATE/publisher-opt-out.yml`), linked from `/attributions`. It covers all headlines, or only their English translations, and promises 72 hours.
+
+| Way to ask | For | Against |
+|---|---|---|
+| **A public issue form** (chosen) | No personal address on the site, nothing new to run, and a dated record of each request | The outlet needs a GitHub account, and the request is public. The form says so first |
+| A published e-mail address | The easiest for an outlet | The project has no address of its own without a domain, and a personal one would be public for good |
+| A form on the site | No account needed | A server, a store of personal details and a spam problem, for a site that has none of them |
+
+The owner agrees to this by merging the first day. Add an address when there is a domain.
 
 ## Evidence
 
@@ -81,6 +93,6 @@ Not shown: the address on Cloudflare's own network, and the processor time per r
 
 The preview costs nothing and commits the owner to nothing: deleting the Worker ends it. Cloudflare describes `workers.dev` as meant for personal or hobby projects, which this is until Phase 2. The Worker is the preview's alone. When R2 holds the data, the site reads ranges from there and this Worker, its parts and its workflow can be deleted.
 
-The daily limit is the thing to watch. If the preview is shared widely, the fallback is slower maps and missing headlines until midnight UTC, never a bill.
+The daily limit is the thing to watch. If the preview is shared widely, the fallback is slower maps and no new headlines until midnight UTC, never a bill. The page says so, and offers no retry that could not work. `/stats` and `/cost` say that a saved day has no live figures.
 
 Revisit when R2 is switched on, when Cloudflare's static hosting starts answering ranges, or if the limit is reached.

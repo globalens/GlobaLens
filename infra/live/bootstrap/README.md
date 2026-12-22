@@ -6,7 +6,8 @@ production change that does not go through CI (design note §9, task 6; §11). I
 moves into the bucket it created, and from there it is planned like every other stack.
 
 Nothing here has been applied. The steps below need R2 enabled on the Cloudflare account first:
-its $0 plan asks for a card on file, a step the owner has deferred until this task needs it.
+it asks for a card on file, a step the owner has deferred until this task needs it. The state itself
+is a few kilobytes; what storage costs is in `docs/runbooks/infrastructure.md`.
 
 ## How the state is kept
 

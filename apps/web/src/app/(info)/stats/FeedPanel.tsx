@@ -3,7 +3,7 @@
 import { statsCopy as copy } from "@globalens/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { dataPlaneBase } from "../../../data/base";
-import { SITE_HOSTS } from "../../../data/hosts";
+import { SAVED_DAY, SITE_HOSTS } from "../../../data/hosts";
 import {
   fetchStats,
   percent,
@@ -165,7 +165,17 @@ function Report({ report }: { report: StatsReport }) {
   );
 }
 
-export function FeedPanel() {
+/** A saved day has no running system behind it, so there is nothing to load and nothing to retry. */
+export function FeedPanel({ savedDay = SAVED_DAY }: { savedDay?: string | null }) {
+  return (
+    <section className={styles.feed} aria-labelledby="feed-heading">
+      <h2 id="feed-heading">{copy.feed}</h2>
+      {savedDay === null ? <LiveReport /> : <p>{copy.saved}</p>}
+    </section>
+  );
+}
+
+function LiveReport() {
   const [report, setReport] = useState<StatsReport | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -186,28 +196,22 @@ export function FeedPanel() {
     );
     return () => abort.abort();
   }, [attempt]);
+  if (report) return <Report report={report} />;
   return (
-    <section className={styles.feed} aria-labelledby="feed-heading">
-      <h2 id="feed-heading">{copy.feed}</h2>
-      {report ? (
-        <Report report={report} />
-      ) : (
-        <div role="status">
-          <p>{failed ? copy.failed : copy.waiting}</p>
-          {failed && (
-            <button
-              type="button"
-              onClick={() => {
-                setFailed(false);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              {copy.retry}
-            </button>
-          )}
-          <noscript>{copy.noScript}</noscript>
-        </div>
+    <div role="status">
+      <p>{failed ? copy.failed : copy.waiting}</p>
+      {failed && (
+        <button
+          type="button"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {copy.retry}
+        </button>
       )}
-    </section>
+      <noscript>{copy.noScript}</noscript>
+    </div>
   );
 }

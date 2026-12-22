@@ -4,6 +4,7 @@ export const costCopy = {
   intro: "What it costs to run GlobaLens, measured against the monthly budget.",
   statsIntro: "The latest published figures for GlobaLens.",
   waiting: "Waiting for the first cost report.", failed: "The cost report is unavailable.",
+  saved: "This page shows one saved day of news, so it has no live figures. The cost report starts with the live site.",
   retry: "Try again", noScript: "Enable JavaScript to load the daily report.",
   subtotal: "Known subtotal", total: "Recorded recurring spend", budget: "Monthly budget",
   stale: "The latest provider figures are older than the daily reporting window.",
