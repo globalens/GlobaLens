@@ -189,7 +189,7 @@ const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
 // These write no spaces either, but have too few letters: any two headlines share many pairs.
 const unspacedLetters = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
 // "Example news digital", "Example prefecture's news site": Japanese papers sign their headlines so.
-const signature = /新聞(?:社|web|デジタル)?$|新報|民報|日報|ニュース|^web\p{sc=Han}/u;
+const signature = /新聞(?:社|web|デジタル|プレミアム)?$|新報|民報|日報|ニュース|^web\p{sc=Han}/u;
 
 /** Cut so that "arrest" and "arrested", "Russia" and "Russian" agree. */
 export const eventStem = (word: string) => word.replace(/^ال/,"").slice(0,5);
