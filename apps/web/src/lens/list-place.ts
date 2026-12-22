@@ -2,7 +2,8 @@
 // Only the report's two numbers are kept: publisher text stays out of browser history.
 import {useEffect, useLayoutEffect, useRef, type RefObject} from "react";
 import {useGlobeStage, type Detent} from "../globe/provider";
-import {LIST_PLACE, without} from "../reader/world-history";
+import {pressedGround} from "../globe/first-paint";
+import {dismissListPlace, LIST_PLACE, without} from "../reader/world-history";
 
 interface Row { iv: number; key: number }
 export interface ListPlace {
@@ -53,6 +54,8 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
 
   useLayoutEffect(() => {
     if (view === null) return;
+    // A click on the still globe, made before this list was there, is newer than the saved place.
+    if (pressedGround(document)) dismissListPlace();
     const place = savedPlace(history.state, view);
     // From here on, the reader decides where the list is, and the browser keeps it there.
     const end = () => {

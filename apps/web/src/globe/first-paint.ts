@@ -105,13 +105,12 @@ export function forgetPress(doc: Pick<PressedDocument, "documentElement">): void
 }
 
 /**
- * The ground that was pressed on the still globe, once. The picture is an orthographic drawing
+ * The ground that was pressed on the still globe and that no map has answered yet. The picture is an orthographic drawing
  * (scripts/gen-globes.ts), and the map looks from close by, so the same point of the screen is
  * other ground on each. What the reader saw under the pointer counts.
  */
-export function takePress(doc: Pick<PressedDocument, "documentElement">): { lng: number; lat: number } | null {
+export function pressedGround(doc: Pick<PressedDocument, "documentElement">): { lng: number; lat: number } | null {
   const [x, y, longitude] = (doc.documentElement.dataset["globePress"] ?? "").split(",").map(Number);
-  forgetPress(doc);
   if (x === undefined || y === undefined || longitude === undefined) return null;
   // In radii of the globe: to the east, to the north and towards the reader.
   const east = x * GLOBE_IMAGE_SCALE, north = -y * GLOBE_IMAGE_SCALE;
@@ -120,6 +119,13 @@ export function takePress(doc: Pick<PressedDocument, "documentElement">): { lng:
   const tilt = GLOBE_LATITUDE * Math.PI / 180;
   const lng = longitude + Math.atan2(east, near * Math.cos(tilt) - north * Math.sin(tilt)) * 180 / Math.PI;
   return { lng: ((lng + 540) % 360) - 180, lat: Math.asin(near * Math.sin(tilt) + north * Math.cos(tilt)) * 180 / Math.PI };
+}
+
+/** The same ground, once. */
+export function takePress(doc: Pick<PressedDocument, "documentElement">): { lng: number; lat: number } | null {
+  const ground = pressedGround(doc);
+  forgetPress(doc);
+  return ground;
 }
 
 /** The inline script's source: the functions above, run on the real document and clock. */

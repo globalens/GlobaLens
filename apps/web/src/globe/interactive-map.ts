@@ -13,6 +13,7 @@ import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
+import { dismissListPlace } from "../reader/world-history";
 import { coordinatesAt } from "./news-point";
 import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
 import styles from "./stage.module.css";
@@ -208,6 +209,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   function answerPress() {
     const press = takePress(document);
     if (!press) return;
+    dismissListPlace();
     const ground = new LngLat(press.lng, press.lat);
     const here = map.project(ground);
     const inView = map.unproject(here).distanceTo(ground) < 1000;
