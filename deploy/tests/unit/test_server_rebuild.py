@@ -178,6 +178,7 @@ def test_it_erases_nothing_when_something_is_not_ready(world: World, change: Any
     with pytest.raises(Stop, match=why):
         world.server.rebuild()
     assert world.posts == [] and world.store.uploaded == []
+    assert set(world.store.objects) == {"p1/x"}  # not even what a killed run left
 
 
 def test_a_lost_answer_is_never_sent_again(world: World) -> None:
@@ -267,9 +268,12 @@ def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> 
     workflow = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())
     job = workflow["jobs"]["rebuild"]
     assert job["environment"] == {"name": "production"}
-    env = cast("dict[str, str]", job["steps"][-1]["env"])
+    install, tidy = job["steps"][-2:]
+    env = cast("dict[str, str]", install["env"])
     for name in BUNDLE_SECRETS:
         key = f"NODE_{name.upper()}"
         assert env[key] == f"${{{{ secrets.{key} }}}}"
     assert set(BUNDLE_SETTINGS) <= set(env)
-    assert json.dumps(job["steps"][:-1]).count("secrets.") == 0
+    assert json.dumps(job["steps"][:-2]).count("secrets.") == 0
+    assert tidy["if"] == "always()" and "server clear" in tidy["run"]
+    assert set(tidy["env"]) == {"BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET", "GL_R2_ACCOUNT_ID"}

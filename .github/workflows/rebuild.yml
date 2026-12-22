@@ -120,3 +120,13 @@ jobs:
           NODE_R2_CDN_ACCESS_KEY_ID: ${{ secrets.NODE_R2_CDN_ACCESS_KEY_ID }}
           NODE_R2_CDN_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_CDN_SECRET_ACCESS_KEY }}
         run: uv run --no-sync python -m deploy.rebuild.server
+
+      - name: Delete the secrets' file, even if the run was stopped
+        if: always()
+        env:
+          BUNDLE_KEY_ID: ${{ secrets.BUNDLE_KEY_ID }}
+          BUNDLE_KEY_SECRET: ${{ secrets.BUNDLE_KEY_SECRET }}
+          GL_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "${BUNDLE_KEY_ID}" ] || exit 0
+          uv run --no-sync python -m deploy.rebuild.server clear

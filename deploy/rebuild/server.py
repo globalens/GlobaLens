@@ -1,6 +1,7 @@
 """Put a fresh system on the paid server and wait until it publishes. Run by rebuild.yml only.
 
-    python -m deploy.rebuild.server
+    python -m deploy.rebuild.server          check, erase, install, wait
+    python -m deploy.rebuild.server clear    delete the secrets' file; always run last
 
 It erases the server, so it first checks everything that can be checked from outside:
 
@@ -18,7 +19,8 @@ Then:
 5. OVH installs the system and runs that script (deploy/firstboot). This request is sent once. If
    the answer is lost, the run fails and says so, and never sends it again.
 6. The run waits for the public pointer, which only a server that took its secrets, rolled out the
-   release and passed the role guard can write. The file is deleted, whatever happened.
+   release and passed the role guard can write. The file is deleted, whatever happened: here, by
+   the workflow's last step if this program was killed, and by the bucket itself after a day.
 
 Settings come from the protected environment. The service name, the script and the address are
 never printed: this repository's logs are public.
@@ -198,9 +200,7 @@ class Server:
 
     def clear(self) -> None:
         """No bundle stays behind, not even one from a run that was killed."""
-        listed = self.store.list_objects_v2(Bucket=BUCKET, Prefix=FOLDER)
-        for item in listed.get("Contents", []):
-            self.store.delete_object(Bucket=BUCKET, Key=item["Key"])
+        clear(self.store)
 
     def script(self, release: str, image: str, bundle: bytes) -> dict[str, str]:
         key = f"{FOLDER}{uuid.uuid4().hex}.json"
@@ -242,9 +242,9 @@ class Server:
         return state == "done"
 
     def rebuild(self) -> None:
+        self.clear()  # first, so that even a run that is refused tidies up after a killed one
         release, image = self.check()
         bundle = self.bundle()
-        self.clear()
         try:
             body = self.script(release, image, bundle)
             size = len(body["postInstallScript"])
@@ -288,15 +288,27 @@ def from_environment(environ: Mapping[str, str]) -> Server:
         settings=settings,
         secrets={name: value for name, value in found.items() if value},
         call=ovh(environ),
-        store=bucket_client(
-            settings["GL_R2_ACCOUNT_ID"], environ["BUNDLE_KEY_ID"], environ["BUNDLE_KEY_SECRET"]
-        ),
+        store=bundle_store(environ),
     )
 
 
-def main() -> int:
+def bundle_store(environ: Mapping[str, str]) -> Any:
+    keys = (environ["BUNDLE_KEY_ID"], environ["BUNDLE_KEY_SECRET"])
+    return bucket_client(environ["GL_R2_ACCOUNT_ID"], *keys)
+
+
+def clear(store: Any) -> None:
+    listed = store.list_objects_v2(Bucket=BUCKET, Prefix=FOLDER)
+    for item in listed.get("Contents", []):
+        store.delete_object(Bucket=BUCKET, Key=item["Key"])
+
+
+def main(arguments: list[str]) -> int:
     try:
-        from_environment(os.environ).rebuild()
+        if arguments == ["clear"]:
+            clear(bundle_store(os.environ))
+        else:
+            from_environment(os.environ).rebuild()
     except Stop as error:
         say(str(error))
         return 1
@@ -304,4 +316,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
