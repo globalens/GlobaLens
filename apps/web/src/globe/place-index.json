@@ -1,4 +1,10 @@
 {
+ "areas": {
+  "198": "Anhui",
+  "232": "Jiangsu",
+  "349": "Guangxi",
+  "880": "Shaanxi"
+ },
  "countries": {
   "Japan": "JP",
   "United States of America": "US",
@@ -2416,7 +2422,7 @@
   "Türkmenabat",
   "Dili",
   "Clermont-Ferrand",
-  "Niamey",
+  "Maradi",
   "Hailar",
   "Zhangye",
   "Santarém",

@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, searchPlaces, type PlaceNames} from "../globe/places";
+import {nearbyCity, nearestPlace, searchPlaces, type PlaceNames} from "../globe/places";
 import {placeNames} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
@@ -32,6 +32,8 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
     return () => {latest.current = "";};
   }, [text]);
   const places = useMemo(() => searchPlaces(text,names), [text,names]);
+  // Enter never uses a guess. It waits for the other spellings, one of which may be what was typed.
+  const guess = useMemo(() => !places.length && names ? nearestPlace(text,names) : null, [places,text,names]);
   const destination = places[0]?.exact ? places[0] : null;
   function choosePlace(place: {longitude:number;latitude:number}) {
     goToPlace(place.longitude,place.latitude); done();
@@ -86,6 +88,8 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   const placeList = places.length > 0 && <><h3>{copy.places}</h3><ul className={styles.places}>{places.map(place =>
     <li key={place.name + place.longitude}><button type="button" data-option onClick={() => choosePlace(place)}>
       <bdi>{place.name}</bdi>{place === destination ? enter : <span aria-hidden="true">↗</span>}</button></li>)}</ul></>;
+  const guessed = guess && <><h3>{copy.didYouMean}</h3><ul className={styles.places}><li><button type="button" data-option
+    onClick={() => choosePlace(guess)}><bdi>{guess.name}</bdi><span aria-hidden="true">↗</span></button></li></ul></>;
   const headlines = <><h3>{copy.topic}</h3>
     <button type="button" data-option className={styles.findTopic} onClick={findTopic}>{copy.topicHere} · <bdi>{text}</bdi>{!destination && enter}</button>
     {searchRoot && <button type="button" data-option className={styles.findTopic} onClick={() => setWorld(text)}>{copy.searchWorld}{language !== null && <> · {strings.controls.allLanguages}</>}</button>}</>;
@@ -107,7 +111,7 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
     </> : <>
       <p id="enter-does" hidden>{destination ? copy.enterPlace.replace("{place}",destination.name) : copy.enterTopic}</p>
       <div role="status">{waiting === text && copy.checkingNames}</div>
-      {destination ? <>{placeList}{headlines}</> : <>{headlines}{placeList}</>}
+      {destination ? <>{placeList}{headlines}</> : <>{headlines}{placeList}{guessed}</>}
       {searchRoot && world && <section aria-label={copy.worldwide}><h3>{copy.worldwide}</h3>
         <WorldResults key={searchRoot + world} root={searchRoot} query={world} input={query} position={position} done={done}/></section>}
     </>}

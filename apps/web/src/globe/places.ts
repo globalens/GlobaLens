@@ -1,7 +1,8 @@
 import index from "./place-index.json";
 
 export interface Place { name: string; latitude: number; longitude: number }
-type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
+type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number, area: string | undefined];
+const areas: Readonly<Record<string, string>> = index.areas;
 const regions = index.regions as [country:string, zone:string][];
 const origins = new Map<number, readonly [number, number]>();
 const cities: City[] = index.name.map((name, i) => {
@@ -14,7 +15,7 @@ const cities: City[] = index.name.map((name, i) => {
   if (!origin) origins.set(region, [Math.floor(longitude / 1000) * 1000, Math.floor(latitude / 1000) * 1000]);
   const lon = longitude + (origin?.[0] ?? 0);
   const lat = latitude + (origin?.[1] ?? 0);
-  return [name, location[0], lon / 1000, lat / 1000, location[1], capital];
+  return [name, location[0], lon / 1000, lat / 1000, location[1], capital, areas[i]];
 });
 export const countryCodes: Readonly<Record<string, string>> = index.countries;
 /** Other spellings: one row per city in index order, joined by a bar, and a list per country. */
@@ -29,16 +30,20 @@ export interface PlaceHit extends Place {
 const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "helena", "karma", "katherine", "leticia",
   "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria"]);
 
-const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe"};
-/** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay. */
+// Persian and Urdu keyboards have their own kaf, yeh and heh.
+const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe",
+  ک:"ك", ی:"ي", ى:"ي", ہ:"ه"};
+/** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay.
+ * Hindi writes a nasal before its own consonant as a letter or as a dot: मुम्बई and मुंबई are one name. */
 export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{sc=Zinh}\p{Mn}]/gu,
   mark => /[\p{sc=Deva}\p{sc=Beng}\p{sc=Thai}]/u.test(mark) || mark === "\u3099" || mark === "\u309a" ? mark : "")
-  .toLowerCase().replace(/[łøđıßæœ]/gu, letter => letters[letter] ?? letter)
+  .toLowerCase().replace(/ङ्(?=[क-घ])|ञ्(?=[च-झ])|ण्(?=[ट-ढ])|न्(?=[त-ध])|म्(?=[प-भ])/gu, "ं")
+  .replace(/[łøđıßæœکیىہ]/gu, letter => letters[letter] ?? letter)
   .replace(/['’‘ʼʻ`.]/gu, "").replace(/[\s,()-]+/gu, " ").trim();
 const fold = foldPlace;
-function display([city, country, longitude, latitude]: City): Place {
+function display([city, country, longitude, latitude, , , area]: City): Place {
   const shortCountry = country === "United States of America" ? "United States" : country;
-  return {name: city === shortCountry ? city : city + ", " + shortCountry, longitude, latitude};
+  return {name: city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
 }
 
 const cityKeys = cities.map(([name, country]) => ({name:fold(name), country:fold(country)}));
@@ -72,7 +77,9 @@ export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit
     if (capital && !countries.has(country)) {
       const rank = rankOf([key.country, ...other?.countries.get(country) ?? []]);
       if (rank !== null) {
-        found.push({place: {name: country, longitude, latitude, exact: rank === 0}, rank});
+        // Like a city below, a country listed for a spelling the row does not show comes later.
+        const shown = rank && rankOf([key.country]) === null ? 0.7 : 0;
+        found.push({place: {name: country, longitude, latitude, exact: rank === 0}, rank: rank + shown});
         countries.add(country);
       }
     }
@@ -92,6 +99,30 @@ export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit
     }
   });
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
+}
+
+/** One letter wrong, missing, extra, or swapped with the next. */
+function oneSlip(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let start = 0, end = 0;
+  while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  const left = a.slice(start, a.length - end), right = b.slice(start, b.length - end);
+  return (left.length <= 1 && right.length <= 1) || (left.length === 2 && left === [...right].reverse().join(""));
+}
+
+/** The largest place whose name is one slip away, for a search that found none. */
+export function nearestPlace(input: string, names: PlaceNames): Place | null {
+  const term = fold(input);
+  if (term.length < 4) return null;
+  const other = foldedNames(names);
+  const near = (keys: readonly string[]) => keys.some(key => key.length > 3 && oneSlip(term, key));
+  for (const [i, city] of cities.entries()) {
+    const key = cityKeys[i];
+    if (key && near([key.name, ...other.cities[i] ?? []])) return display(city);
+    if (key && city[5] && near([key.country, ...other.countries.get(city[1]) ?? []])) return {name:city[1], longitude:city[2], latitude:city[3]};
+  }
+  return null;
 }
 
 const oldZones: Readonly<Record<string, string>> = {

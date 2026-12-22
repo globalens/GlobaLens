@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
-import { searchPlaces, zoneAnchor, nearbyCity } from "./places";
+import { nearestPlace, searchPlaces, zoneAnchor, nearbyCity } from "./places";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 import index from "./place-index.json";
 
@@ -69,6 +69,43 @@ test("a small place whose name is an everyday word is listed, but Enter does not
   expect(searchPlaces("Malé")[0]).toMatchObject({name:"Malé, Maldives", exact:true});
   expect(searchPlaces("Orange, Australia")[0]).toMatchObject({name:"Orange, Australia", exact:true});
   for (const word of ["turkey", "phoenix", "chad"]) expect(searchPlaces(word)[0]?.exact, word).toBe(true);
+});
+
+test("a Hindi nasal can be a letter or a dot, and Persian and Urdu letters match Arabic ones", () => {
+  for (const [script, typed, name] of [["devanagari","मुंबई","Mumbai, India"], ["devanagari","मुम्बई","Mumbai, India"],
+    ["arabic","كراچي","Karachi, Pakistan"], ["arabic","کراچی","Karachi, Pakistan"]] as const) {
+    expect(searchPlaces(typed, {cities:read(script), countries:new Map<string,string[]>()})[0], typed).toMatchObject({name, exact:true});
+  }
+});
+
+test("the short name of a large city goes there", () => {
+  for (const [script, typed, name] of [["hebrew","תל אביב","Tel Aviv, Israel"], ["hangul","도쿄","Tokyo, Japan"], ["hangul","평양","Pyongyang, North Korea"], ["han","华盛顿","Washington, United States"],
+    ["arabic","مكة","Mecca, Saudi Arabia"], ["devanagari","न्यूयॉर्क","New York City, United States"], ["devanagari","पेरिस","Paris, France"],
+    ["devanagari","मॉस्को","Moscow, Russia"], ["devanagari","बेंगलुरु","Bengaluru, India"], ["cyrillic","Мінск","Minsk, Belarus"]] as const) {
+    expect(searchPlaces(typed, {cities:read(script), countries:new Map<string,string[]>()})[0], typed).toMatchObject({name, exact:true});
+  }
+});
+
+test("a slip of one letter offers the nearest place, and a short or distant word offers none", () => {
+  const names = {cities:read("latin"), countries:new Map<string,string[]>()};
+  for (const [typed, name] of [["Berln","Berlin, Germany"], ["Pariss","Paris, France"], ["Lodnon","London, United Kingdom"], ["Germny","Germany"]] as const) {
+    expect(searchPlaces(typed, names), typed).toEqual([]);
+    expect(nearestPlace(typed, names)?.name, typed).toBe(name);
+  }
+  for (const word of ["oik", "tariffs", "Lnodno"]) expect(nearestPlace(word, names), word).toBeNull();
+});
+
+test("two cities with one name in one country show their province", () => {
+  expect(searchPlaces("suzhou").map(place => place.name)).toEqual(["Suzhou, Anhui, China", "Suzhou, Jiangsu, China"]);
+  expect(searchPlaces("niamey").map(place => place.name)).toEqual(["Niamey, Niger"]);
+  expect(searchPlaces("maradi")[0]?.name).toBe("Maradi, Niger");
+});
+
+test("a country follows the cities that begin with the text when its own name does not", () => {
+  const names = {cities:read("latin"), countries:new Map([["Montenegro",["Muntenegru"]]])};
+  const found = searchPlaces("mun", names).map(place => place.name);
+  expect(found[0]).toBe("Munich, Germany");
+  expect(found.indexOf("Montenegro")).toBeGreaterThan(0);
 });
 
 test("vowel signs count in Hindi and Bengali names", () => {

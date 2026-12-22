@@ -80,3 +80,18 @@ test("requests carry only the site's name, never the words in the address", asyn
   const { referer } = await (await names).allHeaders();
   expect(referer).toBe(new URL("/", page.url()).href);
 });
+
+test("a misspelled city is offered, and Enter still searches headlines", async ({ page }) => {
+  await page.goto("/?ll=20,30");
+  await type(page, "Lodnon");
+  const box = page.getByRole("dialog");
+  await expect(box.getByRole("heading", { name: "Did you mean" })).toBeVisible();
+  const london = box.getByRole("button", { name: "London, United Kingdom" });
+  await expect(london).toBeVisible();
+  await page.getByRole("searchbox").press("Enter");
+  await expect.poll(() => at(page).get("q")).toBe("Lodnon");
+  expect(at(page).get("ll")).toBe("20,30");
+  await type(page, "Lodnon");
+  await london.click();
+  await expect.poll(() => at(page).get("ll")).toMatch(/^51\./);
+});
