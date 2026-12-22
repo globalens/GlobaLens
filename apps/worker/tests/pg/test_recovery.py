@@ -398,3 +398,15 @@ def test_the_right_backup_is_enough_when_the_journal_is_harmed(
     done = recovered(node, good, monkeypatch=monkeypatch)
     assert done is not None and f"(pass {seq}) and 0 journal entries" in done
     assert [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")] == rows
+
+
+def test_a_long_recovery_says_that_it_goes_on(
+    node: Node, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    node.publish(0)
+    node.publish(1)
+    node.lose_the_database()
+    monkeypatch.setattr(recovery, "SAY_EVERY", 0.0)
+    assert recovered(node, monkeypatch=monkeypatch) is not None
+    said = capsys.readouterr().err.splitlines()
+    assert said == ["recovery: 1 journal entries read", "recovery: 2 journal entries read"]

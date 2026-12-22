@@ -66,6 +66,8 @@ class Machine:
         self.guards: list[int] = []  # its answers one by one, before `guard`
         self.asked: list[str] = []  # the worker images whose guard was asked
         self.guard_takes = 0.0  # seconds until it answers
+        self.guard_left = False  # whether its container still runs
+        self.restores = False  # whether the guard says that it restores
         self.while_guarding: Callable[[int], None] = lambda nth: None  # two minutes into each
         self.absent: set[str] = set()  # services that get no container
         self.sick: dict[str, dict[str, Any]] = {}  # worker images, and what is wrong with them
@@ -100,6 +102,10 @@ class Machine:
             if "worker.guard" in words:
                 self.wait_for_the_guard(meanwhile)
             return self.compose(words[1:], env or {}, command)
+        if name == "sh":
+            assert words[2] == f"exec docker logs --since 120s {deploy.GUARD} 2>&1"
+            assert self.guard_left, "there is no such container"
+            return "recovery: 640 journal entries read\n" if self.restores else "guard: hello\n"
         if name == "systemctl":
             if words[1] in ("enable", "disable"):
                 unit = words[-1]
@@ -115,6 +121,8 @@ class Machine:
         return self.docker(words[1:], command)
 
     def wait_for_the_guard(self, meanwhile: Callable[[], None]) -> None:
+        assert not self.guard_left, "docker refuses a second container with that name"
+        self.guard_left = True
         nth, ends = len(self.asked) + 1, self.now + self.guard_takes
         if self.guard_takes:
             self.now += 60
@@ -136,6 +144,10 @@ class Machine:
                 "label=com.docker.compose.oneoff=False",
             }
             return "\n".join(c["Id"] for c in self.containers.values())
+        elif words == ["rm", "--force", deploy.GUARD]:
+            if not self.guard_left:
+                raise deploy.CommandFailed(command, 1)
+            self.guard_left = False
         elif words[0] == "stop":
             for item in self.containers.values():
                 if item["Id"] in words:
@@ -176,7 +188,9 @@ class Machine:
                 assert words[-5:] == ["-m", "worker.guard", "publish", "--", "true"]
                 assert images["GL_WORKER_IMAGE"] in self.pulled
                 self.asked.append(images["GL_WORKER_IMAGE"])
+                assert words[words.index("--name") + 1] == deploy.GUARD
                 answer = self.guards.pop(0) if self.guards else self.guard
+                self.guard_left = answer == deploy.NO_ANSWER  # `--rm` removes one that ended
                 if answer:
                     raise deploy.CommandFailed(command, answer)
                 lock = deploy.parse_roles((self.tree / "deploy/prod.lock").read_text())
@@ -1165,7 +1179,7 @@ def test_a_stop_merged_while_the_guard_works_is_obeyed_within_minutes(
 ) -> None:
     """The guard may take 40 minutes. The release before goes on publishing all that time."""
     main.release("two")
-    machine.guard_takes = 2300
+    machine.guard_takes, machine.restores = 2300, True
     seen = merged_while_the_guard_works(machine, nth, lambda: main.roles(roles))
     assert [what for what, _ in seen] == ["stop"], "publish was started against the lock"
     assert seen[0][1] <= 130
@@ -1335,13 +1349,68 @@ def test_a_long_recovery_is_waited_for_and_never_held_against_the_release(
     main: Main, machine: Machine
 ) -> None:
     main.release("one")
-    machine.guard = deploy.NO_ANSWER
-    assert machine.one_pass() == 0
-    assert machine.pings[-1] == (MONITOR + "/log", "later: the role guard is not finished")
-    assert machine.running() == {"postgres"} and machine.state()["failed"] == ""
+    machine.guard, machine.guard_takes, machine.restores = deploy.NO_ANSWER, 2400, True
+    said = "later: the role guard is still restoring the ledger"
+    for _ in range(deploy.TRIES + 1):
+        assert machine.one_pass() == 0
+        assert machine.pings[-1] == (MONITOR + "/log", said) and not machine.guard_left
+        assert machine.running() == {"postgres"} and machine.state()["failed"] == ""
     machine.guard = 0
     assert machine.one_pass() == 0
     assert machine.running() == {"postgres", *WRITERS}
+
+
+@pytest.mark.parametrize("takes", [2400, 0])
+def test_a_release_whose_guard_never_answers_fails_after_three_passes(
+    main: Main, machine: Machine, running: str, takes: int
+) -> None:
+    """It hangs, or the engine does."""
+    commit = main.release("two")[:7]
+    machine.guard, machine.guard_takes = deploy.NO_ANSWER, takes
+    for nth in (1, 2):
+        began = machine.now
+        assert machine.one_pass() == 0
+        said = f"later: the role guard of {commit} gave no answer, {nth} of 3 times"
+        assert machine.pings[-1] == (MONITOR + "/log", said)
+        assert machine.now - began < 1200, "the nightly backup waits only 20 minutes"
+        assert machine.release() == {"one"} and not machine.guard_left
+    machine.one_pass()
+    said = f"{commit}: its role guard gave no answer 3 times; {running[:7]} runs"
+    assert machine.pings[-1][0] == MONITOR + "/fail" and said in machine.pings[-1][1]
+    asked = len(machine.asked)
+    machine.one_pass()
+    assert len(machine.asked) == asked, "a failed release is not tried again"
+    assert machine.release() == {"one"} and "publish" in machine.running()
+
+
+def test_only_silences_in_a_row_and_of_one_release_count(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    for answer in (deploy.NO_ANSWER, deploy.NO_ANSWER, deploy.GUARD_REFUSED, deploy.NO_ANSWER):
+        machine.guard = answer
+        assert machine.one_pass() == 0
+    machine.guard = deploy.NO_ANSWER
+    assert machine.one_pass() == 0
+    main.release("three")
+    assert machine.one_pass() == 0
+    assert "1 of 3" in machine.pings[-1][1] and machine.state()["failed"] == ""
+
+
+def test_a_guard_that_was_left_behind_is_removed_first(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guard_left = True
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
+
+
+def test_the_guards_signs_of_life_begin_as_the_deployer_expects() -> None:
+    recovery = (ROOT / "apps/worker/src/worker/recovery.py").read_text()
+    assert f'print(f"{deploy.RESTORING}' in recovery
+    every = re.search(r"^SAY_EVERY = ([0-9.]+)$", recovery, re.MULTILINE)
+    assert every and float(every[1]) < deploy.LOOK_AGAIN < deploy.SILENCE < deploy.RECOVERY
 
 
 def test_the_tunnel_starts_only_with_its_token(main: Main, machine: Machine, running: str) -> None:

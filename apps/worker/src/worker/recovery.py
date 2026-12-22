@@ -20,7 +20,9 @@ Nothing here runs on a node that prod.lock does not name primary: the guard chec
 """
 
 import logging
-from collections.abc import Mapping
+import sys
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from worker import backup
@@ -38,6 +40,11 @@ BACKUPS_TRIED = 7
 """How many backups are tried before the journal alone: a week of them. A design value."""
 
 
+SAY_EVERY = 60.0
+"""Seconds between two signs of life. The deployer gives up on a guard that says nothing for minutes
+(SILENCE in deploy/deployer/deploy.py), and waits for one that still reads."""
+
+
 class Failed(Exception):
     """Nothing could rebuild the ledger. It is as it was."""
 
@@ -48,6 +55,22 @@ def _empty(conn: Connection) -> bool:
         " and not exists (select from ingest.publish_pass)"
     ).fetchone()
     return row is not None and bool(row[0])
+
+
+def _heard(get: Callable[[str], bytes | None]) -> Callable[[str], bytes | None]:
+    """`get`, which says now and then how many journal entries it has read."""
+    read, said = 0, time.monotonic()
+
+    def heard(key: str) -> bytes | None:
+        nonlocal read, said
+        data = get(key)
+        read += 1
+        if time.monotonic() - said >= SAY_EVERY:
+            print(f"recovery: {read} journal entries read", file=sys.stderr, flush=True)
+            said = time.monotonic()
+        return data
+
+    return heard
 
 
 def _attempt(conn: Connection, store: ObjectStore, data: bytes | None) -> str | None:
@@ -74,7 +97,7 @@ def _attempt(conn: Connection, store: ObjectStore, data: bytes | None) -> str | 
         elif _empty(conn):
             source = "no backup"
         if journal.lacks(conn, visible.seq):
-            added = journal.replay(conn, store.get, visible)
+            added = journal.replay(conn, _heard(store.get), visible)
         else:
             journal.agree(conn, visible)
             added = journal.Replayed(0, 0)
