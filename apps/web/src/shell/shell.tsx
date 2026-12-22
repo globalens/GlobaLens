@@ -238,9 +238,9 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
         {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
-        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p className={styles.state} role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
-          <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
+          <p className={styles.state} role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
         {/* On desktop, initialize the reader while the point window is arriving. */}
         {(earlyHeadlines || headlineView) && <div className={moving ? styles.frozen : undefined} hidden={!headlineView}>
           <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>

@@ -256,3 +256,42 @@ test("a tap on the grip soon after a flick still moves the drawer", async ({page
   await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
   await expect(app).toHaveAttribute("data-detent","half");
 });
+
+test("while headlines load, the phone panel keeps its margins and its controls apart", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+  // The hour's points never arrive, so the panel stays as a slow connection shows it.
+  await page.route("**/data/**/*.arrow", () => {});
+  await page.goto("/?ll=20,30");
+  const panel = page.getByRole("complementary",{name:"In the Lens"});
+  const next = page.getByRole("button",{name:"Half page · Show more of the list",exact:true}).getByText("Half page ↑");
+  const language = panel.getByRole("combobox",{name:"Source language"});
+  const [above, below] = [await next.boundingBox(), await language.boundingBox()];
+  if (!above || !below) throw new Error("The panel's controls are missing");
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
+  await page.getByRole("button",{name:"Read headlines"}).tap();
+  const loading = panel.getByText("Finding nearby stories…");
+  await expect(loading).toBeVisible();
+  expect(await loading.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getBoundingClientRect().left;
+  })).toBeGreaterThanOrEqual(14);
+});
+
+test("the arrow of a headline shares a line with its source on a phone", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the narrow row is the phone layout");
+  await page.goto("/?ll=20,30&drawer=full");
+  const rows = page.getByRole("region",{name:"Headlines in the Lens"}).locator("li:has(> a)");
+  await expect(rows.first()).toBeVisible();
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({width,height:844});
+    expect(await rows.evaluateAll(items => items.filter(item => {
+      const arrow = [...item.querySelectorAll("span[aria-hidden]")].find(el => el.textContent.trim() === "↗");
+      const box = arrow?.getBoundingClientRect(), middle = box ? box.top + box.height / 2 : 0;
+      return !box || ![...arrow?.parentElement?.children ?? []].some(other => {
+        const own = other.getBoundingClientRect();
+        return other !== arrow && own.top < middle && own.bottom > middle && own.right <= box.left + 1;
+      });
+    }).length),`rows with a lone arrow at ${width}px`).toBe(0);
+  }
+});
