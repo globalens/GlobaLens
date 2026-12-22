@@ -48,7 +48,9 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
    | `releases` | 5 minutes | 60 minutes | A release fails (when it has gone back), or the server goes silent. A release says nothing while it proves itself, which can take half an hour |
    | `backup` | 1 day | 6 hours | Last night's backup is missing or bad ([Backup failed](backup-failed.md)) |
 
-7. **Make the storage keys and the backup key.** The storage keys are made in Cloudflare: R2, Manage API tokens. One bucket each.
+7. **Make the storage keys and the backup key.** The storage keys are made in Cloudflare: R2, Manage API tokens. One bucket each, and no other right than the one in the table.
+
+   **Give the first six no end date.** They live on the server. On the day one ends, the server stops reading or publishing, and only a rebuild can give it a new one. You change them once a year instead: [Change the server's storage keys](#change-the-servers-storage-keys). The last one, `bundle`, stays with GitHub and is used only during a rebuild: 90 days. If it has ended, a rebuild stops before it erases anything; make a new one and start again.
 
    | Token | Bucket | Permission |
    |---|---|---|
@@ -113,6 +115,15 @@ If that key is gone for good, make a new one (step 7 above), put it in `NODE_BAC
 - **Stop a service for a while:** add `[drill]` with `node = "paid"` and `services = ["publish"]` to `deploy/prod.lock`, in a pull request. Remove it the same way. **While `publish` is stopped, no release goes out,** because a release has to show that it publishes. Remove the stop before the next release, or in the same pull request.
 - **Debian's updates** install themselves. If one needs a reboot, the server does it at 04:30 UTC and is back within minutes.
 - **Stop everything:** list `poll`, `work` and `publish` there. The rent goes on until you cancel the server at OVH.
+
+## Change the server's storage keys
+
+Do this **once a year**, and **at once if someone may have opened the server.** It takes a rebuild, because nothing else can put a new key on the server. The news stands still for up to an hour, and the site stays up.
+
+1. If someone may have opened the server, first delete its six storage keys in Cloudflare. The server stops publishing at that moment.
+2. Make six new keys as in [step 7](#once), and put them over the old ones in the environment `server`. Leave `NODE_BACKUP_KEY` as it is: the new server needs it to read the old backups.
+3. Start a rebuild ([step 9](#once)), and wait until it is green.
+4. Delete the old six in Cloudflare, if you have not yet.
 
 ## When something goes wrong
 

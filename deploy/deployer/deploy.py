@@ -79,7 +79,7 @@ ROOM = 3 * 1024**3  # what four new images may need, with some to spare
 TRIES = 3  # a release that was cut off this often (power, a hung engine) counts as failed
 STEADY = 60.0  # seconds a service must stay up
 PATIENCE = 300.0  # seconds a release has to get there
-LOOK_AGAIN = 120.0  # seconds between two looks at the lock while a release is watched
+LOOK_AGAIN = 120.0  # seconds between two looks at the lock during a release
 # A publisher that restarts asks R2 about every object of its 24 hours, thousands of them, before
 # its first pass is finished.
 FIRST_PASS = 1500.0
@@ -114,24 +114,42 @@ Run = Callable[..., str]
 
 
 def run_command(
-    command: Sequence[str], *, env: dict[str, str] | None = None, timeout: float = 600
+    command: Sequence[str],
+    *,
+    env: dict[str, str] | None = None,
+    timeout: float = 600,
+    meanwhile: Callable[[], None] = lambda: None,
 ) -> str:
-    """Run a command and return its output. What it writes to stderr goes to the journal."""
+    """Run a command and return its output. What it writes to stderr goes to the journal. While it
+    runs, call `meanwhile` every LOOK_AGAIN seconds."""
+    ends = time.monotonic() + timeout
     try:
-        done = subprocess.run(
+        child = subprocess.Popen(
             list(command),
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             text=True,
-            timeout=timeout,
-            check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         raise CommandFailed(command, NO_ANSWER) from None
-    if done.returncode:
-        raise CommandFailed(command, done.returncode)
-    return done.stdout
+    with child:
+        try:
+            while True:
+                left = max(0.0, ends - time.monotonic())
+                try:
+                    output, _ = child.communicate(timeout=min(LOOK_AGAIN, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    if left <= LOOK_AGAIN:
+                        raise CommandFailed(command, NO_ANSWER) from None
+                meanwhile()
+        except BaseException:
+            child.kill()
+            raise
+    if child.returncode:
+        raise CommandFailed(command, child.returncode)
+    return output
 
 
 def ping(url: str, text: str) -> None:
@@ -248,6 +266,16 @@ class Node:
             if parse_roles(self.newest()) != lock:
                 raise RolesChanged
 
+    def obey_newest(self, lock: Lock, state: State) -> None:
+        """Obey a planned stop while the role guard works. The guard is not interrupted: its
+        container would go on beside the next one. Once it has answered, look_again starts over."""
+        self.fetch()
+        with contextlib.suppress(LockError, CommandFailed):
+            text = self.newest()
+            newest = parse_roles(text)
+            if newest != lock:
+                self.obey(newest, text, state)
+
     def verify(self, release: Release) -> None:
         """What must be true of a release before anything of it is fetched or run. The lock
         parser has already pinned every image to its repository and digest. Phase 2 adds here:
@@ -353,9 +381,11 @@ class Node:
                 raise Later("an image could not be pulled") from None
             self.look_again(lock)
 
-    def ask_guard(self, release: Release) -> None:
+    def ask_guard(self, release: Release, lock: Lock, state: State) -> None:
         """The new image's own role guard, on this node's database and the published now.json. If
-        the database was lost, this is also what brings the ledger back (worker.recovery)."""
+        the database was lost, this is also what brings the ledger back (worker.recovery). That
+        takes long, so the lock is read again meanwhile, and once more whatever the answer is:
+        both going on and going back would start services by the roles from before."""
         guard = ["python", "-m", "worker.guard", "publish", "--", "true"]
         try:
             self.compose(
@@ -363,6 +393,7 @@ class Node:
                 *("publish", *guard),
                 env={"GL_WORKER_IMAGE": release.images["worker"]},
                 timeout=RECOVERY,
+                meanwhile=lambda: self.obey_newest(lock, state),
             )
         except CommandFailed as error:
             if error.status == GUARD_REFUSED:
@@ -370,6 +401,8 @@ class Node:
             if error.status == NO_ANSWER:  # a long recovery; a release is not at fault
                 raise Later("the role guard is not finished") from None
             raise Broken("its role guard cannot run") from None
+        finally:
+            self.look_again(lock)
 
     # --- 5. switching ------------------------------------------------------------------------
 
@@ -529,7 +562,7 @@ class Node:
             self.switch(state.good, text)  # a pass that was cut off may have left anything here
         self.prepare(release, lock)
         if state.good:
-            self.ask_guard(release)
+            self.ask_guard(release, lock, state)
         if not state.trying:  # after a cut, what was true before the first try still counts
             state.publishing = state.good is not None and self.since_last_pass() < PUBLISHING
             state.publisher = self.publisher()
@@ -541,7 +574,7 @@ class Node:
             self.switch(release, text)
             self.start_database()
             self.compose("run", "--rm", "--no-deps", "-T", "migrate")
-            self.ask_guard(release)
+            self.ask_guard(release, lock, state)
             self.start(lock)
             self.watch(lock, state.publishing and self.publisher() != state.publisher)
             new = str(self.tree / CARRIED[0])

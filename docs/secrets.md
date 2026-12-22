@@ -12,9 +12,15 @@ The rules (CLAUDE.md, plan §9):
   `apps/vault` (Phase 3).
 - A secret reaches a process as a file or through the provider's secret store, never as a value
   in a Compose file, a unit file or a command line.
-- Rotation: every 90 days at most, and at once after a suspected leak. Where a secret expires on
-  its own, the date goes in the "Expires" column; from Phase 2 a monthly timer on the paid node
-  reads that column and opens an issue 30 days ahead.
+- Rotation of the keys that GitHub uses for its own runs: every 90 days at most, and at once after
+  a suspected leak.
+- The server's storage keys (`r2_*` below) have no end date. With one, the server would
+  stop reading or publishing on that day, and only a rebuild can give it new keys. Instead, each
+  opens one bucket with the least rights that work. They change with a rebuild: once a year, and at once if someone
+  may have opened the server ([how](runbooks/server.md#change-the-servers-storage-keys)). OVH's key
+  has no end date either, because a rebuild is needed when something is already wrong.
+- Where a secret expires on its own, the date goes in the "Expires" column; from Phase 2 a
+  monthly timer on the paid node reads that column and opens an issue 30 days ahead.
 
 ## On the paid node
 
@@ -85,5 +91,5 @@ names below are the ones those tasks use.
 | `R2_CDN_KEY_ID`, `R2_CDN_KEY_SECRET` | Uploading a new map, from `basemap-publish.yml` (ADR-0038). An R2 token, Object Read & Write on the bucket `globalens-cdn` alone, 90 days. It can also change the news files there, which the publisher writes again every 15 minutes | A secret of the protected `production` environment | Task 16, task 18 |
 | `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | The rebuild workflow. Its rights are `GET /vps/<server>/*` and `POST /vps/<server>/rebuild` alone, so it can erase the server and cannot order, pay or cancel. Revoke it in OVH's API console | Secrets of the environment `server`, read by `rebuild.yml` alone. The owner is its required reviewer | The rest of task 7 |
 | `OVH_SERVICE` | The server's name at OVH. Its address follows from it, so it stays out of the public logs | The same environment | The rest of task 7 |
-| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-boot` alone, read and write. Someone holding it could delete the bundle or fetch it, and not decrypt it: its key is in the first-boot token. No key on the server opens that bucket | The same environment | The rest of task 7 |
-| `NODE_*` | The originals of the secrets the first boot's bundle carries: `NODE_R2_CDN_ACCESS_KEY_ID` becomes `r2_cdn_access_key_id`, and so on. The table above says what each one is for | The same environment | The rest of task 7 |
+| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-boot` alone, read and write. Someone holding it could delete the bundle or fetch it, and not decrypt it: its key is in the first-boot token. No key on the server opens that bucket. 90 days | The same environment | The rest of task 7 |
+| `NODE_*` | The originals of the secrets the first boot's bundle carries: `NODE_R2_CDN_ACCESS_KEY_ID` becomes `r2_cdn_access_key_id`, and so on. The table above says what each one is for. The storage keys among them have no end date | The same environment | The rest of task 7 |

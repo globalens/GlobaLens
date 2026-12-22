@@ -8,14 +8,16 @@ export const LOADING_QUIET_MS = 1000;
 export type DataState =
   | { phase: "loading"; since: number }
   | { phase: "ready"; now: NowDoc }
-  /** `saved` is set when the view asked for is a shared link's, not the live one. */
-  | { phase: "failed"; lastGood: NowDoc | null; saved?: "gone" | "unreachable" };
+  /** `saved` is set when the view asked for is a shared link's, not the live one. `atLimit` is set when the
+   * free preview is out of reads for the day. */
+  | { phase: "failed"; lastGood: NowDoc | null; saved?: "gone" | "unreachable"; atLimit?: true };
 
 export type WebGLState = "unknown" | "available" | "unavailable";
 
 export type PanelBlock =
   | { kind: "loading" }
   | { kind: "failed"; lastDataAt: number | null }
+  | { kind: "day-limit" }
   | { kind: "stale"; streams: StreamName[]; since: number }
   | { kind: "paused"; since: number }
   | { kind: "saved"; at: number }
@@ -37,6 +39,9 @@ export function panelBlocks({ data, nowMs, webgl, lensEmpty = false, savedDay = 
   const blocks: PanelBlock[] = [];
   if (data.phase === "loading") {
     if (nowMs - data.since >= LOADING_QUIET_MS) blocks.push({ kind: "loading" });
+  } else if (data.phase === "failed" && data.atLimit) {
+    // Before "saved": no link to the preview can load until midnight UTC, and a retry cannot work.
+    blocks.push({ kind: "day-limit" });
   } else if (data.phase === "failed" && data.saved) {
     blocks.push({ kind: "saved-failed", gone: data.saved === "gone" });
   } else if (data.phase === "failed") {
