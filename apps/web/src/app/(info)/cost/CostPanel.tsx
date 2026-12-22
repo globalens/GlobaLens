@@ -45,21 +45,20 @@ function Report({ report }: { report: CostReport }) {
         <dl className={styles.rows}>{(Object.keys(report.oneOff) as (keyof CostReport["oneOff"])[]).map(key =>
           <div key={key}><dt>{copy[key]}</dt><dd>{money(report.oneOff[key] ?? null)}</dd></div>)}</dl>}
     </section>
+    <p className={styles.excluded}>{copy.excluded}</p>
   </>;
 }
 
-/** A saved day has no running system behind it, so there is nothing to load and nothing to retry. */
+/** A saved day has no running system behind it, so there is nothing to load. */
 export function CostPanel({ savedDay = SAVED_DAY }: { savedDay?: string | null }) {
   return <div className={styles.panel}>
     {savedDay === null ? <LiveReport /> : <p>{copy.saved}</p>}
-    <p className={styles.excluded}>{copy.excluded}</p>
   </div>;
 }
 
 function LiveReport() {
   const [report, setReport] = useState<CostReport | null>(null);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -68,8 +67,7 @@ function LiveReport() {
     const load = base ? fetchCost(base, signal) : Promise.reject(Error("unconfigured host"));
     void load.then(data => { if (active) setReport(data); }, () => { if (active) setFailed(true); });
     return () => { active = false; controller.abort(); };
-  }, [attempt]);
+  }, []);
   return report ? <Report report={report} /> : <div role="status"><p>{failed ? copy.failed : copy.waiting}</p>
-    {failed && <button type="button" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>{copy.retry}</button>}
     <noscript>{copy.noScript}</noscript></div>;
 }

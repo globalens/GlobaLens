@@ -161,11 +161,12 @@ export function GlobeStage() {
         elementtiming="first-paint-globe"
         suppressHydrationWarning
       />
+      {/* Behind the map, so that names at the edge keep their own colour. */}
+      <div className={styles.glow} aria-hidden="true"><div ref={rim} className={styles.rim} hidden /></div>
       <div ref={setWebglContainer} className={styles.webgl}
         aria-hidden={webgl !== "ready"} inert={webgl !== "ready"} />
       <div ref={viewport} className={styles.viewport} data-camera={moving || flying ? "moving" : "still"}
         data-ground={camera && camera.radiusKm < CLOSE_KM ? "close" : undefined}>
-        <div ref={rim} className={styles.rim} aria-hidden="true" hidden />
         <div className={styles.top}>
           {webgl === "ready" && arrived && camera && counted && <Instrument ref={instrument} entries={counted}
             camera={camera} language={language} topic={topic} within={strings.instrument.within.replace("{radius}", readableKm(camera.radiusKm))}
@@ -179,6 +180,7 @@ export function GlobeStage() {
           <AboutMap zoom={camera?.zoom} touched={explored} topicNote={topic ? readerStrings.topicDots : null}
             position={camera && {centre: formatCoordinates(camera.latitude, camera.longitude), radius: strings.instrument.within.replace("{radius}", readableKm(camera.radiusKm))}}
             unlocated={windowData ? unlocated : null} wider={moving || flying ? null : areaReports} range={countRange}
+            older={!!windowData && windowData.entries.length > (counted?.length ?? 0)}
             timing={timing === true} onToggleTiming={toggleTiming} />
           {webgl === "ready" && !shared && !explored && !preview && <p className={styles.hint}>{strings.globe.explore}</p>}
           {webgl === "ready" && camera && <div className={styles.zoom} role="group" aria-label={strings.globe.zoom}>

@@ -1,16 +1,16 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { EnglishLinesNote, headlineLanguage, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
-import { coordinatesAt, formatCoordinates, nearestNewsPoint } from "../globe/news-point";
+import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
 import { readableKm } from "../globe/geometry";
-import { NEARBY_KM, nearbyCity } from "../globe/places";
+import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity } from "../globe/places";
 import { findStoryPoint } from "../globe/story-point";
 import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
@@ -145,7 +145,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     const anchor = {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
-    return point && {...point, name:nearbyCity(point.longitude, point.latitude)?.name ?? formatCoordinates(point.latitude, point.longitude)};
+    if (!point) return null;
+    const city = nearestCity(point.longitude, point.latitude);
+    const where = city.km <= NEARBY_KM ? city.name : (city.km <= NEAR_KM ? strings.globe.nearPlace.replace("Near", "near")
+      : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
+    // One distance is enough: from here, or from the only city it can be described by.
+    const away = strings.headlines.away.replace("{distance}",
+      readableKm(distanceKm(anchor.longitude, anchor.latitude, point.longitude, point.latitude)));
+    return {...point, name:where, away:city.km <= NEAR_KM ? ", " + away : ""};
   }, [empty, cap, area, entries, vectorsFor, language]);
 
   // A row names its place only where the heading does not already.
@@ -157,11 +164,12 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       const point = findStoryPoint(entries, row);
       if (!point) return undefined;
       const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
-      const city = nearbyCity(longitude, latitude);
-      if (city) return city.name === here ? undefined : city.city;
-      // Too small for the list of cities. Its distance still says that it is not the heading's place.
-      return row.distanceKm !== undefined && row.distanceKm > NEARBY_KM
-        ? readerStrings.placeAway.replace("{distance}", readableKm(row.distanceKm)) : undefined;
+      const city = nearestCity(longitude, latitude);
+      if (city.km <= NEARBY_KM) return city.name === here ? undefined : city.city;
+      // Too small for the list of cities. Next to the heading's own place it needs no words.
+      if (row.distanceKm === undefined || row.distanceKm <= NEARBY_KM) return undefined;
+      return city.km <= NEAR_KM ? readerStrings.placeNear.replace("{city}", city.city)
+        : readerStrings.placeAway.replace("{distance}", readableKm(row.distanceKm));
     });
   }, [display, entries, vectorsFor, cap, area]);
 
@@ -170,6 +178,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     <div className={styles.results} aria-busy={moving || status === "busy"}>
       {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
         <EnglishLinesNote className={styles.english} />}
+      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
@@ -197,14 +206,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         </div>
       )}
       {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
-      {!moving && status === "ready" && page && !page.rows.length && (
-        <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
+      {!moving && status === "ready" && page && !page.rows.length && (topic && !area ? <>
+        {/* A search without an answer: the word, what it means, and the wider search before anything else. */}
+        <p role="status" className={styles.none}>{interpolate<ReactNode>(page.more ? readerStrings.noTopicYet : readerStrings.noTopic, {topic:<bdi key="topic">{topic}</bdi>})}</p>
+        <div className={styles.actions}><button type="button" className={styles.first} onClick={searchWorldwide}>{readerStrings.searchWorld}</button></div>
+      </> : <p role="status" className={styles.none}>{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
-      {topic && !area && empty && !page?.more && <div className={styles.actions}>
-        <button type="button" onClick={searchWorldwide}>{readerStrings.searchWorld} · <bdi>{topic}</bdi></button>
-      </div>}
       {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
-        {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>
+        {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>{nearby.away}
       </button></div>}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
@@ -265,11 +274,10 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}
       </div>}
-      {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
         place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
-      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope} · {countRange}</p>}
+      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope}, {countRange}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&

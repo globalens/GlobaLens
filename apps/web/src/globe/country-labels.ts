@@ -4,9 +4,6 @@ import labels from "./country-labels.json";
 
 /** The pinned low-zoom archive omits its places layer on the whole planet. */
 export function addGlobeLabels(map: LibreMap) {
-  // The small dark field around the selected city keeps its letters readable even
-  // where several thousand overlapping points saturate the map at world scale.
-  map.addImage("city-name-field", {width:1, height:1, data:new Uint8Array([12, 22, 29, 245])});
   const countries = labels as [string, number, number, number, number][];
   map.addSource("country-names", {
     type:"geojson", data:{type:"FeatureCollection", features:countries.map(
@@ -44,9 +41,9 @@ export function labelCentreCity(map: LibreMap, place: Place | null) {
     map.addLayer({
       id,source:id,type:"symbol",maxzoom:3.5,
       layout:{"text-field":["get","name"],"text-font":["Arial","Helvetica Neue","sans-serif"],
-        "text-size":13,"text-padding":4,"text-anchor":"bottom","text-offset":[0,-0.75],
-        "icon-image":"city-name-field","icon-text-fit":"both","icon-text-fit-padding":[2,4,2,4]},
-      paint:{"text-color":"#fff9e9","text-halo-color":"#101a20","text-halo-width":2},
+        "text-size":13,"text-padding":4,"text-anchor":"bottom","text-offset":[0,-0.75]},
+      // As wide as the glyphs allow: it keeps the letters readable over thousands of lights.
+      paint:{"text-color":"#fff9e9","text-halo-color":"#0a1015","text-halo-width":3.2},
     });
   }
 }

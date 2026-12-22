@@ -1,5 +1,5 @@
 import {expect,test} from "vitest";
-import {countCollectionRange,editionEnd,readEdition,writeEdition} from "./edition";
+import {countCollectionRange,editionEnd,formatCollectionRange,readEdition,writeEdition} from "./edition";
 
 test("hour links round trip with the search, camera and language intact", () => {
   const url = new URL("https://example.test/?ll=1,2&lang=fr");
@@ -27,9 +27,13 @@ test("the count range uses only the shared entries, including all timestamps in 
     {stamps:[oldestShared,"2026-11-30T06:45:00Z"]},
     {stamps:["2026-11-28T00:00:00Z"]},
   ];
-  const format = new Intl.DateTimeFormat(undefined,{
-    month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
-  });
-  expect(countCollectionRange(entries,2)).toBe(format.formatRange(Date.parse(oldestShared),Date.parse(newest)));
+  expect(countCollectionRange(entries,2)).toBe(formatCollectionRange(Date.parse(oldestShared),Date.parse(newest)));
   expect(countCollectionRange(entries,0)).toBe("");
+});
+test("a range names both days and whose clock it is, and one day only once", () => {
+  const at = (day:number, hour:number, minute = 0) => Date.UTC(2026,10,day,hour,minute);
+  const plain = (text:string) => text.replace(/\s/g," ");
+  expect(plain(formatCollectionRange(at(9,23),at(10,15,45),true))).toMatch(/9.* 11:00 PM to .*10 3:45 PM, UTC$/);
+  expect(plain(formatCollectionRange(at(10,0),at(10,23,45),true))).toMatch(/10 12:00 AM to 11:45 PM, UTC$/);
+  expect(formatCollectionRange(at(9,23),at(10,15,45),false)).toMatch(/, your time$/);
 });

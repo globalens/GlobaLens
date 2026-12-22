@@ -3,11 +3,11 @@
 // The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
-import { viewName } from "../globe/geographic-name";
+import { fromWater, viewName } from "../globe/geographic-name";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
@@ -17,6 +17,8 @@ import { useGlobeStage, type Detent } from "../globe/provider";
 import { SAVED_DAY } from "../data/hosts";
 import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
+import { PageLinks } from "./pages";
+import paper from "./paper.module.css";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
 import { CoverageWarning, StateBlocks } from "./states";
 import styles from "./shell.module.css";
@@ -55,22 +57,21 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const wasSwipe = useRef(false);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
-  // Browser text scaling can grow the two clocks, place name, and credits independently.
+  // Browser text scaling can grow the two clocks and the place name independently.
   useLayoutEffect(() => {
     const bar = topBarRef.current, panel = panelRef.current, app = bar?.parentElement;
     if (!app || !bar || !panel) return;
     const heading = panel.querySelector(":scope > header");
-    const footer = panel.querySelector(":scope > footer");
     const measure = () => {
       app.style.setProperty("--gl-inset-top", bar.offsetHeight + "px");
       // Keep the pinned controls on roomy screens. If they'd occupy most of the reader,
-      // scroll the entire drawer, including every credit, as one document.
-      panel.toggleAttribute("data-scroll-reader", !!(reading && heading && footer &&
-        heading.getBoundingClientRect().height + footer.getBoundingClientRect().height > panel.clientHeight / 2));
+      // scroll the entire drawer as one document.
+      panel.toggleAttribute("data-scroll-reader", !!(reading && heading &&
+        heading.getBoundingClientRect().height > panel.clientHeight / 2));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [bar, panel, heading, footer]) if (element) observer.observe(element);
+    for (const element of [bar, panel, heading]) if (element) observer.observe(element);
     const revealFocus = (event: FocusEvent) => {
       const target = event.target;
       if (!panel.hasAttribute("data-scroll-reader") || !(target instanceof HTMLElement) ||
@@ -171,9 +172,13 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   }
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
   const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
-  // The city large, its country beside it. The heading still reads as one name.
-  const [town, ...country] = placeName?.split(", ") ?? [];
-  const reach = staticLens ? staticRadiusKm : settled?.radiusKm;
+  // The city large, its country beside or below it. The heading still reads as one name.
+  const [town = "", ...country] = placeName?.split(", ") ?? [];
+  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm;
+  const water = fromWater(placeName);
+  // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
+  const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
+    : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : strings.panel.reach.replace("{radius}", readableKm(reachKm));
 
   return (
     <>
@@ -184,7 +189,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         ref={panelRef}
         id="reader-headlines"
         label={strings.panel.label}
-        className={styles.panel}
+        className={`${paper.paper} ${styles.panel}`}
         header={
           <>
             <div className={styles.panelHeading}>
@@ -224,16 +229,15 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap} <span aria-hidden="true">↓</span></button>}
               {/* One phrase in two sizes: "News within 100 km of" and then the place. */}
               <p className={styles.reach}>
-                {placeName && reach !== undefined ? strings.panel.reach.replace("{radius}", readableKm(reach)) : "\u00a0"}
+                {reach}
               </p>
-              <h2 className={styles.place} title={placeName ?? undefined}>
-                {placeName ? <bdi lang="en" dir="ltr">{town}{country.length > 0 && <span className={styles.country}>, {country.join(", ")}</span>}</bdi> : strings.panel.local}
+              <h2 className={styles.place} style={{"--letters": town.length} as CSSProperties}>
+                {placeName ? <bdi lang="en" dir="ltr"><span className={styles.town}>{town}</span>{country.length > 0 && <span className={styles.country}><span className={styles.comma}>, </span>{country.join(", ")}</span>}</bdi> : strings.panel.local}
               </h2>
             </div>
             <LanguageControls />
           </>
         }
-        footer={reading ? <Attribution /> : undefined}
       >
         <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={seeLatest} />
         {shared && staticLens &&
@@ -247,6 +251,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
           <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>
         </div>}
         {children}
+        {windowData && <div className={styles.end}><PageLinks label={strings.about.more} /><Attribution /></div>}
       </Panel>
     </>
   );

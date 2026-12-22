@@ -22,7 +22,7 @@ import { GLOBE_LATITUDE, GLOBE_LONGITUDES, globeFileName } from "../src/globe/fi
 import { relativePath } from "./lib/svg-path.ts";
 
 export const RADIUS = 1000;
-export const HALF_SIZE = 1080; // the rim glow reaches 1.075 radii
+export const HALF_SIZE = 1080; // the rim glow reaches 1.05 radii
 const OUT = fileURLToPath(new URL("../public/globe/", import.meta.url));
 
 // Colours: packages/ui/src/tokens.css (--color-atmosphere, ocean, graticule, land, border-country, coast).
@@ -56,15 +56,15 @@ export function globeSvg(world: World, lon: number): string {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-HALF_SIZE} ${-HALF_SIZE} ${2 * HALF_SIZE} ${2 * HALF_SIZE}">`,
     "<defs>",
-    `<radialGradient id="a" cx="0" cy="0" r="1075" gradientUnits="userSpaceOnUse">`,
-    `<stop offset=".86" stop-color="${ATMOSPHERE}" stop-opacity="0"/>`,
-    `<stop offset=".93" stop-color="${ATMOSPHERE}" stop-opacity=".38"/>`,
+    `<radialGradient id="a" cx="0" cy="0" r="1050" gradientUnits="userSpaceOnUse">`,
+    `<stop offset=".93" stop-color="${ATMOSPHERE}" stop-opacity="0"/>`,
+    `<stop offset=".952" stop-color="${ATMOSPHERE}" stop-opacity=".19"/>`,
     `<stop offset="1" stop-color="${ATMOSPHERE}" stop-opacity="0"/>`,
     "</radialGradient>",
     `<clipPath id="c"><circle r="${RADIUS}"/></clipPath>`,
     `<path id="l" d="${land}"/>`,
     "</defs>",
-    `<circle r="1075" fill="url(#a)"/>`,
+    `<circle r="1050" fill="url(#a)"/>`,
     `<circle r="${RADIUS}" fill="${OCEAN}"/>`,
     `<g clip-path="url(#c)">`,
     `<path d="${graticule}" ${line} stroke="${GRATICULE}" stroke-width="1"/>`,

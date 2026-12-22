@@ -4,7 +4,7 @@ import { copiesLabel, interpolate, staleCopy, strings } from "./strings";
 
 describe("the UI strings module", () => {
   test("the reader explains empty, retry, static and late states", () => {
-    expect(strings.states.empty).toBe("No located coverage here in 24 h.");
+    expect(strings.states.empty).toBe("No news from here in the last 24 hours.");
     expect(strings.states.failed).toBe("Couldn’t load the latest data.");
     expect(strings.states.retry).toBe("Retry");
     expect(strings.states.noWebgl).toBe("This browser can show the globe as a still image.");

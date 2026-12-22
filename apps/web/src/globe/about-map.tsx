@@ -4,10 +4,10 @@
 // where the ring is and who made the data. One button opens it. The credit stands beside the button
 // when the map appears, and folds into it (osmfoundation.org/wiki/Licence/Attribution_Guidelines).
 import { strings } from "@globalens/ui";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Attribution } from "../shell/attribution";
+import { PageLinks } from "../shell/pages";
 import styles from "./about-map.module.css";
 import { useGlobeStage } from "./provider";
 
@@ -15,10 +15,9 @@ const copy = strings.about;
 const PANEL = "about-map";
 /** The guideline asks for five seconds. */
 const CREDIT_MS = 7000;
-const pages = [["/attributions", copy.sources], ["/stats", copy.stats], ["/cost", copy.cost], ["/privacy", copy.privacy]] as const;
 const fill = (text: string, name: string, value: string) => text.replace(`{${name}}`, value);
 
-export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider, range, timing, onToggleTiming }: {
+export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider, range, older, timing, onToggleTiming }: {
   zoom: number | undefined;
   position: { centre: string; radius: string } | null;
   /** The visitor has moved the map, so the credit may fold. */
@@ -28,6 +27,8 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
   unlocated: number | null;
   wider: number | null;
   range: string;
+  /** This screen draws lights from before the counted time. */
+  older: boolean;
   timing: boolean;
   onToggleTiming(): void;
 }) {
@@ -65,20 +66,20 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
           <p className={styles.sign}><span className={styles.lights} aria-hidden="true"><i /><i /><i /></span>{copy.light}</p>
           <p className={styles.sign}><i className={styles.wash} aria-hidden="true" />{copy.area}</p>
         </>}
-        {!!unlocated && <p>{fill(copy.unlocated, "count", unlocated.toLocaleString("en-US"))}</p>}
         <h3>{copy.counting}</h3>
-        <p>{copy.counted} {!!wider && fill(copy.wider, "count", wider.toLocaleString("en-US"))}</p>
-        {range && <p>{fill(copy.collected, "range", range)} {copy.older}</p>}
-        <button type="button" className={styles.timing} aria-pressed={timing} onClick={onToggleTiming}>{strings.instrument.toggleTiming}</button>
+        <p>{copy.counted}</p>
+        {(!!wider || !!unlocated) && <p>{!!wider && fill(copy.wider, "count", wider.toLocaleString("en-US"))} {!!unlocated && fill(copy.unlocated, "count", unlocated.toLocaleString("en-US"))}</p>}
+        {range && <p>{fill(copy.collected, "range", range)} {older && copy.older}</p>}
       </>}
       {live && position && <>
         <h3>{copy.where}</h3>
         <p className={styles.position}><span aria-label={strings.globe.center}>{position.centre}</span>, {position.radius}</p>
       </>}
       <h3>{copy.credits}</h3>
-      <Attribution zoom={zoom} className={styles.credits} more={false} />
+      <Attribution zoom={zoom} className={styles.credits} />
       <h3>{copy.more}</h3>
-      <p className={styles.pages}>{pages.map(([href, name]) => <Link key={href} href={href} prefetch={false}>{name}</Link>)}</p>
+      <PageLinks label={copy.more} className={styles.pages} />
+      {live && <button type="button" className={styles.timing} title={strings.instrument.timingKeys} aria-keyshortcuts={strings.instrument.timingKeys} aria-pressed={timing} onClick={onToggleTiming}>{strings.instrument.toggleTiming}</button>}
     </section>
   </div>;
 }

@@ -52,7 +52,7 @@
   font-weight: 500;
 }
 .comparison tr {
-  border-bottom: 1px solid var(--color-border-country);
+  border-bottom: 1px solid var(--color-divider);
 }
 .comparison tbody tr:last-child {
   border-bottom: 0;
@@ -80,17 +80,6 @@
   margin: 4px 0 0;
   font: var(--type-data);
 }
-.feed button {
-  margin-top: 12px;
-  min-height: 44px;
-  padding: 0 12px;
-  font: var(--type-ui);
-  color: var(--color-text-1);
-  background: var(--color-void);
-  border: 1px solid var(--color-border-country);
-  border-radius: 4px;
-  cursor: pointer;
-}
 @media (max-width: 560px) {
   .period div {
     grid-template-columns: 1fr;
@@ -106,7 +95,7 @@
 }
 .feed { margin-top: clamp(22px, 4vw, 32px); }
 .ratio { font: 450 clamp(17px, 2.8vw, 23px)/1.2 var(--font-mono); }
-.comparison progress { display: block; margin: 5px 0 5px auto; width: min(70px, 100%); height: 3px; appearance: none; border: 0; border-radius: 2px; background: var(--color-border-country); }
-.comparison progress::-webkit-progress-bar { border-radius: 2px; background: var(--color-border-country); }
+.comparison progress { display: block; margin: 5px 0 5px auto; width: min(70px, 100%); height: 3px; appearance: none; border: 0; border-radius: 2px; background: var(--color-divider); }
+.comparison progress::-webkit-progress-bar { border-radius: 2px; background: var(--color-divider); }
 .comparison progress::-webkit-progress-value { background: var(--color-lens-500); border-radius: 2px; }
 .comparison progress::-moz-progress-bar { background: var(--color-lens-500); border-radius: 2px; }

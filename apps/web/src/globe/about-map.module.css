@@ -60,10 +60,9 @@
 }
 .timing:hover, .timing[aria-pressed="true"] { color: var(--color-text-1); }
 .position { font-variant-numeric: tabular-nums; }
-.credits { margin-block-end: 8px; }
-.pages { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.credits, .pages { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .panel a { color: inherit; text-underline-offset: 3px; }
-.pages a { min-height: var(--layout-target-min); align-content: center; }
+.credits a, .pages a { min-height: var(--layout-target-min); align-content: center; }
 .panel a:hover { color: var(--color-text-1); }
 @media (max-width: 767px) and (orientation: portrait) {
   .panel {

@@ -153,9 +153,17 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toContain(">1 named outlet</button>");
     expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
     expect(out).toContain("<dt>Outlet not reported</dt>");
-    expect(out).toContain("From loaded headlines");
-    expect(out).toContain("2 matches · Earliest headline time");
-    expect(out).toContain("<dd>Headline time");
+    expect(out).toContain("Among the headlines loaded so far");
+    expect(out).toContain("ran it 2 times · first at");
+    expect(out).toContain("<dd>at ");
+  });
+
+  test("the map button is named after its headline, so a list of them can be told apart", () => {
+    const out = html(<ListRow title="Synthetic headline" lang="en" href="https://first.example/1" outlet="first.example" at={t} now={t} onMap={() => {}} />);
+    const [, pin, title] = /<button id="([^"]+)" aria-labelledby="\1 ([^"]+)"/.exec(out) ?? [];
+    expect(pin).toBeTruthy();
+    expect(out).toContain('aria-label="Show on map"');
+    expect(out).toMatch(new RegExp(`<a id="${title}"[^>]*>Synthetic headline`));
   });
 
   test("expanded sources link to their own original with direction and fall back to the outlet label", () => {

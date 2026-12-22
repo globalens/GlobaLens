@@ -11,7 +11,8 @@
   --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom) - 72px) * .2268), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
   --gl-paper-height: var(--gl-inset-bottom);
-  --gl-timeline-height: clamp(202px, 26dvh, 223px);
+  --gl-timeline-height: 146px;
+  --gl-ring-open: var(--gl-ring);
   --gl-crossfade: 400ms;
 
   position: fixed;
@@ -20,6 +21,7 @@
 
 @media (max-width: 767px) {
   .app {
+    --gl-timeline-height: clamp(196px, 25dvh, 212px);
     --gl-inset-bottom: round(nearest, 31dvh, 2px);
     --gl-ring: min(21vw, calc((69dvh - var(--gl-inset-top) - 92px) * .2268), 104px);
   }
@@ -96,7 +98,7 @@
   pointer-events: auto;
 }
 
-.viewport {
+.viewport, .glow {
   position: absolute;
   inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   pointer-events: none;
@@ -137,16 +139,16 @@
   padding: 3px 7px;
   background: var(--color-canvas);
   color: var(--color-text-2);
-  font: var(--type-data);
+  font: var(--type-caption);
   font-variant-numeric: tabular-nums;
 }
 .notice { position: absolute; }
 .notice { left: 8px; top: 4px; }
 /* The glow at the edge of the globe: the first picture's, kept at the size of the live globe by the
-   map (interactive-map.ts). It is drawn for a globe of 500 px, reaching 1.075 times that. */
+   map (interactive-map.ts). It is drawn for a globe of 500 px, reaching 1.05 times that. */
 .rim {
-  position: absolute; top: 50%; left: 50%; width: 1075px; height: 1075px; margin: -537.5px 0 0 -537.5px;
-  background: radial-gradient(circle closest-side, transparent 92.9%, rgb(71 140 196 / 38%) 93.2%, transparent);
+  position: absolute; top: 50%; left: 50%; width: 1050px; height: 1050px; margin: -525px 0 0 -525px;
+  background: radial-gradient(circle closest-side, transparent 93%, rgb(71 140 196 / 19%) 95.2%, transparent);
   opacity: 0; transition: opacity var(--gl-crossfade) var(--ease-out);
 }
 .app[data-webgl="ready"] .rim { opacity: 1; }
@@ -177,7 +179,8 @@
 }
 .story {
   position: absolute;
-  inset-block-start: 14px;
+  /* Below the numbers. A phone needs their place too. */
+  inset-block-start: 46px;
   inset-inline-end: 14px;
   width: min(19rem, calc(100% - 28px));
   max-height: 50%;
@@ -228,12 +231,18 @@
 }
 
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
+/* A low phone has no room under the globe. The hint takes the credit's place once that has folded. */
+@media (max-width: 767px) and (max-height: 720px) {
+  .app { --gl-ring: min(21vw, calc((69dvh - var(--gl-inset-top) - 108px) * .2268), 104px); }
+  .hint { position: absolute; inset: auto 108px 0 54px; min-height: 44px; display: grid; align-content: center; font-size: 12px; line-height: 16px; animation-delay: 7.4s; }
+}
 @media (max-height: 500px), (max-width: 359px) { .hint { display: none; } }
 /* A short landscape phone has room beside the globe for the newspaper. */
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
   .app,.app[data-detent] {
     --gl-landscape-sheet:clamp(240px,40vw,420px);
     --gl-inset-right:var(--gl-landscape-sheet);
+    --gl-timeline-height:104px;
     --gl-inset-bottom:0px;
     --gl-ring:min(calc((100dvh - var(--gl-inset-top) - 60px) * .2268),calc((100vw - var(--gl-inset-right)) * .195));
   }
@@ -275,15 +284,18 @@
 
 .tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
 
-/* Dock portrait replay between the map and the newspaper. Keep the ring inside the
-   remaining map and leave the first article visible throughout manual scrubbing. */
+/* The Timeline stands between the map and what is below it. The ring stays inside the map that is
+   left, and the first article stays in view throughout manual scrubbing. */
+.app:has(dialog[open][data-tool="timeline"]) .stage {
+  --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
+  --gl-ring: min(var(--gl-ring-open), max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom) - 72px) * .2268)));
+  --gl-radius: calc(var(--gl-ring) / 0.45367);
+}
+.app:has(dialog[open][data-tool="timeline"]) .hint { display: none; }
 @media (max-width:767px) and (orientation:portrait) {
   .app:has(dialog[open][data-tool="timeline"]) .stage {
-    --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
     --gl-ring: min(20vw, max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)), 104px);
-    --gl-radius: calc(var(--gl-ring) / 0.45367);
   }
-  .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
 }
 
 @media (max-width:359px) and (orientation:portrait) {

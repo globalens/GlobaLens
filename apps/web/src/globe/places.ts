@@ -159,3 +159,17 @@ export function nearbyCity(longitude: number, latitude: number, radiusKm = NEARB
   });
   return winner ? {...display(winner), city:winner[0], country:winner[1]} : null;
 }
+
+/** How to say where something is, by the nearest city this site knows and the distance to it. */
+export function nearestCity(longitude: number, latitude: number): Place & {city: string; country: string; km: number} {
+  const city = nearbyCity(longitude, latitude, Math.PI * 6371);
+  if (!city) throw new Error("The place catalogue is empty");
+  return {...city, km: distanceKm(longitude, latitude, city.longitude, city.latitude)};
+}
+export function distanceKm(lonA: number, latA: number, lonB: number, latB: number): number {
+  const h = Math.sin((latA - latB) * radians / 2) ** 2 +
+    Math.cos(latA * radians) * Math.cos(latB * radians) * Math.sin((lonA - lonB) * radians / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+/** Farther than this from every city it knows, a place is described by its distance. */
+export const NEAR_KM = 100;

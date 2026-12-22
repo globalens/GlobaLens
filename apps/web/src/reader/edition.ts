@@ -1,3 +1,6 @@
+import {readerStrings as copy} from "@globalens/ui";
+import {SAVED_DAY} from "../data/hosts";
+
 export const HOUR = 3_600_000;
 export const storyCollectionHour = (iv:number) => Math.floor(iv / 4) * HOUR;
 export type WindowSpan = 1 | 6 | 24;
@@ -34,10 +37,14 @@ export function collectionRange(edition:Edition, latest:number, firstHour?:numbe
   return formatCollectionRange(start,end);
 }
 
-function formatCollectionRange(start:number,end:number) {
-  return new Intl.DateTimeFormat(undefined,{
-    month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short",
-  }).formatRange(start,end);
+/** "9 Nov 23:00 to 10 Nov 15:45, your time". A saved day is a day in UTC, so its hours are told in UTC. */
+export function formatCollectionRange(start:number, end:number, utc = SAVED_DAY !== null) {
+  const zone = utc ? {timeZone:"UTC"} : {};
+  const day = new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",...zone});
+  const hour = new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",...zone});
+  const last = day.format(start) === day.format(end) ? "" : day.format(end) + " ";
+  return copy.range.replace("{from}", day.format(start) + " " + hour.format(start))
+    .replace("{to}", last + hour.format(end)).replace("{zone}", utc ? copy.utc : copy.yourTime);
 }
 
 /** Bounds of the shared entries used for counts. Their timestamps may have gaps. */

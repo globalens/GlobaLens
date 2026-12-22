@@ -51,7 +51,7 @@ export interface ListRowProps {
 export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, place, readerLanguages, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
   const dir = directionOf(lang);
   const [open, setOpen] = useState(false);
-  const breakdown = useId();
+  const breakdown = useId(), name = useId(), pin = useId();
   const language = readerLanguages?.includes(lang.split("-")[0] ?? lang) ? null
     : lang.startsWith("und-") ? headlineLanguageLabel(lang) : languageName(lang);
   const link = publisherUrl(href)?.href;
@@ -65,11 +65,11 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlight?.(false); }}>
       {mentionLabel && <span className={styles.lead}>{readerStrings.mappedMentions}</span>}
       {link ? (
-        <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
+        <a id={name} className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
           {original}
         </a>
       ) : (
-        <span className={styles.title} lang={lang} dir={dir}>
+        <span id={name} className={styles.title} lang={lang} dir={dir}>
           {original}
         </span>
       )}
@@ -83,9 +83,9 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           {copies && (copies.byOutlet ? <button type="button" className={styles.copies} aria-expanded={open} aria-controls={breakdown}
             onClick={() => { setOpen(!open); if (!open) onCopiesOpen?.(); }}>{label}</button> : <span>{label}</span>)}
         </p>
-        {(onMap || mapPending) && <button className={styles.locate} type="button" disabled={!onMap} data-pending={!onMap || undefined}
+        {(onMap || mapPending) && <button id={pin} aria-labelledby={`${pin} ${name}`} className={styles.locate} type="button" disabled={!onMap} data-pending={!onMap || undefined}
           onClick={event => onMap?.(event.currentTarget)} title={readerStrings.onMap} aria-label={readerStrings.onMap}>
-          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="1.6" /></svg>
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 17.5s5.5-5.2 5.5-9.3a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9.3 5.5 9.3Z" /><circle cx="10" cy="8.2" r="1.9" /></svg>
         </button>}
       </div>
       {copies?.byOutlet && (

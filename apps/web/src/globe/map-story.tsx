@@ -7,8 +7,9 @@ import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { pointTitleQuery, type StoryPoint } from "./story-point";
 import { vectorsFor } from "./coverage";
-import { coordinatesAt, formatCoordinates } from "./news-point";
-import { nearbyCity } from "./places";
+import { readableKm } from "./geometry";
+import { coordinatesAt } from "./news-point";
+import { NEAR_KM, nearestCity } from "./places";
 import styles from "./stage.module.css";
 
 let lastCache: TitleCache | null = null;
@@ -22,8 +23,8 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   const place = useMemo(() => {
     if (!pinned) return null;
     const {longitude, latitude} = coordinatesAt(vectorsFor(entry), pointRow);
-    const city = nearbyCity(longitude, latitude);
-    return city ? strings.globe.nearPlace.replace("{place}", city.name) : formatCoordinates(latitude, longitude);
+    const city = nearestCity(longitude, latitude);
+    return (city.km <= NEAR_KM ? strings.globe.nearPlace : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
   }, [entry, pinned, pointRow]);
   const advance = useRef<(() => void) | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
