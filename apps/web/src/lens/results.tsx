@@ -173,6 +173,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     });
   }, [display, entries, vectorsFor, cap, area]);
 
+  // Said once. It is as true of a later story that names the place itself.
+  const firstMention = display.findIndex(row => !row.namesPlace);
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
@@ -185,7 +187,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
               lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
-              mentionLabel={!area && !row.namesPlace && (index === 0 || !!display[index - 1]?.namesPlace)} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
+              mentionLabel={!area && index === firstMention} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}

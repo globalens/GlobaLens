@@ -195,6 +195,8 @@
 .storyLabel > bdi { overflow-wrap: anywhere; }
 .storyLabel button { flex: none; min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
+/* Without a headline the outlet leads to the article, and stays as small as it is under one. */
+.story p + a { min-height: var(--layout-target-min); align-content: center; margin-block: 0; font: var(--type-ui); }
 .storyContent > bdi { color: var(--color-text-2); font: var(--type-ui); }
 .storyNotice, .storyCue { display: none; }
 
