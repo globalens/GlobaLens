@@ -431,7 +431,10 @@ def test_only_the_publisher_recovers_and_then_it_starts(
         def execvp(file: str, args: list[str], environ: object) -> None:
             started.append(service)
 
-        return guard.main([service, "--", "run"], setup, execvp=execvp, recover=recover)
+        # The database answers. A service that is not held to the writers' rule would start here.
+        return guard.main(
+            [service, "--", "run"], setup, read_epoch=lambda _: 0, execvp=execvp, recover=recover
+        )
 
     # A backup of a ledger that is behind would become the newest one.
     for service in ("poll", "work", "backup"):

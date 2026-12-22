@@ -4,6 +4,7 @@ stored zip to work from as in production. Time is passed in.
 """
 
 import hashlib
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -234,6 +235,35 @@ def test_a_pass_that_was_overtaken_sets_nothing_aside(world: World, row: ReadRow
     assert row(TR, HOUR) == found
 
 
+def test_setting_a_file_aside_waits_for_its_turn(
+    connect: Callable[[], Connection], world: World, row: ReadRow
+) -> None:
+    """It checks that its pass is the newest, and how many files are aside. While another session
+    takes a number or sets a file aside, both answers can change."""
+    world.load((EN, HOUR), (TR, HOUR))
+    found = row(TR, HOUR)
+    interval = Interval(TR, HOUR, found["parquet_key"], found["listed_at"])
+    setting, other = connect(), connect()
+    seq = publish.take_seq(setting)
+    results: list[bool] = []
+    with other.transaction():
+        other.execute("select pg_advisory_xact_lock(%s)", (publish.SERIAL,))
+        thread = threading.Thread(
+            target=lambda: results.append(
+                publish.set_aside(setting, seq, interval, "damaged", now=world.now)
+            )
+        )
+        thread.start()
+        thread.join(timeout=1.0)
+        waited = thread.is_alive()
+        other.execute(
+            "insert into ingest.publish_pass (seq) select max(seq) + 1 from ingest.publish_pass"
+        )
+    thread.join(timeout=10.0)
+    assert waited and results == [False]
+    assert row(TR, HOUR) == found
+
+
 # --- The repair ----------------------------------------------------------------------------
 
 
@@ -277,6 +307,23 @@ def test_a_repair_that_fails_waits_longer_each_time_and_never_gives_up(
     assert waits == sorted(waits) and waits[-1] == timedelta(hours=6)
     world.files[stamps.file_url(TR, HOUR)] = served
     assert world.mend() is Mended.RESTORED
+
+
+def test_a_file_damaged_again_starts_its_waits_afresh(world: World, row: ReadRow) -> None:
+    world.load((EN, HOUR), (TR, HOUR))
+    url = stamps.file_url(TR, HOUR)
+    for _ in range(2):
+        damage_and_set_aside(world, row, (TR, HOUR))
+        world.store.objects.pop(row(TR, HOUR)["raw_key"], None)
+        served = world.files.pop(url)
+        waits: list[timedelta] = []
+        for _ in range(3):
+            assert world.mend() is Mended.PUT_OFF
+            waits.append(row(TR, HOUR)["next_attempt_at"] - world.now)
+            world.now += waits[-1]
+        assert waits == [timedelta(seconds=30), MINUTE, 2 * MINUTE]
+        world.files[url] = served
+        assert world.mend() is Mended.RESTORED
 
 
 def test_a_store_that_loses_the_rebuilt_file_does_not_bring_it_back(
