@@ -1,10 +1,10 @@
 export const readerStrings = {
   tools:"Explore coverage", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", collectedHelp:"Replay uses collection time. Headlines show the outlet’s time when available.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
   placeholder:"City, country or keyword", places:"Places",
-  topicHere:"Find headlines in this area", topic:"Topic", clearTopic:"Clear topic", noTopic:"No matching headlines in this area.",
+  topicHere:"Find headlines in this area", enterKey:"Enter does this", enterPlace:"Enter goes to {place}.", enterTopic:"Enter finds headlines in this area.", topic:"Topic", clearTopic:"Clear topic", noTopic:"No matching headlines in this area.",
   topicScope:"Map dots follow the city headlines listed here.",
   topicDots:"Dots show city headlines in the current list. Headlines at one city share a dot.",
-  searchHint:"Search for a place to move the globe, or find a topic in the current area.",
+  searchHint:"Type a place in any language to move the globe, or a word to find in the headlines.",
   nearestCity:"Find my nearest city", nearestCityHelp:"GlobaLens matches a city on this device. Links use only the city’s location.",
   locatingCity:"Finding a nearby city…", locationUnavailable:"Location unavailable. Type a city to search.",
   noNearbyCity:"No nearby city in the index. Type a city to search.",

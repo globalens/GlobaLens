@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import {lastDataTime} from "../data/now";
-import { selectTopic, useTopic } from "../reader/use-topic";
+import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
 import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
 import { nearbyCity } from "../globe/places";
 import { useGlobeStage } from "../globe/provider";
@@ -160,6 +160,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       {!moving && status === "ready" && page && !page.rows.length && (
         <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
+      {topic && !area && empty && !page?.more && <div className={styles.actions}>
+        <button type="button" onClick={searchWorldwide}>{readerStrings.searchWorld} · <bdi>{topic}</bdi></button>
+      </div>}
       {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
         {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>
       </button></div>}
