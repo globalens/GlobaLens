@@ -1,0 +1,28 @@
+crisis,list,entries,kind,kind_if_weather_hunger_is_chronic,killed_90,killed_180,killed_tier,ipc_people,ipc_tier,ipc_only_180,unhcr_people,unhcr_tier,unhcr_small_country_rule,sensor_90,sensor_180,main_harm,why
+Afghanistan,ECHO,1,conflict,conflict,118,227,A,19245823,B,,,,,,,hunger,Names decades of conflict
+Algeria (Sahrawi refugees),ECHO,1,chronic,chronic,0,0,,,,,,,,,,displacement,People who fled a conflict elsewhere; no count for the Tindouf camps dated in the window was found
+Bangladesh (Rohingya refugees),ECHO,1,chronic,chronic,2,12,A,404359,B,,1176865,A,,,,displacement,People who fled violence elsewhere; storms and floods are named as a risk
+Burundi,ECHO+CARE,2,sudden,sudden,6,17,A,2220359,B,,155841,B,yes,,,hunger,Floods and landslides named as the main cause of displacement inside the country
+Cameroon,ECHO,1,conflict,conflict,66,228,A,,,,,,,,,displacement,Names violence and insecurity
+Central African Republic,ECHO+CARE,2,conflict,conflict,30,86,B,1888328,A,,,,,,,displacement,Names years of conflict
+"Central America (Guatemala, El Salvador, Honduras)",ECHO+CARE,2,conflict,conflict,20,38,B,5128162,B,,,,,,,violence,Names extreme violence; hunger counts cover two of three countries
+"Central Sahel (Burkina Faso, Mali, Niger)",ECHO,1,conflict,conflict,720,1953,A,,,,,,,,,displacement,Names violence and conflict as the main driver
+Colombia,ECHO,1,conflict,conflict,689,1429,A,,,,,,,,7089614,violence,Names escalating conflict; earthquake of 10 August 2026
+Haiti,ECHO,1,conflict,conflict,244,403,A,5943469,A,,,,,,,violence,Names armed-group violence
+Iraq,ECHO,1,conflict,conflict,14,53,B,,,,345595,B,,,,displacement inside the country,Names the conflict that ended in 2017; the figure counts refugees and not displaced Iraqis
+Jordan (Syrian refugees),ECHO,1,chronic,chronic,10,10,A,,,,309371,B,yes,,,displacement,People who fled violence elsewhere
+Libya,ECHO,1,conflict,conflict,3,9,A,,,,,,,,,displacement,Names intense conflict; the refugee count is national and the country is too large
+Mozambique (Cabo Delgado),ECHO,1,conflict,conflict,119,185,A,483710,B,,,,,,,displacement,Names armed groups
+Philippines (Mindanao),ECHO,1,conflict,conflict,11,39,A,,,,,,,,,displacement,Names armed violence
+Somalia,ECHO,1,conflict,conflict,617,1264,A,5340238,B,,,,,,,hunger,Names prolonged conflict
+South Sudan,ECHO,1,conflict,conflict,155,329,A,,,7834758,,,,,,displacement,Names armed conflict
+Uganda (refugees),ECHO,1,chronic,chronic,2,4,B,2940124,A,,2076494,B,yes,,,displacement,People who fled violence elsewhere; floods are named as a risk
+Venezuela,ECHO,1,sudden,sudden,15,25,A,,,,,,,,7541415,collapsed services,Names the earthquakes of 24 June 2026
+Yemen,ECHO,1,conflict,conflict,2617,4667,A,5372564,B,,,,,,,displacement,Names resumed conflict
+Angola,CARE,1,chronic,chronic,0,0,,,,,,,,,,hunger,"Names drought, cholera and unrest"
+Madagascar,CARE,1,sudden,chronic,0,0,,3722457,B,,,,,,,hunger,"Names droughts, floods and cyclones"
+Malawi,CARE,1,sudden,chronic,0,0,,2612671,B,,,,,,,hunger,"Names droughts, cyclones and floods"
+Namibia,CARE,1,chronic,chronic,0,0,,,,407921,,,,,,hunger,Names drought
+North Korea,CARE,1,sudden,chronic,0,0,,,,,,,,,,hunger,"Names the effect of droughts, floods and cyclones"
+Zambia,CARE,1,sudden,chronic,0,1,,1253124,B,,,,,,,hunger,Names drought and floods
+Zimbabwe,CARE,1,chronic,chronic,0,0,,,,,,,,,,hunger,Names drought

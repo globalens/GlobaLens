@@ -97,3 +97,12 @@ Population laid under a source's own footprint should come close to the source's
 - **Choice.** From GDACS events in the window, take the one with the highest alert score in each of three kinds: earthquake, tropical cyclone, flood. It must have a published polygon, and its countries' population extracts must be under 100 MB together. If the top event fails that, take the next. Ties go to the newest. If a kind has no usable event, use volcano, then wildfire, then drought.
 - **Method.** Count a hexagon when it overlaps the footprint, and again when its centre lies inside. Report both.
 - **Reading.** Within 25% is close. Within a factor of two is usable at tier A with the difference stated. Beyond that, find out why before trusting either number.
+
+## Amendments and notes
+
+21 December 2026, after the data was read. No rule changed. Three readings the rules left open, and one slip:
+
+- **A cause or a risk.** Some descriptions name floods or storms as something a country is exposed to, and not as something that happened to the listed people. Only the second kind sets the kind to "sudden". Under the other reading Bangladesh and Uganda would move from chronic to sudden; the headline share would not change.
+- **Deaths in the window.** An event counts only when it began inside the window. Some UCDP records span months.
+- **A fourth trial event.** GDACS gives no exposed count for floods, so the flood could be laid over population but not compared. A volcano was added to have a third comparison.
+- **The slip.** CARE's order became visible in the report's table of contents while its text was being extracted. No article count was seen. The order is not recorded here and was not used.
