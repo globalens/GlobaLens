@@ -10,7 +10,7 @@ vi.mock("../globe/provider", () => ({
 
 const stream = { listed_at: "2026-11-10T23:50:00Z", stamp: "2026-11-10T23:45:00Z" };
 const doc = parseNow({ v: 1, seq: 1, manifest: `live/dt=2026-11-10/manifest/${"ab".repeat(16)}.json`, written_at: stream.listed_at, streams: { english: stream, translated: stream } });
-const link = { ...doc, frozen: "a".repeat(32) };
+const link = doc && { ...doc, frozen: "a".repeat(32) };
 const text = (savedDay: string | null, shown = doc) => renderToStaticMarkup(
   <TopBar savedDay={savedDay} doc={shown} nowMs={Date.parse("2026-12-21T12:00:00Z")} cached={false} warnings={[]}
     retry={() => {}} onLatest={() => {}} coverageFailed={false} retryCoverage={() => {}} />,
