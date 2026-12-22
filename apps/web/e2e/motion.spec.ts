@@ -187,8 +187,9 @@ test("a held arrow key stays under Safari's limit on address updates", async ({p
   });
   expect(writes.count).toBeGreaterThan(0);
   expect(writes.count / writes.seconds).toBeLessThan(5);
+  // The last position is saved, not lost to the limit.
   const longitude = Number(address(page).get("ll")?.split(",")[1]);
-  await expect(page.getByLabel("Lens centre")).toContainText(`${longitude.toFixed(2)}° E`);
+  await expect(page.getByLabel("Lens centre")).toContainText(`${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? "W" : "E"}`);
 });
 
 test("the map comes back with the graphics context", async ({page}) => {

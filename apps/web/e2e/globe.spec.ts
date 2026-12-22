@@ -20,8 +20,9 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await globe.press("ArrowLeft");
   await expect(coordinates).not.toHaveText(before);
   const longitude = () => Math.abs(Number(new URL(page.url()).searchParams.get("ll")?.split(",")[1]));
+  // The address follows the camera within a quarter of a second.
+  await expect.poll(longitude).not.toBe(30);
   const smallStep = Math.abs(30 - longitude());
-  expect(smallStep).toBeGreaterThan(0);
   expect(smallStep).toBeLessThan(5);
   const after = longitude();
   await globe.press("Shift+ArrowLeft");
