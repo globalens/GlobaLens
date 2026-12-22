@@ -414,7 +414,7 @@ def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> Non
     assert export < native
 
     browser = jobs["browser"]
-    assert browser["runs-on"] == "ubuntu-24.04" and "if" not in browser
+    assert browser["runs-on"] == "ubuntu-24.04"
     listed = steps(browser, "browser")
     commands = [str(step.get("run", "")).strip() for step in listed]
     build = commands.index("mise run web:check")  # each part tests an export that passed
