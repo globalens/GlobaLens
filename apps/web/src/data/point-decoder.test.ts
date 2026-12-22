@@ -84,3 +84,20 @@ test("one worker starts while the first point file is still on its way", async (
   decoder.close();
   expect(workers).toEqual({opened:1, closed:1});
 });
+
+test("a worker that failed stays closed", async () => {
+  let opened = 0;
+  vi.stubGlobal("Worker",class {
+    onerror?: (event:Event)=>void;
+    constructor() { opened++; }
+    postMessage() { queueMicrotask(() => this.onerror?.(new Event("error"))); }
+    terminate() {}
+  });
+  vi.stubGlobal("fetch",async () => new Response());
+  const decoder = openPointDecoder(new AbortController().signal,vi.fn());
+  await decoder.decode(bytes,ref);
+  await decoder.fetcher("https://data.example/next.arrow");
+  expect((await decoder.decode(bytes,ref)).points.key).toEqual(Uint32Array.of(1,0x80000002));
+  expect(opened).toBe(1);
+  decoder.close();
+});
