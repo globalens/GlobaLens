@@ -38,7 +38,7 @@ Set any of them to `off` to stop that part. Two more hold settings: `CLOUDFLARE_
 |---|---|---|
 | `free-preview` | `main`, after your approval | 2 keys |
 | `site-preview` | Pull requests, after your approval | 1 key |
-| `infrastructure-plan` | Pull requests, after your approval | 4 read-only keys |
+| `infrastructure-plan` | Pull requests, after your approval | 4 secrets: three that can only read, and the state passphrase |
 | `production` | `main` only. Merging is the approval | 7 keys |
 
 **Make an environment before its switch goes on.** GitHub creates a missing one without protection. What each key can do, and where it lives: [secrets.md](../secrets.md). Keys last 90 days, so set a reminder: a run with an expired key fails and changes nothing.
