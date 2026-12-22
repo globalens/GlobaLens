@@ -616,6 +616,13 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       } else openPoint(point);
       return true;
     },
+    /** Whether the map shows this story's place, and so can answer for it. */
+    answerStory(id: StoryId) {
+      if (!loaded || topicRows !== null || pinned || flight) return false;
+      const point = findPoint(id);
+      if (point) lights?.answer(point);
+      return !!point;
+    },
     highlightStory(id: StoryId | null) {
       if (!pinned) highlight(id ? findPoint(id) ?? null : preview);
     },

@@ -121,6 +121,35 @@ test.describe("with motion", () => {
     expect((four - one) / (one - start)).toBeCloseTo(3, 0);
   });
 
+  test("the globe settles: the ring closes and the lead story's row answers once", async ({page}) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.defineProperty(window, "__answers", {get:() => seen});
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (typeof options === "object" && options.id === "settle-moment") seen.push(this.textContent ?? "");
+        return animate.call(this, frames, options);
+      };
+    });
+    const answers = () => page.evaluate(() => (window as unknown as {__answers:string[]}).__answers);
+    await openMap(page, "/?ll=20,30&r=1500");
+    const ring = page.locator("[data-lens-ring]");
+    const line = () => ring.evaluate(element => Number(getComputedStyle(element, "::before").scale.replace("none", "1")));
+    await expect.poll(line).toBe(1);
+    const box = await ring.boundingBox();
+    await expect.poll(answers).toHaveLength(1);
+    expect((await answers())[0]).toContain("Synthetic city dispatch");
+    await page.getByRole("button", {name:"Zoom in", exact:true}).click();
+    await expect.poll(line, {intervals:[20]}).toBeGreaterThan(1);
+    await still(page);
+    await expect.poll(line).toBe(1);
+    // The measured circle never changes, only its line.
+    expect(await ring.boundingBox()).toEqual(box);
+    await expect.poll(answers).toHaveLength(2);
+    await page.waitForTimeout(1800);
+    expect(await answers()).toHaveLength(2);
+  });
+
   test("Back glides to the place it came from", async ({page}) => {
     await watchCamera(page);
     await openMap(page, "/?ll=20,30&r=900");

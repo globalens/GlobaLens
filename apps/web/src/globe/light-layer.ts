@@ -15,6 +15,7 @@ layout(location=1) in vec2 position;
 layout(location=2) in vec3 unit;
 layout(location=3) in vec4 change;
 uniform vec4 u_cap;
+uniform vec4 u_answer;
 uniform vec4 u_ramp[${2 * LIGHT_STEPS}];
 uniform vec2 u_view;
 uniform float u_ratio, u_mix, u_center;
@@ -32,6 +33,13 @@ void main() {
   float strength = seen * (dot(away, away) > u_cap.w ? ${OUTSIDE} : 1.0);
   v_light.a *= strength;
   v_shape.z *= strength;
+  // The lead story's light swells when the globe settles. A single report grows enough to be seen.
+  if (u_answer.w > 0.0 && distance(unit, u_answer.xyz) < 1e-5) {
+    v_shape.x *= 1.0 + 0.3 * u_answer.w;
+    v_shape.y = mix(v_shape.y, max(1.6 * v_shape.y, 16.0), u_answer.w);
+    v_shape.z = mix(v_shape.z, 0.95, u_answer.w);
+    v_light.a = mix(v_light.a, 1.0, u_answer.w);
+  }
   v_shape.xy *= u_ratio;
   float size = max(v_shape.x + 1.0, v_shape.y);
   v_offset = corner * size;
@@ -57,7 +65,7 @@ void main() {
 }`;
 
 const UNIFORMS = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane",
-  "u_projection_transition", "u_projection_fallback_matrix", "u_cap", "u_ramp", "u_view", "u_ratio", "u_mix", "u_center"] as const;
+  "u_projection_transition", "u_projection_fallback_matrix", "u_cap", "u_answer", "u_ramp", "u_view", "u_ratio", "u_mix", "u_center"] as const;
 type Uniforms = Record<typeof UNIFORMS[number], WebGLUniformLocation | null>;
 
 function link(gl: WebGL2RenderingContext, sources: readonly [number, string][]) {
@@ -85,6 +93,8 @@ export function createLightLayer(id: string, map: LibreMap, state: {
   upload(): Float32Array | null;
   cap(): readonly [number, number, number, number];
   crowd(): number;
+  /** The place that answers the newspaper, and how strongly, from 0 to 1. */
+  answer(): readonly [number, number, number, number];
   /** How far the last change has come, from 0 to 1. */
   progress(): number;
 }): CustomLayerInterface {
@@ -149,6 +159,8 @@ export function createLightLayer(id: string, map: LibreMap, state: {
       gl.uniform4fv(at.u_projection_clipping_plane, view.clippingPlane);
       gl.uniform1f(at.u_projection_transition, view.projectionTransition);
       gl.uniform4fv(at.u_cap, state.cap());
+      const answer = state.answer();
+      gl.uniform4fv(at.u_answer, answer);
       gl.uniform4fv(at.u_ramp, lightRamp(groundScale(map.getZoom(), lat), state.crowd()));
       gl.uniform2f(at.u_view, gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2);
       gl.uniform1f(at.u_ratio, map.getPixelRatio());
@@ -161,7 +173,7 @@ export function createLightLayer(id: string, map: LibreMap, state: {
       gl.bindVertexArray(array);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
       gl.bindVertexArray(null);
-      if (progress < 1) map.triggerRepaint();
+      if (progress < 1 || answer[3] > 0) map.triggerRepaint();
     },
     onRemove(_map, context) {
       const gl = context as WebGL2RenderingContext;

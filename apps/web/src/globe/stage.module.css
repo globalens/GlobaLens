@@ -108,9 +108,22 @@
   translate: -50% -50%;
   width: calc(2 * var(--gl-ring));
   height: calc(2 * var(--gl-ring));
-  border: 1px solid var(--color-lens-500);
   border-radius: 50%;
   visibility: hidden;
+}
+/* The map measures .ring, so only its line moves: a little wider on the way, closing as the globe
+   comes to rest. */
+.ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--color-lens-500);
+  border-radius: 50%;
+  transition: scale 420ms var(--ease-out), opacity 420ms var(--ease-out);
+}
+.viewport[data-camera="moving"] .ring::before { scale: 1.03; opacity: .8; transition-duration: 200ms; }
+@media (prefers-reduced-motion: reduce) {
+  .viewport .ring::before { scale: none; opacity: 1; transition: none; }
 }
 .app[data-webgl="ready"] .ring { visibility: visible; }
 .hud, .coords, .notice {

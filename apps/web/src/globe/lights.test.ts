@@ -61,3 +61,15 @@ test("a pointer near a light finds one of its reports, and only in the selected 
   lights.draw([entry], createLensCap(0, 0, 0.1), 1);
   expect(lights.pick(100, 100, 6)).toBeNull();
 });
+
+test("an answering light keeps the map drawing until it is at rest", () => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const {map, spies} = mapWith({x:0, y:0});
+  const lights = createLights(map);
+  spies.triggerRepaint.mockClear();
+  lights.answer({entry, row:1});
+  expect(spies.triggerRepaint).toHaveBeenCalledOnce();
+  now += 10_000;
+  lights.destroy();
+});

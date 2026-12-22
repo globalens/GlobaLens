@@ -9,6 +9,7 @@ import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
 import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
 import { nearbyCity } from "../globe/places";
+import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
@@ -50,7 +51,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
+  const {topicPage,answerStory,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -60,6 +61,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  useSettleMoment(list, area || topic ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
   const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
   useLayoutEffect(() => {

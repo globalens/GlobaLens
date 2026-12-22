@@ -1,10 +1,11 @@
 // The news lights: one per place, as bright as its share of the window's reports.
 import type { LensCap } from "@globalens/lens/cap";
 import type { Map as LibreMap } from "maplibre-gl";
-import type { CoverageEntry } from "./coverage";
+import { vectorsFor, type CoverageEntry } from "./coverage";
 import { createLightLayer, FLOATS_PER_PLACE, groundScale } from "./light-layer";
 import { crowding, lightAt, lightLevel } from "./light-ramp";
 import { coordinatesAt } from "./news-point";
+import { swell } from "./settle-moment";
 import { totalPlaces, type PlaceTotals } from "./place-totals";
 import type { StoryPoint } from "./story-point";
 
@@ -51,6 +52,8 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
   let since = -Infinity;
   let crowd = {from:0, to:0};
   let cap: [number, number, number, number] = [0, 0, 0, 0];
+  let answering = [0, 0, 0] as [number, number, number];
+  let answeredAt = -Infinity;
   const progress = () => {
     const t = Math.min(1, Math.max(0, (performance.now() - since) / CROSSFADE_MS));
     return t * t * (3 - 2 * t);
@@ -60,6 +63,7 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
     upload() { const next = waiting; waiting = null; return next; },
     cap: () => cap,
     crowd: crowdNow,
+    answer: () => [...answering, swell(performance.now() - answeredAt)],
     progress,
   }), "graticule");
 
@@ -77,6 +81,14 @@ export function createLights(map: LibreMap, still: () => boolean = () => false) 
         crowd = {from:first ? target : crowded, to:target};
         since = still() ? -Infinity : performance.now();
       }
+      map.triggerRepaint();
+    },
+    /** Let the light of a report's place swell once. */
+    answer({entry, row}: StoryPoint) {
+      const [x = 0, y = 0, z = 0] = vectorsFor(entry).subarray(3 * row, 3 * row + 3);
+      answering = [x, y, z];
+      // The first frame must already be above zero, or the layer would not ask for the next one.
+      answeredAt = performance.now() - 8;
       map.triggerRepaint();
     },
     /** A report of the light under the pointer, or of the nearest one within `radius` pixels of its edge. */

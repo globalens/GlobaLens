@@ -71,6 +71,7 @@ export interface GlobeStageApi {
   requestedStory: StoryRequest | null;
   clearStoryRequest(): void;
   highlightStory(story: StoryId | null): void;
+  answerStory(story: StoryId): boolean;
   showStoryOnMap(story: StoryId, button: HTMLButtonElement): void;
   newspaperPinOpen: boolean;
   returnToNewspaper(): boolean;
@@ -243,6 +244,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, [detent, pickedStory, requestedStory]);
   const highlightStory = useCallback((id: StoryId | null) => map.current?.highlightStory(id), []);
+  const answerStory = useCallback((id: StoryId) => map.current?.answerStory(id) ?? false, []);
   useEffect(() => {
     const entries = coverage.windowData?.entries;
     if (opening || !entries?.length || readView(new URL(location.href)).center) return;
@@ -298,9 +300,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
-    [topicPage, lon, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
+    [topicPage, lon, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (
