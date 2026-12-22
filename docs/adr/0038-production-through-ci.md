@@ -55,7 +55,7 @@ Expected: GitHub's short-lived identity would work with Cloudflare, so that no k
 | Pull request previews | Workers Scripts: Edit |
 | Map | Read and write on the bucket `globalens-cdn` |
 
-Cloudflare cannot limit "Workers Scripts: Edit" to one Worker, so the preview key could change the site too. That is why no code from a pull request runs in the job that holds it: that job takes finished files, and uses the tools and the Worker from `main`. Pull requests from forks and from bots get no preview.
+Cloudflare cannot limit "Workers Scripts: Edit" to one Worker, so the preview key could change the site too. Two things stand in front of it. No code from a pull request runs in the job that holds it: that job takes finished files, and uses the tools and the Worker from `main`. And because a branch can change the workflow itself, the environment asks the owner before each such job; the workflow does nothing until that is set up. Pull requests from forks and from bots get no preview.
 
 **The map** is uploaded under its content hash, never over an existing file, and only then does a pull request change the hash in `packages/basemap/pins.json`. There is no schedule.
 
@@ -67,7 +67,7 @@ Nothing here has touched a real account. What ran is in each pull request. For i
 
 Three things stay by hand, once: making the state bucket (`infra/live/bootstrap/README.md`), making the keys, and switching each workflow on. The runbooks list them with their costs.
 
-A workflow edited in a pull request from this repository runs as edited. Only people with write access can do that, and today that is the owner. If that changes, `site-preview` needs a required reviewer too.
+A workflow edited in a branch of this repository runs as edited, and coding agents push branches here. So every key a pull request can reach sits behind the owner's approval in the environment's settings, which no branch can change. The price is a click for each preview. A second, free Cloudflare account for previews would remove it.
 
 A merge that touches a stack may apply a plan that differs from the one the pull request showed, if somebody changed Cloudflare in between. The policy still refuses a destroy.
 
