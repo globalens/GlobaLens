@@ -541,8 +541,10 @@ def test_the_partial_index_on_claimable_intervals_exists(db: Database) -> None:
         " from pg_index i join pg_class c on c.oid = i.indexrelid"
         " where i.indrelid = 'ingest.interval'::regclass and not i.indisprimary"
     )
-    assert len(indexes) == 1, indexes
-    (index,) = indexes
+    by_name = {index["name"]: index for index in indexes}
+    # The other one, for files set aside, came with 0003 (docs/adr/0040).
+    assert set(by_name) == {"interval_next_attempt_at_idx", "interval_aside_idx"}
+    index = by_name["interval_next_attempt_at_idx"]
     assert index["columns"] == ["next_attempt_at"]
     assert index["predicate"] is not None, "the index must be partial"
     # The states a tier-1 worker may lease (§7.3), and no others.
