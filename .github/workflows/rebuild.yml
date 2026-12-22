@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       without_backup:
-        description: Go on even if no backup can be used. docs/runbooks/server.md says what is lost.
+        description: Go on even if no backup can be used, or now.json is missing. docs/runbooks/server.md says what is lost.
         required: false
         default: false
         type: boolean

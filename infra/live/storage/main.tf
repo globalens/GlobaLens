@@ -155,7 +155,7 @@ resource "cloudflare_r2_bucket_lifecycle" "fixtures" {
   }
 }
 
-# The server's nightly backups of the ledger, and the rebuild's note of which server it installed last.
+# The server's nightly backups of the ledger, and the note of which server the last green rebuild installed.
 # Both must outlive the server (ADR-0039).
 resource "cloudflare_r2_bucket" "exports" {
   account_id    = var.cloudflare_account_id

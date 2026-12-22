@@ -84,6 +84,11 @@ class Public:
     def delete_object(self, Bucket: str, Key: str) -> None:
         del self.objects[Key]
 
+    def list_objects_v2(self, Bucket: str, Prefix: str, MaxKeys: int) -> dict[str, Any]:
+        assert Bucket == "globalens-cdn"
+        found = [{"Key": key} for key in self.objects if key.startswith(Prefix)]
+        return {"Contents": found[:MaxKeys]} if found else {}
+
 
 class Private(Public):
     """The bucket globalens-exports, as far as the run itself uses it."""
@@ -96,6 +101,10 @@ class Private(Public):
         assert Bucket == "globalens-exports" and not Key.startswith("ledger/")
         self.objects[Key] = Body
 
+    def delete_object(self, Bucket: str, Key: str) -> None:
+        assert Bucket == "globalens-exports" and not Key.startswith("ledger/")
+        self.objects.pop(Key, None)  # R2 says nothing if there is none
+
 
 class World:
     """OVH and the public pointer. `states` are the task's answers, one for each question."""
@@ -107,6 +116,7 @@ class World:
         self.pointers: list[dict[str, Any] | None] = [None, None, {"seq": 1}]
         self.posts: list[dict[str, Any]] = []
         self.lost = False
+        self.refused = False
         self.closed: set[str] = set()
         self.now = 0.0
         self.store = Store()
@@ -147,6 +157,8 @@ class World:
         route = route.removeprefix(f"/vps/{SERVICE}")
         if method == "POST":
             assert route == "/rebuild" and body is not None
+            if self.refused:
+                raise urllib.error.HTTPError(route, 403, "", Message(), io.BytesIO())
             self.posts.append(body)
             if self.lost:
                 raise TimeoutError
@@ -490,7 +502,7 @@ def test_backups_are_only_given_up_on_the_owners_word(
 def test_another_server_must_have_stopped_publishing_first(past: Published) -> None:
     # A new name in OVH_SERVICE, while the server before it still runs.
     past.world.private.objects[rebuild.INSTALLED] = b"another server"
-    with pytest.raises(Stop, match="another server publishes"):
+    with pytest.raises(Stop, match="another server may be publishing"):
         past.world.server.rebuild()
     assert past.world.posts == [] and past.world.store.uploaded == []
     past.world.server.today = lambda: datetime(2026, 12, 21, 10, 37, tzinfo=UTC)
@@ -498,14 +510,68 @@ def test_another_server_must_have_stopped_publishing_first(past: Published) -> N
     assert len(past.world.posts) == 1
 
 
-def test_the_server_is_noted_even_if_ovhs_answer_is_lost(past: Published) -> None:
-    del past.world.private.objects[rebuild.INSTALLED]
+@pytest.mark.parametrize("before", [b"another server", None])
+def test_a_green_run_notes_which_server_it_installed(past: Published, before: Any) -> None:
+    past.world.private.objects = {rebuild.INSTALLED: before} if before else {}
     past.world.server.today = lambda: datetime(2026, 12, 22, tzinfo=UTC)
-    past.world.lost = True
-    with pytest.raises(Stop, match="no answer to POST /rebuild"):
-        past.world.server.rebuild()
+    past.world.server.rebuild()
     (noted,) = past.world.private.objects.values()
     assert noted == past.world.server.mark() and SERVICE.encode() not in noted
+
+
+def _refused(world: World) -> None:
+    world.refused = True
+
+
+def _lost(world: World) -> None:
+    world.lost = True
+
+
+def _failed(world: World) -> None:
+    world.states = ["error"]
+
+
+def _mute(world: World) -> None:
+    world.pointers = [{"seq": 9}]
+
+
+@pytest.mark.parametrize("before", ["another server", "this one"])
+@pytest.mark.parametrize("fails", [_refused, _lost, _failed, _mute])
+def test_after_a_failed_run_the_next_one_asks_who_publishes(
+    past: Published, fails: Any, before: str
+) -> None:
+    """To get the site going, the owner may have started the old server again."""
+    world, server = past.world, past.world.server
+    if before == "another server":
+        world.private.objects[rebuild.INSTALLED] = b"another server"
+    late, soon = (datetime(2026, 12, 21, 10, m, tzinfo=UTC) for m in (37, 7))
+    server.today = lambda: late
+    fails(world)
+    with pytest.raises(Stop):
+        server.rebuild()
+    world.refused = world.lost = False
+    world.states = ["done"]
+    world.pointers = [{"seq": 8}, {"seq": 9}]
+    world.posts.clear()
+    server.today = lambda: soon
+    with pytest.raises(Stop, match="another server may be publishing"):
+        server.rebuild()
+    assert world.posts == []
+    server.today = lambda: late
+    server.rebuild()
+    assert len(world.posts) == 1
+
+
+def test_a_lost_pointer_is_no_first_installation(past: Published) -> None:
+    del past.objects["now.json"]
+    past.world.pointers = [None]
+    with pytest.raises(Stop, match="now.json is missing, but globalens-cdn has a journal"):
+        past.world.server.rebuild()
+    assert past.world.posts == [] and past.world.store.uploaded == []
+    past.world.server.without_backup = True
+    past.world.pointers = [None, None, {"seq": 1}]
+    past.world.server.rebuild()
+    assert len(past.world.posts) == 1
 
 
 def test_one_wrong_not_found_does_not_make_the_old_pointer_a_new_pass(past: Published) -> None:
@@ -519,6 +585,27 @@ def test_main_is_looked_at_again_right_before_the_server_is_erased(world: World)
     with pytest.raises(Stop, match="main has moved on"):
         world.server.rebuild()
     assert world.posts == [] and set(world.store.objects) == {"p1/x"}
+
+
+def test_a_run_that_main_has_overtaken_leaves_the_note(past: Published) -> None:
+    # Nothing was erased, so nobody has to stop a server that works.
+    past.world.main = ["a" * 40, "b" * 40]
+    with pytest.raises(Stop, match="main has moved on"):
+        past.world.server.rebuild()
+    assert past.world.private.objects == {rebuild.INSTALLED: past.world.server.mark()}
+
+
+def test_nothing_comes_between_the_last_look_at_main_and_the_request(past: Published) -> None:
+    delete = past.world.private.delete_object
+
+    def slow(Bucket: str, Key: str) -> None:
+        delete(Bucket, Key)
+        past.world.main = ["b" * 40]
+
+    past.world.private.delete_object = slow
+    with pytest.raises(Stop, match="main has moved on"):
+        past.world.server.rebuild()
+    assert past.world.posts == []
 
 
 def test_the_newest_main_is_asked_of_the_repository_itself(tmp_path: Path) -> None:

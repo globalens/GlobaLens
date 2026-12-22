@@ -91,6 +91,8 @@ After this, merging a pull request that changes `deploy/prod.lock` is all it tak
 
 9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. Then approve the run: it waits for you under Review deployments. It checks what it can before it touches the server, and ends when the server publishes: at most an hour. Leave the box about backups alone. If `main` changes before you approve, the run stops and asks for a new one. Look for three signs: the run is green, `feed` and `releases` show a recent ping (`backup` waits for its first night), and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour. To try again, start a new run: "Re-run jobs" is refused, because it would use the files of that day.
 
+   **Once the run says "installing", do not cancel it.** Cancelling does not stop OVH. It deletes the file with the server's secrets, and the new server comes up without them and says nothing. If it has happened, wait until OVH has finished, then start a new run.
+
 ## A different server
 
 For when the server itself is replaced: a new order, not a reinstallation. **Two running servers would both follow the same lock and both publish,** so the old one stops first. The site stays up meanwhile and says how old its news is.
@@ -99,7 +101,7 @@ For when the server itself is replaced: a new order, not a reinstallation. **Two
 2. Order the new one: step 4 above.
 3. Make a new OVH key: step 5 above. The old key only works for the old server's name.
 4. In the environment `server`, change `OVH_SERVICE` and the three `OVH_…` keys. **Change nothing else, above all not `NODE_BACKUP_KEY`.**
-5. Half an hour after step 1, install: step 9 above. The run remembers which server it installed last. For another one it goes on only if nothing was published for 30 minutes, so that the old server's news is never taken for the new one's.
+5. Half an hour after step 1, install: step 9 above. The last green run noted which server it installed. For another one, a run goes on only if nothing was published for 30 minutes. **Leave the old server off until the run is green, even if a run fails:** nothing can tell its news from the new server's. If you did start it again, stop it, and begin at step 5.
 6. When the run is green, cancel the old server at OVH and delete its key there.
 
 ## If no backup can be used
@@ -107,6 +109,12 @@ For when the server itself is replaced: a new order, not a reinstallation. **Two
 A rebuild stops when there are backups and it can use none of them. Nothing was erased. Nearly always `NODE_BACKUP_KEY` is not the key they were made with: put the old one back from your password manager, and start a new run.
 
 If that key is gone for good, make a new one (step 7 above), put it in `NODE_BACKUP_KEY`, start the run again and tick **Go on even if no backup can be used**. Everything that was published comes back from the public journal, which takes longer the older the site is. **What only the backups held is lost:** which files never got through, and why. The new server looks for those files again. The old backups stay unreadable. If the run then says that its checks took too long, the site is too old for this way, and it [needs an engineer](database-lost.md#when-it-needs-an-engineer): nothing was erased.
+
+## If `now.json` is missing
+
+A rebuild stops when `globalens-cdn` has a `journal/` and no `now.json`. Something was published, and the file that names the newest pass is gone. Nothing was erased. **Do not tick the box about backups to get past this.** [Open an issue](database-lost.md#when-it-needs-an-engineer): the journal names every pass, so the file can probably be made again.
+
+With the box ticked, the new server begins a new history at pass 1. **Everything published before is lost to the site,** although its files stay in the buckets. Visitors who have the page open keep the old map until they reload it.
 
 ## From then on
 
@@ -140,13 +148,14 @@ Do this **once a year**, and **at once if someone may have opened the server.** 
 | `rebuild` was skipped, or stopped before "installing" | It names what is missing. Nothing was erased | Do what it says, then start a new run |
 | `rebuild` says `GL_NOW_JSON` is not the public address of `globalens-cdn` | It wrote a small file to the bucket and did not find it at that address. Nothing was erased | Correct the variable: the bucket's own public address, then `/now.json` |
 | `rebuild` says main has moved on | Something was merged after this run began, and it would have used the older lock. Nothing was erased | Start a new run |
-| `rebuild` says another server publishes | Another server than the one in `OVH_SERVICE` published in the last half hour. Nothing was erased | [A different server](#a-different-server), from step 1 |
+| `rebuild` says another server may be publishing | Something was published in the last half hour, and the last green run did not install the server in `OVH_SERVICE`, or a run has failed since. Nothing was erased | If you replace the server: [A different server](#a-different-server), from step 1. If it is the same server and it publishes, you may not need a rebuild. If you do, stop it in OVH's control panel, wait half an hour, then start a new run |
+| `rebuild` says `now.json` is missing | There is a history, and the file that names its newest pass is gone. Nothing was erased | [If `now.json` is missing](#if-nowjson-is-missing) |
 | `rebuild` says there are backups and none can be used | The key is probably not theirs. Nothing was erased | [If no backup can be used](#if-no-backup-can-be-used) |
 | `rebuild` says the checks took more than 5 minutes | Reading the journal took too long. With last night's backup it takes seconds. Nothing was erased | Wait for a night with a green `backup`, then start a new run. If it happens again, [open an issue](database-lost.md#when-it-needs-an-engineer) |
 | `rebuild` got no answer from OVH, or OVH did not finish | It may be reinstalling. The run never asks twice | Look at the server's tasks in OVH's control panel before you start it again |
 | `rebuild` says the server published nothing | The system is installed, but the first boot or the release stopped | Read the last message of `releases`: a first boot that fails says why there, too. With none at all, it stopped before it had its secrets or the network. Look at the server's screen through OVH's console, then start a new `rebuild`. **A new server takes its first deployer from the newest `main`, whatever release the lock names, so if the rebuild stops there, repair `main` first** |
 | `rebuild` says the ledger could not be restored, or R2 does not say whether something exists | The server has published, and its history cannot be read back from the backups and the journal, so the only copy may be on its disk. Nothing was erased | Do not work around it. [Database lost](database-lost.md) lists the causes. If the server still publishes, wait for a night with a green `backup` and try again |
-| `releases` says "later: the role guard of … gave no answer" | The new release's check hangs. The server goes on with the release before, and asks again. The third time in a row, the release counts as failed | Nothing until then. After the third time: Reboot the server in OVH's control panel, and then as for a release that failed, in the first row |
+| `releases` says "later: the role guard of … gave no answer" | The new release's check hangs, or Docker cannot remove its container. The server goes on with the release before, and asks again. The third time in a row, the release counts as failed | Nothing until then. After the third time: Reboot the server in OVH's control panel, and then as for a release that failed, in the first row |
 | `releases` keeps saying "later: the role guard is still restoring the ledger" | The server lost its database and is reading the journal. It starts over after 40 minutes | Nothing for the first hour. After that, [open an issue](database-lost.md#when-it-needs-an-engineer): the journal is too long for this way |
 | `releases` keeps saying "later: the role guard refuses to start here" after a rebuild | The new server cannot read the backups or the journal yet, so it publishes nothing and changes nothing. It asks again every two minutes | [Database lost](database-lost.md), "If the feed check stays down" |
 

@@ -14,10 +14,11 @@ It erases the server, so it first checks everything that can be checked from out
    opens, the key is probably not theirs, and only an explicit word from the owner goes on. The
    bucket itself is asked for the pointer, because an address typed wrongly also answers "not
    found". Then a small file is written there and read back at the public address, so that both are
-   the same place.
-3. No other server publishes. The run notes which server it installs, and if that changes, the site
-   must have been quiet for two quarter hours. Otherwise the old server's passes would look like the
-   new one's.
+   the same place. Without a pointer there must be no journal either: a history whose pointer was
+   lost is not a first installation.
+3. No other server publishes. A run that ends green notes which server it installed. If that was
+   another one, or a run has failed since, the site must have been quiet for two quarter hours.
+   Otherwise the old server's passes would look like the new one's.
 4. OVH offers the system this repository expects, and no other operation is running.
 
 Then:
@@ -25,9 +26,9 @@ Then:
 5. The server's secrets go into one encrypted file in a private bucket, behind an address that
    works for 30 minutes. The first boot's script holds that address, the file's digest and its key,
    not the secrets. No token that can read the bucket can read the file.
-6. Main is looked at once more. OVH installs the system and runs that script (deploy/firstboot).
-   This request is sent once. If the answer is lost, the run fails and says so, and never sends it
-   again.
+6. The note is deleted, and main is looked at once more. OVH installs the system and runs that
+   script (deploy/firstboot). This request is sent once. If the answer is lost, the run fails and
+   says so, and never sends it again.
 7. The run waits for the next public pointer, which only a server that took its secrets, rolled out
    the release, rebuilt its ledger and passed the role guard can write. The file is deleted,
    whatever happened: here, by the workflow's last step if this program was killed, and by the
@@ -85,8 +86,10 @@ BUCKET = "globalens-boot"
 FOLDER = "server/"
 PUBLIC_BUCKET = "globalens-cdn"
 POINTER = "now.json"
+JOURNAL = "journal/"
 ADDRESS_SECONDS = 1800
-# Which server was installed last, as a hash: the name is a secret (docs/secrets.md).
+# Which server the last green run installed, as a hash: the name is a secret (docs/secrets.md). It
+# is gone while a run installs and after one that failed: nobody knows then which server publishes.
 BACKUP_BUCKET = "globalens-exports"
 INSTALLED = "server/installed"
 QUIET = timedelta(minutes=30)  # a server that publishes does so each quarter hour
@@ -251,7 +254,9 @@ class Server:
         if closed:
             raise Stop(f"not public in GitHub's registry: {', '.join(closed)}")
         pointer = self.pointer()
-        if pointer is not None:
+        if pointer is None:
+            self.first()
+        else:
             self.restorable(pointer)
             self.alone(pointer)
         if any(self.vps("GET", f"/tasks?state={state}") for state in UNFINISHED):
@@ -281,6 +286,15 @@ class Server:
         self.in_time()
         return look(self.public, PUBLIC_BUCKET, key)
 
+    def first(self) -> None:
+        """Stop if there is no pointer although something was published."""
+        listed = self.public.list_objects_v2(Bucket=PUBLIC_BUCKET, Prefix=JOURNAL, MaxKeys=1)
+        if listed.get("Contents") and not self.without_backup:
+            raise Stop(
+                f"{POINTER} is missing, but {PUBLIC_BUCKET} has a journal, so this is not the first"
+                " installation; the runbook says what to do"
+            )
+
     def alone(self, pointer: bytes) -> None:
         """Stop if a server that this run does not erase may still publish."""
         self.before = int(json.loads(pointer)["seq"])
@@ -289,8 +303,9 @@ class Server:
         written = datetime.fromisoformat(json.loads(pointer)["written_at"])
         if self.today() - written < QUIET:
             raise Stop(
-                "another server publishes, or did until a moment ago: stop it, wait half an hour,"
-                " then start a new run"
+                "another server may be publishing: the last green run did not install this one, or"
+                " a run has failed since. Stop the server that publishes, wait half an hour, then"
+                " start a new run"
             )
 
     def mark(self) -> bytes:
@@ -421,9 +436,9 @@ class Server:
             size = len(body["postInstallScript"])
             say(f"installing {SYSTEM}; the first boot's script is {size} characters")
             self.in_time()
+            self.current()  # here too, so that a run that stops now leaves the note
+            self.private.delete_object(Bucket=BACKUP_BUCKET, Key=INSTALLED)
             self.current()
-            # Before the request: if its answer is lost, the server may be installed all the same.
-            self.private.put_object(Bucket=BACKUP_BUCKET, Key=INSTALLED, Body=self.mark())
             began = self.clock()
             task = int(self.vps("POST", "/rebuild", body)["id"])
             late = (
@@ -433,6 +448,7 @@ class Server:
             say("the system is installed; waiting for the server to publish")
             late = "the server published nothing: the runbook says where to look"
             self.wait(began + WHOLE_SECONDS - self.clock(), self.newer(), late)
+            self.private.put_object(Bucket=BACKUP_BUCKET, Key=INSTALLED, Body=self.mark())
             say("the server publishes")
         finally:
             self.clear()
