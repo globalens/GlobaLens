@@ -13,6 +13,8 @@ invariants of the design note (§7.7) are checked after every step and again at 
 1. Every listed file ends in exactly one terminal state, and it is the right one.
 2. The successful commits of a file form one chain: each starts from the state the one before
    it left, so no transition is committed twice and none is skipped.
+   A file enqueued with no listing may be given one later. That happens at most once, only
+   while no worker holds the row, and makes it a good file.
 3. A commit whose token is not the row's current token never succeeds; and a commit with the
    current token and the expected state always does.
 4. The object store holds what one worker with no faults would have written: the same keys
@@ -87,6 +89,7 @@ class Kind(Enum):
     MISSING = "missing"  # listed and never served
     WRONG = "wrong"  # always served with bytes that differ from the listing
     UNLISTED = "unlisted"  # enqueued with no size and no MD5
+    DELAYED = "delayed"  # enqueued like that, and listed for real the next time it is asked for
 
 
 @dataclass(frozen=True)
@@ -121,7 +124,7 @@ def make_file(stream: Stream, stamp: datetime, kind: Kind, gkg_file: Build, zipp
     payload = zipped(gkg_file(stream, stamp, 3, broken=broken))
     other = payload[:-9]
     md5 = hashlib.md5(payload, usedforsecurity=False).hexdigest()
-    listed = kind is not Kind.UNLISTED
+    listed = kind not in (Kind.UNLISTED, Kind.DELAYED)
     listing = Listing(
         stream,
         stamp,
@@ -269,6 +272,10 @@ class Histories(RuleBasedStateMachine):
             )
             return
         self.env.tally["commits"] += 1
+        self.check(
+            not current or (row["size"], row["md5"]) == (at.lease.size, at.lease.md5),
+            f"the listing of {interval} changed under its lease",
+        )
         # Invariant 3.
         self.check(
             current, f"the commit {what} succeeded with a token that is not the row's current token"
@@ -290,6 +297,18 @@ class Histories(RuleBasedStateMachine):
     def list_one(self, stream: Stream, index: int, kind: Kind) -> None:
         interval = (stream, STAMPS[index])
         new = interval not in self.world
+        if not new and self.world[interval].kind is Kind.DELAYED:
+            # GDELT lists the file after all. That completes the row unless a worker holds it or
+            # it has ended; from then on it is a good file like any other.
+            found = self.rows()[interval]
+            completes = found["state"] == "listed" and found["lease_token"] is None
+            good = self.env.file(stream, STAMPS[index], Kind.GOOD)
+            if completes:
+                self.world[interval] = good
+            self.env.tally[f"late listings {'kept' if completes else 'refused'}"] += 1
+            added = fence.enlist(self.env.poller, [good.listing], now=self.now)
+            self.check(added == completes, f"listing {interval} late changed {added} rows")
+            return
         if new:
             self.world[interval] = self.env.file(stream, STAMPS[index], kind)
             self.first_listed[interval] = self.now
@@ -404,6 +423,11 @@ class Histories(RuleBasedStateMachine):
             self.check(
                 state is self.model[interval],
                 f"{interval} is {state}, but its commits add up to {self.model[interval]}",
+            )
+            listing = self.world[interval].listing
+            self.check(
+                (row["size"], row["md5"]) == (listing.size, listing.md5),
+                f"{interval} does not have the listing it was given",
             )
             if state in TERMINAL:
                 self.check(row["lease_token"] is None, f"{interval} is {state} and still leased")
@@ -545,6 +569,8 @@ def test_a_thousand_histories_keep_every_invariant(
     assert tally["kills"] > 0
     assert tally["pauses past a lease"] > 0
     assert tally["duplicate listings"] > 0
+    assert tally["late listings kept"] > 0
+    assert tally["late listings refused"] > 0
 
 
 def test_without_the_fence_the_same_histories_find_a_violation(
