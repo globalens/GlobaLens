@@ -76,10 +76,11 @@ def _attempt(conn: Connection, store: ObjectStore, data: bytes | None) -> str | 
         if journal.behind(conn, visible.seq):
             added = journal.replay(conn, store.get, visible)
         else:
-            added = journal.Replayed(0, 0, 0)
+            added = journal.Replayed(0, 0)
+        listed = journal.relist(conn)
         return (
             f"rebuilt up to pass {visible.seq} from {source} and {added.passes} journal entries:"
-            f" {added.intervals} published files, {added.listed} files to look for again"
+            f" {added.intervals} published files, {listed} files to look for again"
         )
 
 

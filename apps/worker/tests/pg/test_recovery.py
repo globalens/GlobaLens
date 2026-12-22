@@ -178,10 +178,13 @@ def test_an_older_backup_and_the_journal_give_back_everything(node: Node, key: P
     assert node.guard("poll", **settings).returncode == 0
 
     found = {(r["stream"], r["stamp"]): r for r in node.table("interval")}
+    # The commit's own time is a moment later than the journal's, and nothing is ever attempted
+    # again on a published row.
+    apart = {"published_at", "next_attempt_at"}
     for row in rows:
         now = found.pop((row["stream"], row["stamp"]))
-        assert {k: v for k, v in now.items() if k != "published_at"} == {
-            k: v for k, v in row.items() if k != "published_at"
+        assert {k: v for k, v in now.items() if k not in apart} == {
+            k: v for k, v in row.items() if k not in apart
         }
     late = node.start + 4 * Q
     holes = {(s, st): r["state"] for (s, st), r in found.items()}
@@ -198,6 +201,22 @@ def test_an_older_backup_and_the_journal_give_back_everything(node: Node, key: P
     cold = dataplane.cold_start(node.store.get)
     assert cold.now.seq == seq
     assert {stamp for _, stamp in cold.intervals} == {node.start + n * Q for n in range(6)}
+
+
+def test_a_file_that_came_late_after_the_newest_backup_is_looked_for_again(
+    node: Node, key: Path
+) -> None:
+    """Nothing was published since the backup, so there is nothing to replay. A file before the
+    newest one arrived after it all the same, and the poller only looks forward."""
+    node.publish(0)
+    node.publish(2)
+    settings = backed_up(node, key)
+    node.load(EN, node.start + Q)
+    node.lose_the_database()
+    done = node.guard("publish", **settings)
+    assert done.returncode == 0, done.stderr
+    states = {(r["stream"], r["stamp"]): r["state"] for r in node.table("interval")}
+    assert states[(EN.value, node.start + Q)] == "listed"
 
 
 def test_a_backup_that_cannot_be_read_gives_way_to_an_older_one(node: Node, key: Path) -> None:

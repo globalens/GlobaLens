@@ -354,9 +354,10 @@ def test_a_crash_between_now_json_and_the_commit_is_published_again_under_the_ne
     _, titles = manifest.read_title_index(world.store.objects["cdn/" + unit.titles.key])
     named = {"cdn/" + unit.points.ref.key} | {"cdn/" + ref.key for ref in titles.cells.values()}
     assert named <= shard_keys  # the same shard keys
-    # Nothing that was already there was written again: only the manifest and now.json.
+    # Nothing that was already there was written again: only the manifest, journal and now.json.
     assert result.plan is not None
-    assert world.store.puts == [result.plan.manifest_key, NOW_KEY]
+    journal = f"cdn/{again.now.journal}"
+    assert world.store.puts == [result.plan.manifest_key, journal, NOW_KEY]
     assert [(p["seq"], p["finished_at"] is not None) for p in world.passes()] == [
         (1, False),
         (2, True),
@@ -867,7 +868,8 @@ def test_upgrade_reuses_sealed_and_open_references_without_reencoding_legacy_row
     for key, data in old_objects.items():
         if key != NOW_KEY:
             assert world.store.get(key) == data
-    assert set(world.store.puts) == {advanced.plan.manifest_key, NOW_KEY}
+    journal = f"cdn/{manifest.read_now(world.store.objects[NOW_KEY]).journal}"
+    assert set(world.store.puts) == {advanced.plan.manifest_key, journal, NOW_KEY}
     assert before <= set(world.store.objects)
     assert dataplane.cold_start(world.store.get).intervals == {
         (s, HOUR + timedelta(hours=n)) for s in Stream for n in range(2)

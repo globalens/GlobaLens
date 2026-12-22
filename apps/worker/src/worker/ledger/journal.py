@@ -36,7 +36,7 @@ from worker.ledger import fence
 from worker.ledger.fence import Connection, Listing
 from worker.manifest import Now, dump, time_text
 
-__all__ = ["Broken", "Replayed", "behind", "compaction_hour", "entry", "replay"]
+__all__ = ["Broken", "Replayed", "behind", "compaction_hour", "entry", "relist", "replay"]
 
 VERSION = 1
 
@@ -172,7 +172,6 @@ class Replayed:
 
     passes: int
     intervals: int
-    listed: int  # files between the oldest and the newest that the ledger has to look for again
 
 
 def behind(conn: Connection, visible: int) -> bool:
@@ -224,7 +223,7 @@ def _missing(
         key = record["previous"]
 
 
-def replay(conn: Connection, get: Get, visible: Now, *, now: datetime | None = None) -> Replayed:
+def replay(conn: Connection, get: Get, visible: Now) -> Replayed:
     """Bring this ledger up to the pass that `visible` names. `get` reads the store.
 
     The caller has opened a transaction, holds publish.LOCK and publish.SERIAL in it, and rolls it
@@ -256,8 +255,15 @@ def replay(conn: Connection, get: Get, visible: Now, *, now: datetime | None = N
             if conn.execute(_INTERVAL, {**row, **values}).rowcount != 1:
                 raise Broken(f"{row['stream']} {row['stamp']} was published by an older pass")
             intervals += 1
+    return Replayed(passes, intervals)
+
+
+def relist(conn: Connection, *, now: datetime | None = None) -> int:
+    """List every file between the oldest and the newest known one of its stream that a rebuilt
+    ledger does not have. Returns how many. Needed after a backup with nothing to replay too: a file
+    that came late, after that backup, is behind the newest one all the same."""
     holes = [
         Listing(Stream(stream), stamp, stamps.file_url(Stream(stream), stamp), None, None)
         for stream, stamp in conn.execute(_HOLES).fetchall()
     ]
-    return Replayed(passes, intervals, fence.enlist(conn, holes, now=now))
+    return fence.enlist(conn, holes, now=now)

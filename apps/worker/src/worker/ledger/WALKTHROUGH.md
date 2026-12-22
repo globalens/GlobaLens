@@ -517,7 +517,7 @@ that an older pass has published already. The caller holds one transaction, so a
 nothing behind. Entries are read one at a time, because without a backup there is one for every pass
 since the first.
 
-Then it lists the holes: every quarter hour between the oldest and the newest known file of a stream
+**`relist`** then lists the holes, after a backup with nothing to replay too: every quarter hour between the oldest and the newest known file of a stream
 that has no row and is not a known gap. The poller asks for stamps after the newest it knows, so
 these would be lost. They are listed without size or checksum, and the poller completes such a row
 when it next sees the listing (`fence.enlist`).
