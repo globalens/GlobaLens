@@ -116,9 +116,6 @@ test("identical syndicated headlines with publisher mastheads share one row and 
 });
 
 test.each([
-  ["another article path", {url:"https://hazelweekly.example/archive" + bulletinPath}],
-  ["another article query", {url:"https://hazelweekly.example" + bulletinPath + "?edition=evening"}],
-  ["another reported minute", {t:326}],
   ["a different language", {lang:2}],
   ["a mismatched outlet", {outlet:"other.example"}],
   ["a qualifier in the suffix", {title:bulletin + " – Hazel Weekly denies report"}],
@@ -134,15 +131,19 @@ test.each([
   expect(groups.size).toBe(2);
 });
 
-test("a shared generic archive or date path cannot corroborate a headline", () => {
-  for (const path of ["/","/2026/04/09/update"]) {
-    const groups = new StoryGroups();
-    groups.add(editionCopy(1,"rbpost.example","River Bend Post",{url:"https://rbpost.example" + path}));
-    groups.add(editionCopy(2,"hazelweekly.example","Hazel Weekly",{url:"https://hazelweekly.example" + path}));
-    expect(groups.size).toBe(2);
-  }
+// Until now a masthead only counted beside the same path and minute. The words themselves decide:
+// one headline in two papers is one story, whenever within the day each paper printed it.
+test.each([
+  ["another article path", {url:"https://hazelweekly.example/archive" + bulletinPath}],
+  ["another article query", {url:"https://hazelweekly.example" + bulletinPath + "?edition=evening"}],
+  ["another reported minute", {t:326}],
+  ["no address of its own", {url:"https://hazelweekly.example/"}],
+] as const)("one headline under two mastheads is one story with %s",(_,change) => {
+  const groups = new StoryGroups();
+  groups.add(editionCopy(1,"rbpost.example","River Bend Post"));
+  groups.add(editionCopy(2,"hazelweekly.example","Hazel Weekly",change));
+  expect(groups.size).toBe(1);
 });
-
 
 test("a geographic edition qualifier can match its domain without identifying a masthead", () => {
   const groups = new StoryGroups();
@@ -183,4 +184,138 @@ test("a named country follows the city's own story and precedes an unsupported n
   groups.add(story(1,"Library festival opens in Cairo","desk.example"), 0, 2);
   const ranked = groups.ranked(localityMatcher("Cairo","Egypt"), ["en"], localityMatcher("Egypt","Egypt"));
   expect(ranked.map(r => [r.key, r.namesPlace])).toEqual([[1,true],[2,false],[3,false]]);
+});
+
+const [en, es, de, sr, ta] = ["en","es","de","sr","ta"].map(tag => LANGS.findIndex(lang => lang.tag === tag)) as [number,number,number,number,number];
+function size(titles: readonly string[], extra: Partial<CityTitle> = {}) {
+  const groups = new StoryGroups();
+  for (const [i, title] of titles.entries()) groups.add(story(i + 1, title, "desk" + i + ".example", {lang:en, ...extra}));
+  return groups.size;
+}
+
+test.each([
+  ["the names of a country", "Violin maker held in UK on suspicion of forging old labels", "Violin maker held in Britain on suspicion of forging old labels"],
+  ["words that say the same", "Gardener held on suspicion of orchid theft linked to Ruritania", "Gardener held on suspicion of orchid theft related to Ruritania"],
+  ["an added description", "US gardener held in Britain on suspicion of orchid theft", "Senior U.S. gardener held in U.K. on suspicion of orchid theft"],
+  ["an added first name", "Fernsby says the harbour wall will hold through winter", "Ada Fernsby says the harbour wall will hold through winter"],
+  ["the source at the end", "Three bridges to close for repairs before the regatta", "Three bridges to close for repairs before the regatta, engineers say"],
+  ["a label in front", "Three bridges to close for repairs before the regatta", "UPDATE: Three bridges to close for repairs before the regatta"],
+  ["a number in words", "Ferry talks go on for nearly four hours in Port Ellery", "Ferry talks go on for nearly 4 hours in Port Ellery"],
+  ["a slip of one letter", "Orchestra postpones its lighthouse concert after storm damage at the pier", "Orchestra postpones its lighthouse concerts after storm damage at the pier"],
+  ["the speaker first or last", "Fernsby: harbour wall will hold through the winter storms", "Harbour wall will hold through the winter storms: Fernsby"],
+] as const)("one story, one row: %s", (_, a, b) => {
+  expect(size([a,b])).toBe(1);
+  expect(size([b,a])).toBe(1);
+});
+
+test.each([
+  ["another number", "Three bridges to close for 12 days before the regatta", "Three bridges to close for 14 days before the regatta"],
+  ["a number only one has", "Bridges to close for repairs before the summer regatta", "4 bridges to close for repairs before the summer regatta"],
+  ["half as much again", "Forger sentenced to 10 years in prison for selling labels", "Forger sentenced to 10 and a half years in prison for selling labels"],
+  ["a negation", "Harbour wall will hold through the winter storms", "Harbour wall will not hold through the winter storms"],
+  ["a doubt", "Gardener stole forty orchids from the palace glasshouse", "Gardener allegedly stole forty orchids from the palace glasshouse"],
+  ["another person", "Ada Fernsby elected mayor of the harbour district", "Ida Mossop elected mayor of the harbour district"],
+  ["another place", "Where to find the cheapest apples and pears in Wetherby", "Where to find the cheapest apples and pears in Bracken"],
+  ["a relative", "Mayor Fernsby arrested over forged violin labels in Wetherby", "Son of Mayor Fernsby arrested over forged violin labels in Wetherby"],
+  ["another country of the same name", "Envoys from Ruritania arrive for talks on fishing rights", "Envoys from North Ruritania arrive for talks on fishing rights"],
+  ["the opposite", "Harbour office lifts the ban on evening ferries for all piers", "Harbour office issues the ban on evening ferries for all piers"],
+  ["who did it to whom", "Wetherby beats Bracken in the final of the rowing cup", "Bracken beats Wetherby in the final of the rowing cup"],
+  ["another edition of a series", "Road report for the harbour district 10-11-2026 at 07", "Road report for the harbour district 10-11-2026 at 11"],
+  ["a short title with more words", "Harbour reopens after storm", "Harbour reopens after storm damage"],
+] as const)("two stories, two rows: %s", (_, a, b) => {
+  expect(size([a,b])).toBe(2);
+  expect(size([b,a])).toBe(2);
+});
+
+test("near-identical wordings merge in other languages, and never across two", () => {
+  expect(size(["Un jardinero de EE.UU. detenido en Londres por robar orquídeas", "Un jardinero de Estados Unidos detenido en Londres por robar orquídeas"], {lang:es})).toBe(1);
+  expect(size(["Drei Brücken schließen vor der Regatta für Reparaturen", "Drei Brücken schließen vor der Regatta nicht für Reparaturen"], {lang:de})).toBe(2);
+  const groups = new StoryGroups();
+  const title = "Festival Lumen Aurora Porto Cantabria Orquesta Novena";
+  groups.add(story(1,title + " Uno","one.example",{lang:en}));
+  groups.add(story(2,title,"two.example",{lang:es}));
+  expect(groups.size).toBe(2);
+});
+
+test("every wording is held against the first title, so a chain of small additions stops", () => {
+  const steps = ["Harbour wall reopens after winter repairs",
+    "Harbour wall reopens quietly after winter repairs",
+    "Harbour wall reopens quietly after long winter repairs",
+    "Harbour wall reopens quietly after long costly winter repairs"];
+  const groups = new StoryGroups();
+  for (const [i, title] of steps.entries()) groups.add(story(i + 1,title,"desk" + i + ".example",{lang:en}));
+  // The third is one word from the second, but two from the first.
+  expect(groups.size).toBe(2);
+  expect(groups.ranked().map(r => r.copies).sort()).toEqual([1,1]);
+});
+
+test("the same words a day later or a country away are another report", () => {
+  const title = "Residents told to boil water after the main pipe bursts";
+  const at = (iv: number, distanceKm: number) => {
+    const groups = new StoryGroups();
+    groups.add(story(1,title,"one.example",{lang:en,iv:100}),0,0);
+    groups.add(story(2,title + " again","two.example",{lang:en,iv}),0,distanceKm);
+    return groups.size;
+  };
+  expect(at(196,150)).toBe(1);
+  expect(at(197,0)).toBe(2);
+  expect(at(100,151)).toBe(2);
+});
+
+test("a row in a language the visitor reads leads whenever one names the city or the country", () => {
+  const tamil = "செங்கோட்டையில் வயலின் திருவிழா தொடங்கியது Londinium";
+  const inLondinium = localityMatcher("Londinium","Ruritania"), inRuritania = localityMatcher("Ruritania","Ruritania");
+  const rank = (...rows: [number, string, number, Partial<CityTitle>?][]) => {
+    const groups = new StoryGroups();
+    for (const [key, title, lang, extra] of rows) groups.add(story(key,title,"desk" + key + ".example",{lang,...extra}),0,0);
+    return groups.ranked(text => text.includes("Londinium") || inLondinium(text), ["en-GB"], inRuritania).map(r => r.key);
+  };
+  // The country is enough to lead. The rows behind keep their order.
+  expect(rank([4,tamil,ta],[3,tamil + " 2",ta],[2,"Rail strike ends across Ruritania",en],[1,"Apples are cheap",en])).toEqual([2,4,3,1]);
+  // An approved English line is readable, a rough one is not.
+  const gloss = {text:"Violin festival opens in Londinium", source:"mt" as const, model:"fixture", rough:false};
+  expect(rank([3,tamil,ta],[2,tamil + " 2",ta,{gloss}])).toEqual([2,3]);
+  expect(rank([3,tamil,ta],[2,tamil + " 2",ta,{gloss:{...gloss,rough:true}}])).toEqual([3,2]);
+  // A readable row that names neither may not take the place of one that does.
+  expect(rank([2,tamil,ta],[1,"Apples are cheap",en])).toEqual([2,1]);
+});
+
+test.each([
+  ["Harbournews.example","harbournews.example",null],
+  ["Hazel Weekly","hazelweekly.example",null],
+  ["World","ember-herald.example",null],
+  ["World - HAZEL FM","hazelfm.example",null],
+  ["Tag: night_ferries","desk.example",null],
+  ["Hazel Weekly | The paper for everyone","hazelweekly.example","https://hazelweekly.example/news/three-bridges-close-before-regatta"],
+  ["Hazel Weekly - Music Photo Agency & Prints - Ada Fernsby","hazelweekly.example",null],
+] as const)("a page that only names itself is no headline: %s", (title, outlet, url) => {
+  const groups = new StoryGroups();
+  groups.add(story(1,title,outlet,{lang:en,url}));
+  expect(groups.size).toBe(0);
+  expect(groups.ranked()).toEqual([]);
+});
+
+test.each([
+  ["Harbour news","desk.example",null,en],
+  ["World cup","desk.example",null,en],
+  ["Hazel Weekly wins press award","hazelweekly.example",null,en],
+  ["Hazel Weekly | Bridges close today","hazelweekly.example","https://hazelweekly.example/news/three-bridges-close-before-regatta",en],
+  // The address spells the headline in another alphabet, so it can't tell a motto from a headline.
+  ["Hazel | Мост отворен после обнове","hazel.example","https://hazel.example/vesti/most-otvoren-posle-obnove",sr],
+  ["Tag: the ferry crews who never sleep","desk.example",null,en],
+] as const)("in doubt a row stays: %s", (title, outlet, url, lang) => {
+  const groups = new StoryGroups();
+  groups.add(story(1,title,outlet,{lang,url}));
+  expect(groups.size).toBe(1);
+});
+
+test("no outlet's time lies after the moment GDELT collected its report", () => {
+  const groups = new StoryGroups();
+  const title = "Three bridges to close for repairs before the regatta";
+  groups.add(story(1,title,"ahead.example",{lang:en,iv:100,t:1589}));
+  groups.add(story(2,title,"early.example",{lang:en,iv:100,t:1480}));
+  const [row] = groups.ranked();
+  // Collected in minute 1500, so the stated 1589 can't be.
+  expect(row).toMatchObject({key:1,t:1500});
+  expect(row?.byOutlet?.map(copy => [copy.outlet,copy.firstAt])).toEqual([["early.example",1480 * 60_000],["ahead.example",1500 * 60_000]]);
 });
