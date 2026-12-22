@@ -200,7 +200,7 @@ resource "cloudflare_r2_bucket_lifecycle" "boot" {
       # The rebuild deletes its file of secrets itself. This is for the day it cannot.
       id         = "delete-first-boot-secrets-after-a-day"
       enabled    = true
-      conditions = { prefix = "server/" }
+      conditions = { prefix = "" }
       delete_objects_transition = {
         condition = { type = "Age", max_age = 86400 }
       }

@@ -263,8 +263,29 @@ def test_no_key_on_the_server_opens_the_bucket_that_holds_all_of_them() -> None:
     }
     assert kept == {"raw", "lake", "cdn", "exports"}
     assert rebuild.BUCKET not in {f"globalens-{bucket}" for bucket in kept}
-    storage = (ROOT / "infra/live/storage/main.tf").read_text()
-    assert f'"{rebuild.BUCKET}"' in storage
+    # The owner makes the keys from this table, so it decides which bucket each one opens.
+    table = re.findall(
+        r"^ +\| ([a-z, ]+) \| `(globalens-[a-z-]+)` \| Object ",
+        (ROOT / "docs/runbooks/server.md").read_text(),
+        re.MULTILINE,
+    )
+    assert {bucket.removeprefix("globalens-") for _, bucket in table} == kept | {"boot"}
+    assert [token for token, bucket in table if bucket == rebuild.BUCKET] == ["bundle"]
+
+
+def test_the_bucket_of_the_first_boots_secrets_is_private_and_empties_itself() -> None:
+    storage = "".join(file.read_text() for file in (ROOT / "infra/live/storage").glob("*.tf"))
+    blocks = dict(re.findall(r'^resource "(\w+" "\w+)" \{\n(.*?)^\}', storage, re.M | re.S))
+    assert f'"{rebuild.BUCKET}"' in blocks['cloudflare_r2_bucket" "boot']
+    using = {name for name, body in blocks.items() if "cloudflare_r2_bucket.boot." in body}
+    assert using == {'cloudflare_r2_bucket_lifecycle" "boot'}, (
+        "no public address and no browser rule"
+    )
+    rule = blocks['cloudflare_r2_bucket_lifecycle" "boot'].split("delete-first-boot-secrets")[1]
+    assert 'conditions = { prefix = "" }' in rule and "enabled    = true" in rule
+    assert re.search(
+        r"delete_objects_transition = \{\s+condition = \{[^}]*max_age = 86400 \}", rule
+    )
 
 
 def test_the_settings_come_from_the_protected_environment_and_missing_ones_are_named() -> None:
