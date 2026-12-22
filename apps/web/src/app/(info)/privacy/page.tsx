@@ -20,5 +20,8 @@ export default function Privacy() {
     <section><h2>{information.headlinesHeading}</h2>
       <p>{information.headlines}</p>
     </section>
+    <section><h2>{information.translationHeading}</h2>
+      <p>{information.translation}</p>
+    </section>
   </>;
 }

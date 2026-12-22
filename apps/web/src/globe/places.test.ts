@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
 import { searchPlaces, zoneAnchor, nearbyCity } from "./places";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
+import index from "./place-index.json";
 
 test("place search accepts accents, city and country names, and excludes blank queries", () => {
   expect(searchPlaces(" ")).toEqual([]);
@@ -42,4 +45,43 @@ test("coastal news points have a local name even where a small-scale land polygo
 test("coordinates identify both hemispheres for points outside the city catalogue", () => {
   expect(formatCoordinates(20, 30)).toBe("20.00° N 30.00° E");
   expect(formatCoordinates(-45.123, -144.567)).toBe("45.12° S 144.57° W");
+});
+
+const read = (script: string) => JSON.parse(readFileSync(new URL("../../public/place-names/" + script + ".json", import.meta.url), "utf8")) as string[];
+const scripts = ["arabic", "bengali", "cyrillic", "devanagari", "greek", "han", "hangul", "hebrew", "latin"];
+
+test("words that are not a place name never answer as one", () => {
+  const names = {cities:read("latin"), countries:new Map<string,string[]>()};
+  for (const word of ["war", "oil", "ai", "rain", "election", "sam", "pristine", "canton"]) {
+    expect(searchPlaces(word, names).filter(place => place.exact), word).toEqual([]);
+  }
+  expect(searchPlaces("oil", names)).toEqual([]);
+  expect(searchPlaces("ai", names).map(place => place.name).join()).not.toContain("Taiwan");
+  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India"]);
+});
+
+test("a city answers to its old, foreign and native spellings", () => {
+  for (const [script, typed, name] of [
+    ["latin","kiev","Kyiv, Ukraine"], ["latin","Moskau","Moscow, Russia"], ["cyrillic","Київ","Kyiv, Ukraine"],
+    ["han","東京","Tokyo, Japan"], ["han","名古屋","Nagoya, Japan"], ["arabic","القاهرة","Cairo, Egypt"],
+    ["devanagari","दिल्ली","Delhi, India"], ["hangul","서울","Seoul, South Korea"], ["greek","Αθήνα","Athens, Greece"],
+  ] as const) {
+    const [first] = searchPlaces(typed, {cities:read(script), countries:new Map()});
+    expect([typed, first?.name, first?.exact]).toEqual([typed, name, true]);
+  }
+});
+
+test("a country can follow the city, and its own names lead to it", () => {
+  const names = {cities:[], countries:new Map([["Germany",["Deutschland"]], ["United Kingdom",["UK"]]])};
+  expect(searchPlaces("deutschland", names)[0]).toMatchObject({name:"Germany", exact:true});
+  expect(searchPlaces("London UK", names)[0]).toMatchObject({name:"London, United Kingdom", exact:true});
+  expect(searchPlaces("Paris, France")[0]).toMatchObject({name:"Paris, France", exact:true});
+  expect(searchPlaces("york")[0]?.name).toContain("New York");
+});
+
+test("each script's file has one row per city and stays small", () => {
+  for (const script of scripts) {
+    expect(read(script), script).toHaveLength(index.name.length);
+    expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(24_000);
+  }
 });

@@ -39,11 +39,13 @@ export function LanguageControls() {
   );
 }
 
-type FeedWarning = Extract<PanelBlock, {kind: "stale" | "paused" | "failed"}>;
+type FeedWarning = Extract<PanelBlock, {kind: "stale" | "paused" | "failed" | "saved"}>;
+export const isFeedWarning = (block: PanelBlock): block is FeedWarning =>
+  block.kind === "stale" || block.kind === "paused" || block.kind === "failed" || block.kind === "saved";
 
-export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, coverageFailed, retryCoverage}: {
+export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, onLatest, coverageFailed, retryCoverage}: {
   ref?: Ref<HTMLElement>; doc: NowDoc | null; nowMs: number; cached: boolean; children?: ReactNode;
-  warnings: FeedWarning[]; retry: () => void; coverageFailed: boolean; retryCoverage: () => void;
+  warnings: FeedWarning[]; retry: () => void; onLatest: () => void; coverageFailed: boolean; retryCoverage: () => void;
 }) {
   const { language, coverage, goHome } = useGlobeStage();
   const replay = coverage.selection.at !== null || coverage.selection.span !== 24;
@@ -56,11 +58,14 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
   const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
   const oldEdition = clock.latest !== null && nowMs - clock.latest >= 86_400_000;
+  const saved = !!doc?.frozen;
+  // The notice in the list gives a saved view's time on the reader's own clock. The two must name one day.
   const dateLabel = oldEdition && clock.latest !== null
-    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(clock.latest)
+    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", ...(!saved && { timeZone: "UTC" }) }).format(clock.latest)
     : null;
   const warning = warnings[0];
   let notice: string | undefined;
+  if (saved) notice = copy.savedView;
   if (warning?.kind === "paused") notice = copy.updatesPaused;
   if (warning?.kind === "failed") notice = copy.refreshFailed;
   if (warning?.kind === "stale") {
@@ -87,8 +92,8 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
         }
       }}>
         <summary ref={summary} id="data-clock-summary">
-        <Badge tone={notice || coverageFailed || cached || (clock.minutes ?? 0) > 45 ? "warning" : "neutral"}>
-          {dateLabel && <span className={styles.archive} aria-hidden="true">{readerStrings.archive} · </span>}
+        <Badge tone={(notice && !saved) || coverageFailed || cached || (!saved && (clock.minutes ?? 0) > 45) ? "warning" : "neutral"}>
+          {dateLabel && <span className={styles.archive} aria-hidden="true">{saved ? copy.savedShort : readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={!noticeText && !cached && !dateLabel && clock.minutes !== null ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
           {!noticeText && !cached && !dateLabel && clock.minutes !== null && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes}m</span>}
@@ -99,7 +104,7 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, cove
           {clock.latest !== null && <p>{copy.through} <time dateTime={new Date(clock.latest).toISOString()}>
             {new Date(clock.latest).toISOString().slice(0,16).replace("T"," ")} UTC
           </time></p>}
-          {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} />}
+          {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} onLatest={onLatest} />}
           {coverageFailed && <CoverageWarning cached announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
           <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>
           {replay && doc ? <p><strong>{readerStrings.replayFilter}</strong> · {collectionRange(coverage.selection,lastDataTime(doc),coverage.hours[0])}. {readerStrings.collectedHelp}</p>

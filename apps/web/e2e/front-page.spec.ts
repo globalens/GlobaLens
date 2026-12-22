@@ -6,6 +6,8 @@ import {expect, test} from "@playwright/test";
 test("the synthetic newspaper fits the reader in visual and keyboard order", async ({page}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  // What a browser can translate depends on its version. Without a translator every browser shows the same page.
+  await page.addInitScript(() => { Reflect.deleteProperty(window, "Translator"); });
   const pointer = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
   await page.route("**/data/now.json", route => route.fulfill({path: pointer.pathname}));
   await page.goto("/?ll=20,30");
@@ -15,7 +17,7 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
   await expect(headline).toHaveAttribute("lang", "en");
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible();
   await expect(plate.getByText("Fixture region, Fixture country")).toBeVisible();
-  await expect(plate.getByRole("button", {name: "Show on map · <1 km"}).first()).toContainText("Map mention · <1 km");
+  await expect(plate.getByRole("button", {name: "Map mention · <1 km. Show on map"}).first()).toContainText("Map mention · <1 km");
   for (const [tag, dir] of [["ar","rtl"],["he","rtl"],["hi","ltr"],["ja","ltr"],["th","ltr"],["en","ltr"]] as const) {
     await expect(plate.locator(`li a[lang="${tag}"]`)).toHaveAttribute("dir", dir);
   }

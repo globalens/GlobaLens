@@ -16,28 +16,75 @@ const cities: City[] = index.name.map((name, i) => {
   const lat = latitude + (origin?.[1] ?? 0);
   return [name, location[0], lon / 1000, lat / 1000, location[1], capital];
 });
-const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
+export const countryCodes: Readonly<Record<string, string>> = index.countries;
+/** Other spellings: one row per city in index order, joined by a bar, and a list per country. */
+export interface PlaceNames { cities: readonly string[]; countries: ReadonlyMap<string, readonly string[]> }
+export interface PlaceHit extends Place {
+  /** What was typed is a whole name of this place, so Enter goes there. */
+  exact: boolean;
+}
+
+const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe"};
+/** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay. */
+export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{sc=Zinh}\p{Mn}]/gu,
+  mark => /[\p{sc=Deva}\p{sc=Beng}\p{sc=Thai}]/u.test(mark) || mark === "\u3099" || mark === "\u309a" ? mark : "")
+  .toLowerCase().replace(/[łøđıßæœ]/gu, letter => letters[letter] ?? letter)
+  .replace(/['’‘ʼʻ`.]/gu, "").replace(/[\s,()-]+/gu, " ").trim();
+const fold = foldPlace;
 function display([city, country, longitude, latitude]: City): Place {
   const shortCountry = country === "United States of America" ? "United States" : country;
   return {name: city === shortCountry ? city : city + ", " + shortCountry, longitude, latitude};
 }
 
-export function searchPlaces(input: string): Place[] {
+const cityKeys = cities.map(([name, country]) => ({name:fold(name), country:fold(country)}));
+const spellings = new WeakMap<PlaceNames, {cities: string[][]; countries: Map<string, string[]>}>();
+function foldedNames(names: PlaceNames) {
+  let folded = spellings.get(names);
+  if (!folded) {
+    folded = {cities: names.cities.map(row => row ? row.split("|").map(fold) : []),
+      countries: new Map([...names.countries].map(([country, list]) => [country, list.map(fold)]))};
+    spellings.set(names, folded);
+  }
+  return folded;
+}
+
+/** Places whose name, in any known spelling, starts with the text or has a word that does.
+ * The middle of a word is no match: "ai" is not Taiwan. */
+export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit[] {
   const term = fold(input);
   if (!term) return [];
-  const found: {place: Place; rank: number}[] = [];
+  const other = names && foldedNames(names);
+  const found: {place: PlaceHit; rank: number}[] = [];
   const countries = new Set<string>();
-  for (const city of cities) {
-    const [name, country, longitude, latitude, , capital] = city;
-    const cityKey = fold(name);
-    const countryKey = fold(country);
-    if (capital && !countries.has(country) && countryKey.includes(term)) {
-      found.push({place: {name: country, longitude, latitude}, rank: countryKey === term ? 0 : 3});
-      countries.add(country);
+  // 0 a whole name, 1 the start of a name, 2 the start of a later word.
+  const rankOf = (keys: readonly string[]) => keys.includes(term) ? 0
+    : keys.some(key => key.startsWith(term)) ? 1 : keys.some(key => key.includes(" " + term)) ? 2 : null;
+  cities.forEach((city, i) => {
+    const [, country, longitude, latitude, , capital] = city;
+    const key = cityKeys[i];
+    if (!key) return;
+    if (capital && !countries.has(country)) {
+      const rank = rankOf([key.country, ...other?.countries.get(country) ?? []]);
+      if (rank !== null) {
+        found.push({place: {name: country, longitude, latitude, exact: rank === 0}, rank});
+        countries.add(country);
+      }
     }
-    const qualified = cityKey + ", " + countryKey;
-    if (qualified.includes(term)) found.push({place: display(city), rank: cityKey === term ? 0 : cityKey.startsWith(term) ? 1 : 4});
-  }
+    const known = [key.name, ...other?.cities[i] ?? []];
+    const rank = rankOf(known);
+    // "Paris, France" and "London UK" name the country as well.
+    const places = [key.country, ...other?.countries.get(country) ?? []];
+    const qualified = rank !== 0 && known.some(name => term.startsWith(name + " ") && places.includes(term.slice(name.length + 1)));
+    if (qualified) found.push({place: {...display(city), exact: true}, rank: 0});
+    else if (rank !== null) {
+      // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
+      const shown = rankOf([key.name]) === null ? 0.75 : 0.5;
+      found.push({place: {...display(city), exact: rank === 0}, rank: rank === 0 ? 0 : rank + shown});
+    }
+    else if (rankOf([key.country]) !== null || (term.includes(" ") && (key.name + " " + key.country).startsWith(term))) {
+      found.push({place: {...display(city), exact: false}, rank: 3});
+    }
+  });
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
 }
 

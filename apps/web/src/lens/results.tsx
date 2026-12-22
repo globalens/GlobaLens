@@ -1,12 +1,12 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { headlineLanguage, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
+import { EnglishLinesNote, headlineLanguage, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import {lastDataTime} from "../data/now";
-import { selectTopic, useTopic } from "../reader/use-topic";
+import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
 import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
 import { nearbyCity } from "../globe/places";
 import { useSettleMoment } from "../globe/settle-moment";
@@ -15,6 +15,7 @@ import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./q
 import { areaGroups, type AreaCode } from "./areas";
 import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
+import { countNewer, useHeld, useReading } from "./hold-entries";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
 
@@ -140,6 +141,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
+      {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
+        <EnglishLinesNote className={styles.english} />}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
@@ -150,6 +153,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}
+              mapPending={!area && webgl === "pending"}
               onMap={area || webgl !== "ready" ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
@@ -168,6 +172,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       {!moving && status === "ready" && page && !page.rows.length && (
         <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
+      {topic && !area && empty && !page?.more && <div className={styles.actions}>
+        <button type="button" onClick={searchWorldwide}>{readerStrings.searchWorld} · <bdi>{topic}</bdi></button>
+      </div>}
       {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
         {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>
       </button></div>}
@@ -182,14 +189,35 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   );
 }
 
-export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
+export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...latest}: LensResultsProps<T>) {
   const topic = useTopic();
-  const {navigationRevision, webgl, coverage} = useGlobeStage();
-  // While the next hour loads, the rows and their label still belong to the last one.
+  const section = useRef<HTMLElement>(null);
+  const reading = useReading(section);
+  const {navigationRevision, webgl, coverage, topicPage, setTopicPage} = useGlobeStage();
+  // While the next hour loads, the rows and their label still belong to the last one. The hour changes
+  // together with its rows, so a reader partway down gets the hour they chose, not an offer of it.
   const selection = coverage.windowData?.selection ?? coverage.selection;
   const replaying = selection.at !== null || selection.span !== 24;
   const rangeLabel = replaying && coverage.shownNow
     ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";
+  const {base, entries, sharedEntryCount, limited, cap, language = null, vectorsFor} = latest;
+  const arrived = useMemo(() => ({entries, sharedEntryCount, limited}), [entries, sharedEntryCount, limited]);
+  const chosen = useMemo(() => [base, cap, language, topic, navigationRevision, selection, coverage.shownNow?.frozen],
+    [base, cap, language, topic, navigationRevision, selection, coverage.shownNow?.frozen]);
+  const {shown, waiting, show} = useHeld(arrived, chosen, reading);
+  const view = {...latest, ...shown};
+  const fresh = useMemo(() => waiting && cap ? countNewer(shown.entries, entries, cap, language, vectorsFor) : 0,
+    [waiting, cap, shown, entries, language, vectorsFor]);
+  // The map already draws the new data. Keep marking the topic headlines that are listed.
+  useEffect(() => {
+    if (waiting && topicPage?.entries === shown.entries) setTopicPage({...topicPage, entries});
+  }, [waiting, topicPage, shown, entries, setTopicPage]);
+  function showNew() {
+    show();
+    const top = section.current;
+    top?.scrollIntoView({block:"start"});
+    top?.focus({preventScroll:true});
+  }
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
@@ -198,7 +226,10 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
-    <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
+    <section ref={section} tabIndex={-1} className={styles.section} aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
+      <div className={styles.offer} aria-live="polite">{fresh > 0 && <button type="button" onClick={showNew}>
+        {topic ? copy.newerTopic : fresh === 1 ? copy.newerOne : copy.newer.replace("{count}", fresh.toLocaleString())} <span>{copy.showNewer}</span>
+      </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
           aria-label={readerStrings.resetReplay + " · " + rangeLabel}>{readerStrings.replayFilter} · {rangeLabel} ×</button>}

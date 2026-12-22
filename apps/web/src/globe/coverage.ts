@@ -6,6 +6,7 @@ import type { PointWindow, PointWindowEntry } from "../data/point-window";
 import type { NowDoc } from "../data/now";
 import { dataPlaneBase } from "../data/base";
 import { SITE_HOSTS } from "../data/hosts";
+import { ObjectGone } from "../data/point-window-http";
 
 import { latestEdition, readEdition, writeEdition, type Edition } from "../reader/edition";
 import { COMPACT_QUERY } from "./geometry";
@@ -44,6 +45,7 @@ export function useCoverage(now: NowDoc | null) {
   }, []);
   const [snapshot, setSnapshot] = useState<{windowData: Coverage; now: NowDoc} | null>(null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const previous = useRef<{data:Coverage; frozen:string | undefined} | null>(null);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
@@ -76,8 +78,8 @@ export function useCoverage(now: NowDoc | null) {
         for (const entry of next.entries) vectorsFor(entry);
         previous.current = {data:next, frozen:pointer.frozen};
         setSnapshot({windowData: next, now: pointer});
-      } catch {
-        if (!signal.aborted && current === version) setFailed(true);
+      } catch (error) {
+        if (!signal.aborted && current === version) { setGone(error instanceof ObjectGone); setFailed(true); }
       } finally { decoder?.close(); }
     }
 
@@ -89,11 +91,13 @@ export function useCoverage(now: NowDoc | null) {
     };
   }, [now, attempt, selection, restored]);
   const sameEdition = !!snapshot && !!now && snapshot.now.frozen === now.frozen;
+  const lost = failed && gone;
   const matches = sameEdition && snapshot.windowData.selection?.at === selection.at &&
     snapshot.windowData.selection.span === selection.span;
   return { selection, selectEdition, hours:(sameEdition && snapshot.windowData.hours) || [],
     hourlyCounts:(sameEdition && snapshot.windowData.hourlyCounts) || [],
-    windowData:matches || (hold && sameEdition) ? snapshot.windowData : null,
+    // Rows wait on the page for an hour that is loading, not for one that has been deleted.
+    windowData:matches || (hold && sameEdition && !lost) ? snapshot.windowData : null,
     // The globe never goes dark between two windows of one edition.
-    mapData:sameEdition ? snapshot.windowData : null, current:matches, shownNow: sameEdition ? snapshot.now : null, failed, retry };
+    mapData:sameEdition ? snapshot.windowData : null, current:matches, shownNow: sameEdition ? snapshot.now : null, failed, gone: lost, retry };
 }

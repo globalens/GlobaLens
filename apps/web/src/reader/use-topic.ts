@@ -24,3 +24,7 @@ export function selectTopic(text: string) {
   });
   window.dispatchEvent(new Event(changed));
 }
+
+export const WORLDWIDE_SEARCH = "reader-worldwide-search";
+/** Search the current topic everywhere, for a list that found nothing in its area. */
+export const searchWorldwide = () => window.dispatchEvent(new Event(WORLDWIDE_SEARCH));

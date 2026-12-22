@@ -48,6 +48,16 @@ function isKnownLanguage(code: string): boolean {
   }
 }
 
+/** The language's English name, or its tag where the browser knows none. */
+export function languageName(tag: string): string {
+  names ??= new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+  try {
+    return names.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
 /** The direction a text in this language is laid out in: its script decides, then its language. */
 export function directionOf(tag: string): Direction | "auto" {
   const parts = tag.trim().toLowerCase().split(/[-_]/);

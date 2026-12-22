@@ -27,6 +27,8 @@
 .places li + li {border-block-start:1px solid var(--color-border-subtle);}
 .places button {width:100%;border:0;background:none;display:flex; align-items:center; justify-content:space-between;text-align:start;}
 .places button:hover {background:var(--color-surface-2);}
+.enter {font:var(--type-caption);color:var(--color-text-2);border:1px solid var(--color-border-control);border-radius:3px;padding:0 6px;margin-inline-start:8px;}
+.findTopic + .findTopic {margin-block-start:6px;}
 .findTopic {max-width:100%;overflow-wrap:anywhere; text-align:start;}
 .timeline input[type=range] {width:100%;accent-color:var(--color-lens-500); margin:12px 0;min-height:24px;}
 @media (max-width:480px) {

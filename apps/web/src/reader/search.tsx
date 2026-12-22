@@ -1,14 +1,15 @@
 import {readerStrings as copy, strings} from "@globalens/ui";
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, searchPlaces} from "../globe/places";
+import {nearbyCity, searchPlaces, type PlaceNames} from "../globe/places";
+import {placeNames} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
 
-export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn | null}) {
+export function Search({done,resume,worldwide=false}: {done:()=>void; resume:WorldSearchReturn | null; worldwide?:boolean}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
   const locationRequest = useRef(0);
@@ -16,13 +17,22 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
   useEffect(() => () => {locationRequest.current++;}, []);
   useEffect(() => {if (!resume) field.current?.focus();}, [resume]);
   const [position,setPosition] = useState(resume);
-  const [world,setWorld] = useState(cleanTopic(resume?.query ?? ""));
   const ref = position ? "reader-search/v1/" + position.edition + "/" : coverage.shownNow?.search;
   const searchRoot = ref && coverage.windowData ? new URL(ref,coverage.windowData.base).href : null;
   const topic = useTopic();
   const [query,setQuery] = useState(resume?.query ?? topic);
+  const [world,setWorld] = useState(cleanTopic(resume?.query ?? (worldwide ? topic : "")));
   const text = cleanTopic(query);
-  const places = useMemo(() => searchPlaces(text), [text]);
+  const [names,setNames] = useState<PlaceNames | null>(null);
+  const [waiting,setWaiting] = useState<string | null>(null);
+  const latest = useRef(text);
+  useEffect(() => {
+    latest.current = text;
+    placeNames(text)?.then(setNames, () => {/* The English names still work. */});
+    return () => {latest.current = "";};
+  }, [text]);
+  const places = useMemo(() => searchPlaces(text,names), [text,names]);
+  const destination = places[0]?.exact ? places[0] : null;
   function choosePlace(place: {longitude:number;latitude:number}) {
     goToPlace(place.longitude,place.latitude); done();
   }
@@ -49,13 +59,39 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
     if (peeking) setDetent("half");
     done();
   }
-  return <form onSubmit={event => {event.preventDefault(); findTopic();}}>
+  /** Enter goes to a place only when the text is a whole name of it. Other words search the headlines. */
+  async function submit() {
+    if (!text) return;
+    let known = names;
+    // "kiev" and Enter can arrive before the other spellings do. There is no time limit: a slow phone
+    // would search headlines for a place it was about to find. The choices below work meanwhile.
+    setWaiting(text);
+    try {
+      known = await placeNames(text) ?? names;
+    } catch { /* The English names still work. */ }
+    if (latest.current !== text) return;
+    setWaiting(null);
+    const [first] = searchPlaces(text,known);
+    if (first?.exact) choosePlace(first);
+    else findTopic();
+  }
+  function moveFocus(event: KeyboardEvent<HTMLFormElement>) {
+    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.nativeEvent.isComposing) return;
+    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>("input[type=search],[data-option]")];
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? undefined : stops[at + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) {event.preventDefault(); next.focus();}
+  }
+  const enter = <kbd className={styles.enter} title={copy.enterKey} aria-hidden="true">↵</kbd>;
+  const placeList = places.length > 0 && <><h3>{copy.places}</h3><ul className={styles.places}>{places.map(place =>
+    <li key={place.name + place.longitude}><button type="button" data-option onClick={() => choosePlace(place)}>
+      <bdi>{place.name}</bdi>{place === destination ? enter : <span aria-hidden="true">↗</span>}</button></li>)}</ul></>;
+  const headlines = <><h3>{copy.topic}</h3>
+    <button type="button" data-option className={styles.findTopic} onClick={findTopic}>{copy.topicHere} · <bdi>{text}</bdi>{!destination && enter}</button>
+    {searchRoot && <button type="button" data-option className={styles.findTopic} onClick={() => setWorld(text)}>{copy.searchWorld}{language !== null && <> · {strings.controls.allLanguages}</>}</button>}</>;
+  return <form onSubmit={event => {event.preventDefault(); void submit();}} onKeyDown={moveFocus}>
     <input ref={field} className={styles.search} aria-label={copy.searchTitle} type="search" autoComplete="off" maxLength={96}
-      onKeyDown={event => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing && places[0]) {
-          event.preventDefault(); choosePlace(places[0]);
-        }
-      }}
+      aria-describedby={text ? "enter-does" : undefined} enterKeyHint={destination ? "go" : "search"}
       value={query} onChange={event => {
         locationRequest.current++;
         setLocationStatus("idle");
@@ -69,13 +105,11 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
       <div role="status">{locationStatus === "pending" ? copy.locatingCity : locationStatus === "unavailable" ?
         copy.locationUnavailable : locationStatus === "noCity" ? copy.noNearbyCity : ""}</div>
     </> : <>
-      {places.length > 0 && <><h3>{copy.places}</h3><ul className={styles.places}>{places.map((place) =>
-        <li key={place.name + place.longitude}><button type="button" onClick={() => choosePlace(place)}><bdi>{place.name}</bdi><span aria-hidden="true">↗</span></button></li>)}</ul></>}
-      <h3>{copy.topic}</h3>
-      <button type="submit" className={styles.findTopic}>{copy.topicHere} · <bdi>{text}</bdi></button>
-      {searchRoot && <><button type="button" onClick={() => setWorld(text)}>{copy.searchWorld}{language !== null && <> · {strings.controls.allLanguages}</>}</button>
-        {world && <section aria-label={copy.worldwide}><h3>{copy.worldwide}</h3>
-          <WorldResults key={searchRoot + world} root={searchRoot} query={world} input={query} position={position} done={done}/></section>}</>}
+      <p id="enter-does" hidden>{destination ? copy.enterPlace.replace("{place}",destination.name) : copy.enterTopic}</p>
+      <div role="status">{waiting === text && copy.checkingNames}</div>
+      {destination ? <>{placeList}{headlines}</> : <>{headlines}{placeList}</>}
+      {searchRoot && world && <section aria-label={copy.worldwide}><h3>{copy.worldwide}</h3>
+        <WorldResults key={searchRoot + world} root={searchRoot} query={world} input={query} position={position} done={done}/></section>}
     </>}
   </form>;
 }
