@@ -1,7 +1,9 @@
 import {expect, test} from "@playwright/test";
+import {serveEmptyDetailTiles} from "./support";
 
 test("an ultrawide reader and its map share the full height and keep the aperture on resize", async ({page}, info) => {
   test.skip(info.project.name !== "desktop");
+  await serveEmptyDetailTiles(page);
   await page.setViewportSize({width:2560, height:1080});
   await page.goto("/?ll=20,30&r=150");
   const paper = page.getByRole("complementary", {name:"In the Lens"});
