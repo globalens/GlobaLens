@@ -23,9 +23,9 @@
 #                   plane's public HTTPS address of cdn/now.json
 #   GL_R2_ACCOUNT_ID  the account containing the three configured data buckets
 #
-# The poller, worker and publisher share the 500 MiB line. The local folder replay in
-# bench/capacity exercised these limits. The frozen-feed R2 replay required usable host
-# swap at this split. memswap_limit is RAM plus swap. See ADR-0025.
+# The poller, worker and publisher share the 500 MiB line. At this split a cold restart over a
+# full real day, the case that needs the most, finishes with no swap at all: mise run bench:restart,
+# metrics/ledger.jsonl. memswap_limit is RAM plus swap. See ADR-0025.
 
 name: globalens
 
@@ -121,8 +121,8 @@ services:
   work:
     <<: *ingest
     command: [work]
-    mem_limit: 284m
-    memswap_limit: 568m
+    mem_limit: 300m
+    memswap_limit: 600m
     environment:
       <<: *worker-env
       GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
@@ -138,8 +138,8 @@ services:
   publish:
     <<: *ingest
     command: [publish]
-    mem_limit: 168m
-    memswap_limit: 336m
+    mem_limit: 152m
+    memswap_limit: 304m
     environment:
       <<: *worker-env
       GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
