@@ -25,6 +25,8 @@ We expected to need a second dataset for native spellings, and that all spelling
 - Only a whole name moves the globe on Enter. Anything else searches headlines and topics. The list still offers places that begin with what was typed, and the row that Enter will use is marked.
 - Some small places have a name that is an everyday English word or a first name, such as Orange, Mary and Male. They are listed, but Enter searches the headlines. The twenty names are a short list in our code.
 - `gen-places.py` writes the other spellings to `public/place-names/`, one file for each script. The page reads one file when someone first types in that script. Nobody else downloads it.
+- A table in `gen-places.py` adds the everyday short names that Natural Earth leaves out, such as 도쿄 and תל אביב, for ten cities. Spellings that differ only in the Hindi nasal letter, or in the Persian or Urdu form of an Arabic letter, count as the same.
+- When nothing matches and the word has four letters or more, the list offers one place whose name is a single slip away ("Lodnon"). Enter still searches the headlines.
 - Country names in other languages come from the browser. A short list in our code adds everyday names such as "UK" and "Holland".
 - Enter waits for the names and says so. It has no time limit, because on a slow phone a limit searched headlines for a place that was about to be found. If the names cannot load, Enter goes on with the English names.
 
@@ -34,4 +36,4 @@ The files are 7 to 21 kB each when compressed, about 105 kB for all nine (resear
 
 ## Consequences
 
-A reader can type "Kiev", "Deutschland" or "東京". Places outside Natural Earth's 1:50m list are still not found by name, in any spelling. If readers miss smaller towns, GeoNames is the option to return to.
+A reader can type "Kiev", "Deutschland" or "東京". Places outside Natural Earth's 1:50m list are still not found by name, in any spelling. Haifa and Luhansk are among the missing. If readers miss smaller towns, GeoNames is the option to return to.
