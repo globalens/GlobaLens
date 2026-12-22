@@ -57,7 +57,7 @@ test("words that are not a place name never answer as one", () => {
   }
   expect(searchPlaces("oil", names)).toEqual([]);
   expect(searchPlaces("ai", names).map(place => place.name).join()).not.toContain("Taiwan");
-  expect(searchPlaces("war", names)[0]?.name).toContain("Warsaw");
+  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India"]);
 });
 
 test("a city answers to its old, foreign and native spellings", () => {
