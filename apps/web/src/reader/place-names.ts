@@ -2,7 +2,7 @@
 // one small file for each script (gen-places.py), read when someone first types in that script.
 // Country names come from the browser, which already knows them in every language.
 // The towns and their spellings are in files of their own, so that a city is found without waiting for them.
-import {countryCodes, foldPlace, readTowns, type PlaceNames, type TownFile, type Towns} from "../globe/places";
+import {countryCodes, foldPlace, prepareNames, readTowns, type PlaceNames, type TownFile, type Towns} from "../globe/places";
 
 interface Script { letters: RegExp; file?: string; languages: string }
 const scripts: readonly Script[] = [
@@ -68,10 +68,10 @@ function countries({languages, file}: Script): PlaceNames["countries"] {
 }
 
 const cityNames = once(async (script: Script): Promise<PlaceNames> =>
-  ({cities:script.file ? await rows(script.file) : [], countries:countries(script)}));
+  prepareNames({cities:script.file ? await rows(script.file) : [], countries:countries(script)}));
 const allNames = once(async (script: Script): Promise<PlaceNames> => {
   const [known, towns] = await Promise.all([cityNames(script), script.file ? rows("towns-" + script.file) : []]);
-  return {...known, towns};
+  return prepareNames({...known, towns});
 });
 const towns = once(async (file: string) => readTowns(await json(file) as TownFile));
 const scriptOf = (text: string) => scripts.find(({letters}) => letters.test(text));

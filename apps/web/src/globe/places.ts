@@ -102,6 +102,12 @@ function foldedRows(rows: readonly string[]): string[][] {
   }
   return folded;
 }
+/** Fold the spellings when they arrive, so that the next key does not wait for it. */
+export function prepareNames(names: PlaceNames): PlaceNames {
+  foldedRows(names.cities);
+  if (names.towns) foldedRows(names.towns);
+  return names;
+}
 const countrySpellings = new WeakMap<PlaceNames["countries"], Map<string, string[]>>();
 function foldedCountries(countries: PlaceNames["countries"]) {
   let folded = countrySpellings.get(countries);
