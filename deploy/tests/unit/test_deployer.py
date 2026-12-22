@@ -12,8 +12,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -61,6 +63,10 @@ class Machine:
         self.log: list[str] = []
         self.pings: list[tuple[str, str]] = []
         self.guard = 0
+        self.guards: list[int] = []  # its answers one by one, before `guard`
+        self.asked: list[str] = []  # the worker images whose guard was asked
+        self.absent: set[str] = set()  # services that get no container
+        self.sick: dict[str, dict[str, Any]] = {}  # worker images, and what is wrong with them
         self.crashing: set[str] = set()  # worker images that do not stay up
         self.silent: set[str] = set()  # worker images that never finish a pass
         self.slow: dict[str, float] = {}  # worker images whose first pass takes this long
@@ -102,10 +108,22 @@ class Machine:
             if words[-1] in self.unpullable or self.offline:
                 raise deploy.CommandFailed(command, 1)
             self.pulled.add(words[-1])
+        elif words[0] == "ps":
+            filters = {w for w in words if w.startswith("label=")}
+            assert "--all" in words and filters == {
+                "label=com.docker.compose.project=globalens",
+                "label=com.docker.compose.oneoff=False",
+            }
+            return "\n".join(c["Id"] for c in self.containers.values())
+        elif words[0] == "stop":
+            for item in self.containers.values():
+                if item["Id"] in words:
+                    item["State"] |= {"Running": False, "Restarting": False}
         elif words[0] == "inspect":
             self.settle()
             return json.dumps([c for c in self.containers.values() if c["Id"] in words])
         elif words[:2] == ["image", "prune"]:
+            assert words[2:] == ["--all", "--force", "--filter", f"label={deploy.SOURCE_LABEL}"]
             self.pulled &= {c["Config"]["Image"] for c in self.containers.values()}
         else:
             raise AssertionError(words)
@@ -115,14 +133,12 @@ class Machine:
         settings = (self.root / "var/lib/globalens/images.env").read_text()
         images = dict(line.split("=", 1) for line in settings.split()) | env
         services = (self.tree / "deploy/services").read_text().split()
+        needs = self.tree / "deploy/needs"  # what this release's recipe cannot do without
+        if needs.exists() and needs.read_text() not in images:
+            raise deploy.CommandFailed(command, 1)
         match words[0]:
             case "config":
                 return "\n".join([*services, "postgres", "migrate", "cloudflared"])
-            case "ps":
-                return "\n".join(c["Id"] for c in self.containers.values())
-            case "stop":
-                for name in words[1:]:
-                    self.containers[name]["State"] |= {"Running": False, "Restarting": False}
             case "up":
                 self.up([w for w in words if w in [*services, "postgres"]], images)
                 if "--remove-orphans" in words:
@@ -138,14 +154,19 @@ class Machine:
             case "run":
                 assert words[-5:] == ["-m", "worker.guard", "publish", "--", "true"]
                 assert images["GL_WORKER_IMAGE"] in self.pulled
-                if self.guard:
-                    raise deploy.CommandFailed(command, self.guard)
+                self.asked.append(images["GL_WORKER_IMAGE"])
+                answer = self.guards.pop(0) if self.guards else self.guard
+                if answer:
+                    raise deploy.CommandFailed(command, answer)
+                lock = deploy.parse_roles((self.tree / "deploy/prod.lock").read_text())
+                if lock.drill and lock.drill.node == "paid" and "publish" in lock.drill.services:
+                    raise deploy.CommandFailed(command, deploy.GUARD_REFUSED)
             case _:
                 raise AssertionError(words)
         return ""
 
     def up(self, names: list[str], images: dict[str, str]) -> None:
-        for name in names:
+        for name in [n for n in names if n not in self.absent]:
             image = images["GL_POSTGRES_IMAGE" if name == "postgres" else "GL_WORKER_IMAGE"]
             assert image in self.pulled, f"{name} would start an image that was never pulled"
             old = self.containers.get(name)
@@ -166,6 +187,7 @@ class Machine:
             image = item["Config"]["Image"]
             if not item["State"]["Running"]:
                 continue
+            item["State"] |= self.sick.get(image, {})
             if image in self.crashing and name != "postgres":
                 item["State"]["StartedAt"] = str(self.now)
             elif name == "publish" and image not in self.silent:
@@ -479,6 +501,132 @@ def test_a_source_that_is_not_on_main_is_refused_untouched(
     assert machine.release() == {"one"} and image("worker", "two") not in machine.pulled
 
 
+# --- what a release has to show, and what is left when it cannot ----------------------------------
+
+
+def test_a_service_without_a_container_fails_the_release(
+    main: Main, machine: Machine, running: str
+) -> None:
+    machine.absent = {"extra"}
+    main.release("two", **{"deploy/services": "poll work publish extra"})
+    assert machine.one_pass() == 1
+    assert "extra did not stay up" in machine.pings[-1][1]
+    assert_back_on(machine, running)
+
+
+@pytest.mark.parametrize(
+    "state", [{"Health": {"Status": "unhealthy"}}, {"Health": {"Status": "starting"}},
+              {"Restarting": True}]
+)  # fmt: skip
+def test_a_service_that_runs_but_is_not_well_fails_the_release(
+    main: Main, machine: Machine, running: str, state: dict[str, Any]
+) -> None:
+    machine.sick[image("worker", "two")] = state
+    main.release("two")
+    assert machine.one_pass() == 1
+    assert "did not stay up" in machine.pings[-1][1]
+    assert_back_on(machine, running)
+
+
+def test_the_monitor_is_not_told_that_the_good_release_runs_when_it_does_not(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.crashing |= {image("worker", "one"), image("worker", "two")}
+    assert machine.one_pass() == 1
+    url, text = machine.pings[-1]
+    assert url == MONITOR + "/fail" and "did not stay up" in text and "runs" not in text
+
+
+def test_a_guard_that_refuses_only_after_the_switch_puts_the_good_release_back(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guards = [0, deploy.GUARD_REFUSED]
+    assert machine.one_pass() == 0
+    assert machine.release() == {"one"} and machine.head() == running
+    assert machine.pings[-1][0] == MONITOR + "/log" and machine.state()["failed"] == ""
+
+
+def test_the_new_images_own_guard_is_asked_before_and_after_the_switch(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.asked.clear()
+    assert machine.one_pass() == 0
+    assert machine.asked == [image("worker", "two")] * 2
+
+
+def test_a_guard_that_cannot_run_fails_the_release(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guard = 125
+    assert machine.one_pass() == 1
+    assert "its role guard cannot run" in machine.pings[-1][1]
+    assert_back_on(machine, running)
+
+
+def test_going_back_takes_the_failed_releases_units_away(
+    main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    units = machine.root / "etc/systemd/system"
+    main.release("two", **{
+        "deploy/systemd/globalens-extra.timer": "of the failed release",
+        "deploy/systemd/globalens-reports.timer": "changed by the failed release",
+    })  # fmt: skip
+
+    def full(node: Any) -> None:
+        assert (units / "globalens-extra.timer").exists()
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(deploy.Node, "install_deployer", full)
+    assert machine.one_pass() == 1
+    assert_back_on(machine, running)
+    assert not (units / "globalens-extra.timer").exists()
+    assert (units / "globalens-reports.timer").read_text() == "reports timer"
+
+
+def test_a_planned_stop_also_stops_a_service_that_is_just_restarting(
+    main: Main, machine: Machine, running: str
+) -> None:
+    machine.containers["publish"]["State"] |= {"Running": False, "Restarting": True}
+    main.roles(DRILL.format(node="paid", services='"publish"'))
+    assert machine.one_pass() == 0
+    assert not machine.containers["publish"]["State"]["Restarting"]
+
+
+def test_a_good_release_removes_the_images_before_it(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    assert machine.one_pass() == 0
+    assert image("worker", "one") not in machine.pulled
+    assert image("worker", "two") in machine.pulled
+
+
+def test_a_service_that_a_release_drops_is_gone(main: Main, machine: Machine, running: str) -> None:
+    main.release("two", **{"deploy/services": "poll publish"})
+    assert machine.one_pass() == 0
+    assert set(machine.containers) == {"postgres", "poll", "publish"}
+
+
+def test_a_release_can_be_tried_again_by_reverting_and_merging_it_again(
+    main: Main, machine: Machine, running: str
+) -> None:
+    one = main.released
+    main.release("two")
+    two = main.released
+    machine.crashing.add(image("worker", "two"))
+    assert machine.one_pass() == 1
+    machine.crashing.clear()
+    main.lock_is(one)
+    assert machine.one_pass() == 0
+    main.lock_is(two)
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
+
+
 # --- the deployer updates itself ---------------------------------------------------------------
 
 
@@ -526,6 +674,44 @@ def test_the_installed_copy_runs_alone(machine: Machine, tmp_path: Path) -> None
     assert done.returncode == 0
 
 
+def test_an_older_deployer_lives_with_a_newer_ones_memory(
+    main: Main, machine: Machine, running: str
+) -> None:
+    memory = machine.root / "var/lib/globalens/deploy.json"
+    newer = json.loads(memory.read_text())
+    newer["since"] = 1
+    newer["good"]["signed"] = True
+    memory.write_text(json.dumps(newer))
+    machine.node().check()
+    main.roles(DRILL.format(node="paid", services='"publish"'))
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", "poll", "work"}
+
+
+def test_an_error_nobody_expected_still_reaches_the_monitor(
+    main: Main, machine: Machine, running: str
+) -> None:
+    (machine.root / "var/lib/globalens/deploy.json").write_text('{"good": {"source": ""}}')
+    assert machine.one_pass() == 1
+    assert machine.pings == [(MONITOR + "/fail", "the deployer stopped: KeyError")]
+
+
+@pytest.mark.parametrize("unit", ["globalens-deploy.timer", "globalens-deploy.service"])
+def test_a_release_without_the_deployers_own_units_is_refused(
+    main: Main, machine: Machine, running: str, unit: str
+) -> None:
+    (main.path / "deploy/systemd" / unit).unlink()
+    main.release("two")
+    assert machine.one_pass() == 1
+    assert unit in machine.pings[-1][1] and image("worker", "two") not in machine.pulled
+    assert_back_on(machine, running)
+    node = machine.node()  # and whatever else goes wrong, they are never removed
+    (machine.tree / "deploy/systemd" / unit).unlink()
+    node.install_units(node.load())
+    assert (machine.root / "etc/systemd/system" / unit).exists()
+    assert "globalens-deploy.timer" in machine.timers
+
+
 # --- the outside world -------------------------------------------------------------------------
 
 
@@ -561,9 +747,10 @@ def test_a_full_disk_is_found_before_anything_is_touched(
 ) -> None:
     main.release("two")
     machine.free = 1024**3
-    before = json.dumps(machine.containers)
+    settings = machine.root / "var/lib/globalens/images.env"
+    before = json.dumps(machine.containers), settings.stat().st_ino
     assert machine.one_pass() == 0
-    assert json.dumps(machine.containers) == before
+    assert (json.dumps(machine.containers), settings.stat().st_ino) == before
     assert any("image prune" in line for line in machine.log)
     assert "disk" in machine.pings[-1][1]
     machine.free = 20 * 1024**3
@@ -575,11 +762,10 @@ def test_a_disk_that_fills_up_in_the_middle_goes_back_and_says_so(
     main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main.release("two")
-    write, full = deploy.write, [True]
+    write = deploy.write
 
     def writes(path: Path, text: str) -> None:
-        if path.name == "images.env" and full:
-            full.clear()
+        if path.name == "images.env" and image("worker", "two") in text:
             raise OSError(errno.ENOSPC, "No space left on device", str(path))
         write(path, text)
 
@@ -663,6 +849,129 @@ def test_a_release_that_takes_the_machine_down_is_given_up(
     assert_back_on(machine, running)
 
 
+# --- a pass that is killed in the middle of a command -------------------------------------------
+
+
+def killed_in_the_middle_of_a_checkout(main: Main, machine: Machine, **files: str) -> None:
+    """Git dies while it writes the files of the next release. A slow filter on its last file only
+    makes sure of the moment; the rest is Git's own doing."""
+    reached = machine.root / "reached"
+    git(machine.tree, "config", "filter.slow.smudge", f"touch '{reached}'; sleep 30; cat")
+    slow = {"zz/.gitattributes": "big filter=slow\n", "zz/big": "x"}
+    main.release("two", **{"deploy/services": "poll work publish extra", **slow, **files})
+    ordinary = machine.run
+
+    def run(command: Sequence[str], **options: Any) -> str:
+        if "checkout" not in command:
+            return ordinary(command, **options)
+        process = subprocess.Popen(list(command), start_new_session=True)
+        while not reached.exists():
+            assert process.poll() is None
+            time.sleep(0.02)
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise PowerCut
+
+    node = machine.node()
+    node.run = run
+    machine.now += 120
+    with pytest.raises(PowerCut):
+        deploy.deploy(node)
+    git(machine.tree, "config", "filter.slow.smudge", "cat")
+
+
+def test_git_killed_in_the_middle_of_a_checkout_stops_nothing(
+    main: Main, machine: Machine, running: str
+) -> None:
+    killed_in_the_middle_of_a_checkout(main, machine)
+    assert (machine.tree / ".git/index.lock").exists() and machine.head() == running
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"} and "extra" in machine.running()
+    source = main.release("three")
+    assert machine.one_pass() == 0
+    assert machine.head() == source
+
+
+def test_after_a_killed_checkout_the_good_release_runs_with_its_own_files(
+    main: Main, machine: Machine, running: str
+) -> None:
+    """The half-written release is withdrawn. Its recipe and its units must go with it."""
+    unit = {"deploy/systemd/globalens-extra.timer": "of the next release"}
+    good = main.released
+    killed_in_the_middle_of_a_checkout(main, machine, **unit)
+    assert "extra" in (machine.tree / "deploy/services").read_text()
+    main.lock_is(good)
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", *WRITERS}
+    assert "globalens-extra.timer" not in machine.timers
+    assert (machine.tree / "deploy/services").read_text() == "poll work publish"
+    assert not machine.state()["trying"]
+
+
+@pytest.mark.parametrize("left", ["refs/globalens/main.lock", "packed-refs.lock", "index.lock"])
+def test_a_lock_file_that_a_killed_git_left_does_not_deafen_the_server(
+    main: Main, machine: Machine, running: str, left: str
+) -> None:
+    (machine.tree / ".git" / left).touch()
+    main.roles(DRILL.format(node="paid", services='"publish"'))
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", "poll", "work"}
+
+
+def test_a_checkout_that_git_cannot_read_any_more_is_written_again(
+    main: Main, machine: Machine, running: str
+) -> None:
+    (machine.tree / ".git/index").write_bytes(b"")
+    (machine.tree / "deploy/prod.lock").unlink()
+    (machine.tree / "deploy/services").unlink()
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", *WRITERS}
+    assert (machine.tree / "deploy/prod.lock").exists()
+
+
+def test_a_cut_between_the_files_and_their_images_is_repaired(
+    main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new recipe needs a variable that images.env does not hold yet, so Compose refuses to
+    do anything at all. The planned stop that came in the meantime must work all the same."""
+    main.release("two", **{"deploy/needs": "GL_NODE_EXTRA"})
+    write = deploy.write
+
+    def cut(path: Path, text: str) -> None:
+        if path.name == "images.env" and (machine.tree / "deploy/needs").exists():
+            raise PowerCut
+        write(path, text)
+
+    with monkeypatch.context() as patch, pytest.raises(PowerCut):
+        patch.setattr(deploy, "write", cut)
+        machine.one_pass()
+    main.roles(DRILL.format(node="paid", services='"work"'))
+    machine.one_pass()
+    assert machine.running() == {"postgres", "poll", "publish"}
+    assert machine.release() == {"one"} and machine.head() == running
+
+
+def test_a_release_cut_off_while_it_is_watched_must_still_publish(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.silent.add(image("worker", "two"))
+    node, began = machine.node(), machine.now + 120
+
+    def sleep(seconds: float) -> None:
+        machine.now += seconds
+        if machine.now - began > 600:
+            raise PowerCut
+
+    node.sleep = sleep
+    machine.now += 120
+    with pytest.raises(PowerCut):
+        deploy.deploy(node)
+    assert machine.one_pass() == 1
+    assert "publish finished no pass" in machine.pings[-1][1]
+    assert_back_on(machine, running)
+
+
 # --- roles -------------------------------------------------------------------------------------
 
 DRILL = 'primary = "paid"\n[drill]\nnode = "{node}"\nservices = [{services}]\n'
@@ -715,6 +1024,99 @@ def test_the_lock_is_obeyed_even_when_its_release_has_to_wait(
         assert machine.one_pass() == 0
         assert machine.running() == {"postgres", *WRITERS}, "a lifted stop does not wait either"
         assert "globalens-reports.timer" in machine.timers
+
+
+def merged_during_the_watch(machine: Machine, merge: Any) -> list[float]:
+    """Run one pass and merge something once the new release has started. Returns the moment."""
+    node, moment = machine.node(), list[float]()
+
+    def sleep(seconds: float) -> None:
+        machine.now += seconds
+        if not moment and machine.release() == {"two"}:
+            moment.append(machine.now)
+            merge()
+
+    node.sleep = sleep
+    machine.now += 120
+    deploy.deploy(node)
+    return moment
+
+
+def test_a_planned_stop_does_not_wait_for_a_roll_out(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.silent.add(image("worker", "two"))
+    stopped: list[float] = []
+    ordinary = machine.docker
+
+    def docker(words: list[str], command: Sequence[str]) -> str:
+        if words[0] == "stop":
+            stopped.append(machine.now)
+        return ordinary(words, command)
+
+    machine.docker = docker  # type: ignore[method-assign]
+    stop = DRILL.format(node="paid", services='"publish"')
+    (merged,) = merged_during_the_watch(machine, lambda: main.roles(stop))
+    assert stopped and stopped[0] - merged <= 130
+    assert machine.running() == {"postgres", "poll", "work"}
+    assert machine.release() == {"one"}, "it could not show that it publishes"
+
+
+def test_a_stop_of_another_service_only_starts_the_watch_again(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.slow[image("worker", "two")] = 600
+    stop = DRILL.format(node="paid", services='"work"')
+    merged_during_the_watch(machine, lambda: main.roles(stop))
+    assert machine.running() == {"postgres", "poll", "publish"}
+    assert machine.release() == {"two"} and machine.state()["good"]["source"] == machine.head()
+
+
+def test_a_stop_merged_during_the_downloads_is_obeyed_before_the_next_one(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    ordinary = machine.docker
+
+    def docker(words: list[str], command: Sequence[str]) -> str:
+        if words[0] == "pull" and image("worker", "two") not in machine.pulled:
+            main.roles(DRILL.format(node="paid", services='"work"'))
+        if words[0] == "pull" and "edge" in words[-1]:
+            assert "work" not in machine.running()
+        return ordinary(words, command)
+
+    machine.docker = docker  # type: ignore[method-assign]
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", "poll", "publish"}
+    assert machine.release() == {"two"}
+
+
+@pytest.mark.parametrize("release", ['[release]\nsource = "x"\n', "[images]\n"])
+def test_a_release_that_cannot_be_read_does_not_hide_the_roles(
+    main: Main, machine: Machine, running: str, release: str
+) -> None:
+    main.lock_is(release, DRILL.format(node="paid", services='"publish"'))
+    machine.containers["poll"]["State"]["Running"] = False
+    assert machine.one_pass() == 1
+    assert machine.running() == {"postgres", "poll", "work"}, "and the rest is kept up"
+    assert machine.pings[-1][0] == MONITOR + "/fail"
+    main.lock_is(release, 'primary = "free"\n')
+    machine.one_pass()
+    assert machine.running() == {"postgres"}
+
+
+def test_a_release_may_bring_an_image_this_deployer_does_not_know(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    main.lock_is(main.released + f'api = "{image("api", "two")}"\n')
+    assert machine.one_pass() == 0
+    assert (
+        image("api", "two") in machine.root.joinpath("var/lib/globalens/images.env").read_text()
+    ), "the recipe can use it"
+    assert machine.release() == {"two"}
 
 
 def test_a_drill_on_the_other_node_stops_nothing_here(

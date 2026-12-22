@@ -67,7 +67,16 @@ from typing import Any, Protocol, cast
 
 import psycopg
 
-from worker.prodlock import NODES, SERVICE_NAME, Drill, Lock, LockError, parse_lock, read_lock
+from worker.prodlock import (
+    NODES,
+    SERVICE_NAME,
+    Drill,
+    Lock,
+    LockError,
+    parse_lock,
+    parse_roles,
+    read_lock,
+)
 
 __all__ = [
     "EXIT_CANNOT_RUN",
@@ -302,7 +311,7 @@ def main(
         return _stop(EXIT_REFUSED, f"{service} refused on node {node!r}: {reason}")
 
     try:
-        lock = read_lock(Path(settings["GL_PROD_LOCK"]))
+        lock = read_lock(Path(settings["GL_PROD_LOCK"]), parse_roles)
     except LockError as error:
         return refused(f"prod.lock: {error}")
     reason = role_refusal(lock, node, service)

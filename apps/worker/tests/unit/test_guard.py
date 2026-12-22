@@ -342,6 +342,16 @@ def test_an_epoch_that_cannot_be_read_is_refused(setup: dict[str, str], tmp_path
     assert (status, execvp.calls) == (guard.EXIT_REFUSED, [])
 
 
+def test_a_release_that_cannot_be_read_does_not_stop_the_primary(
+    setup: dict[str, str], tmp_path: Path
+) -> None:
+    """The deployer keeps the last good release up under such a lock. A restart must work."""
+    write(tmp_path / "prod.lock", LOCK + '[release]\nsource = "x"\n')
+    assert run(setup)[0] is None
+    write(tmp_path / "prod.lock", 'primary = "free"\n[release]\nsource = "x"\n')
+    assert run(setup)[0] == guard.EXIT_REFUSED
+
+
 def test_a_lock_that_cannot_be_read_is_refused(setup: dict[str, str], tmp_path: Path) -> None:
     write(tmp_path / "prod.lock", "primary = \n")
     assert run(setup)[0] == guard.EXIT_REFUSED

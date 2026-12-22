@@ -3,9 +3,12 @@
 import base64
 import gzip
 import hashlib
+import http.client
 import io
 import json
+import os
 import re
+import subprocess
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -14,6 +17,7 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 from worker.prodlock import IMAGE_PREFIX, IMAGES, Release
 
 from deploy.firstboot.firstboot import BUNDLE_SECRETS, BUNDLE_SETTINGS, parse_bundle, parse_token
@@ -49,6 +53,28 @@ class Store:
         return f"https://r2.example/{target['Key']}?signature=private"
 
 
+class Public:
+    """The bucket globalens-cdn. `refuses` is what R2 answers instead of looking."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.refuses = ""
+
+    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
+        assert Bucket == "globalens-cdn"
+        code = self.refuses or ("" if Key in self.objects else "NoSuchKey")
+        if code:
+            raise ClientError({"Error": {"Code": code, "Message": "private"}}, "GetObject")
+        return {"Body": self.objects[Key]}
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes) -> None:
+        assert Bucket == "globalens-cdn" and Key != "now.json"
+        self.objects[Key] = Body
+
+    def delete_object(self, Bucket: str, Key: str) -> None:
+        del self.objects[Key]
+
+
 class World:
     """OVH and the public pointer. `states` are the task's answers, one for each question."""
 
@@ -62,6 +88,8 @@ class World:
         self.closed: set[str] = set()
         self.now = 0.0
         self.store = Store()
+        self.public = Public()
+        self.address = "https://cdn.example/"  # where the bucket is public
         for name in (
             "deploy/rebuild/post-install.sh.in",
             "deploy/firstboot/firstboot.py",
@@ -73,11 +101,17 @@ class World:
         images = {name: f"{IMAGE_PREFIX}{name}@sha256:{'b' * 64}" for name in IMAGES}
         self.lock.write_text(proposal('primary = "paid"\n', Release("a" * 40, images)))
         self.server = Server(
-            SERVICE, SETTINGS, SECRETS, self.call, self.store,
-            published=lambda url: self.pointers.pop(0) if self.pointers[1:] else self.pointers[0],
+            SERVICE, SETTINGS, SECRETS, self.call, self.store, self.public,
+            published=self.published,
             pullable=lambda reference: reference not in self.closed,
             sleep=self.sleep, clock=lambda: self.now, root=tmp_path,
         )  # fmt: skip
+
+    def published(self, url: str) -> dict[str, Any] | None:
+        if url == self.address + "now.json":
+            return self.pointers.pop(0) if self.pointers[1:] else self.pointers[0]
+        data = self.public.objects.get(url.removeprefix(self.address))
+        return json.loads(data) if data else None
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
@@ -96,6 +130,10 @@ class World:
             state = self.states.pop(0) if self.states[1:] else self.states[0]
             if state == "a dropped connection":
                 raise ConnectionResetError
+            if state == "half an answer":
+                raise http.client.IncompleteRead(b"x", 5)
+            if state == "nonsense":
+                return []
             return {"state": state}
         if route == "/images/available":
             return list(self.systems)
@@ -138,7 +176,37 @@ def _busy(world: World) -> None:
 
 
 def _published(world: World) -> None:
+    world.public.objects["now.json"] = b"{}"
+
+
+def _still_public(world: World) -> None:
     world.pointers = [{"seq": 9}]
+
+
+def _wrong_path(world: World) -> None:
+    """The server publishes, and the variable names an address that answers 404."""
+    world.server.settings = SETTINGS | {"GL_NOW_JSON": "https://cdn.example/cdn/now.json"}
+
+
+def _wrong_name(world: World) -> None:
+    world.server.settings = SETTINGS | {"GL_NOW_JSON": "https://cdn.example/new.json"}
+
+
+def _another_bucket(world: World) -> None:
+    world.address = "https://old.example/"
+
+
+def _no_such_bucket(world: World) -> None:
+    world.public.refuses = "NoSuchBucket"
+
+
+def _no_access(world: World) -> None:
+    world.public.refuses = "AccessDenied"
+
+
+def _drill(world: World) -> None:
+    drill = 'primary = "paid"\n[drill]\nnode = "paid"\nservices = ["publish"]\n'
+    world.lock.write_text(world.lock.read_text().replace('primary = "paid"\n', drill))
 
 
 def _other_system(world: World) -> None:
@@ -166,6 +234,13 @@ def _no_secret(world: World) -> None:
     [
         (_busy, "still working"),
         (_published, "published before"),
+        (_still_public, "published before"),
+        (_wrong_path, "not the public address"),
+        (_wrong_name, "does not end in /now.json"),
+        (_another_bucket, "not the public address"),
+        (_no_such_bucket, "NoSuchBucket"),
+        (_no_access, "AccessDenied"),
+        (_drill, "remove its \\[drill\\] first"),
         (_other_system, "Debian 13 is needed"),
         (_closed, "not public in GitHub's registry: worker"),
         (_no_release, "merge the release pull request first"),
@@ -179,6 +254,7 @@ def test_it_erases_nothing_when_something_is_not_ready(world: World, change: Any
         world.server.rebuild()
     assert world.posts == [] and world.store.uploaded == []
     assert set(world.store.objects) == {"p1/x"}  # not even what a killed run left
+    assert set(world.public.objects) <= {"now.json"}
 
 
 def test_a_lost_answer_is_never_sent_again(world: World) -> None:
@@ -199,10 +275,13 @@ def test_a_failed_installation_ends_the_run(world: World, state: str) -> None:
 
 def test_a_dropped_connection_does_not_end_a_wait(world: World) -> None:
     # Ending here would delete the bundle while the server may still need it.
-    world.states = ["doing", "a dropped connection", "done"]
+    world.states = ["doing", "a dropped connection", "half an answer", "nonsense", "done"]
     answers: list[Any] = [None, Unclear("the public pointer answers HTTP 503"), None, {"seq": 1}]
+    of_the_bucket = world.published
 
     def published(url: str) -> dict[str, Any] | None:
+        if not url.endswith("/now.json"):
+            return of_the_bucket(url)
         answer = answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -237,6 +316,35 @@ def test_a_pointer_that_cannot_be_read_is_not_an_absent_one(
     monkeypatch.setattr("urllib.request.urlopen", answer(403))
     with pytest.raises(Stop, match="HTTP 403"):
         rebuild.published("https://cdn.example/now.json")
+
+
+def test_an_answer_that_breaks_off_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    def urlopen(request: Any, timeout: float) -> Any:
+        raise http.client.IncompleteRead(b"x", 5)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    with pytest.raises(Unclear):
+        rebuild.published("https://cdn.example/now.json")
+    assert not rebuild.pullable("ghcr.io/globalens/worker@sha256:0")
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (ClientError({"Error": {"Code": "AccessDenied", "Message": "private"}}, "List"),
+         "rebuild: R2 refuses: AccessDenied\n"),
+        (ValueError("private"), "rebuild: stopped by an unexpected ValueError\n"),
+    ],
+)  # fmt: skip
+def test_whatever_goes_wrong_ends_in_one_sentence_without_details(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Any, said: str
+) -> None:
+    def broken(environ: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(rebuild, "bundle_store", broken)
+    assert rebuild.main(["clear"]) == 1
+    assert capsys.readouterr().out == said
 
 
 def test_requests_to_ovh_are_signed_as_its_client_does(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -299,7 +407,7 @@ def test_the_settings_come_from_the_protected_environment_and_missing_ones_are_n
 def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())
     job = workflow["jobs"]["rebuild"]
-    assert job["environment"] == {"name": "production"}
+    assert job["environment"] == {"name": "server"}
     install, tidy = job["steps"][-2:]
     env = cast("dict[str, str]", install["env"])
     for name in BUNDLE_SECRETS:
@@ -309,3 +417,49 @@ def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> 
     assert json.dumps(job["steps"][:-2]).count("secrets.") == 0
     assert tidy["if"] == "always()" and "server clear" in tidy["run"]
     assert set(tidy["env"]) == {"BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET", "GL_R2_ACCOUNT_ID"}
+
+
+GOOD = {
+    "SWITCH": "on",
+    "CONFIRM": "erase the server",
+    "GITHUB_REF": "refs/heads/main",
+    "GITHUB_REPOSITORY": "globalens/GlobaLens",
+    "GITHUB_RUN_ATTEMPT": "1",
+    "REVIEWERS": "1",
+}
+
+
+@pytest.mark.parametrize(
+    ("wrong", "why"),
+    [
+        ({}, ""),
+        ({"SWITCH": ""}, "SERVER to on"),
+        ({"CONFIRM": "yes"}, "the words"),
+        ({"GITHUB_REF": "refs/heads/other"}, "main branch"),
+        ({"GITHUB_RUN_ATTEMPT": "2"}, "start a new run"),
+        ({"REVIEWERS": "0"}, "required reviewer"),
+        ({"REVIEWERS": ""}, "required reviewer"),  # no such environment, or no answer
+    ],
+)
+def test_a_rebuild_starts_only_once_from_main_and_behind_a_reviewer(
+    tmp_path: Path, wrong: dict[str, str], why: str
+) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())["jobs"]
+    (tmp_path / "gh").write_text(
+        '#!/bin/sh\n[ "$2" = repos/globalens/GlobaLens/environments/server ] || exit 9\n'
+        '[ -n "$REVIEWERS" ] || exit 1\necho "$REVIEWERS"\n'
+    )
+    (tmp_path / "gh").chmod(0o755)
+    output = tmp_path / "output"
+    output.touch()
+    done = subprocess.run(
+        ["bash", "-e", "-c", jobs["ready"]["steps"][-1]["run"]],
+        env=GOOD | wrong | {"GITHUB_OUTPUT": str(output), "PATH": f"{tmp_path}:{os.defpath}"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert output.read_text() == ("" if why else "go=true\n")
+    assert why in done.stdout
+    # "Re-run failed jobs" does not ask `ready` again.
+    assert "github.run_attempt == 1" in jobs["rebuild"]["if"]

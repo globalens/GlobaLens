@@ -18,7 +18,7 @@ variable "state_passphrase" {
 }
 
 variable "ovh_service_name" {
-  description = "The server's name at OVH, such as vps-1a2b3c4d.vps.ovh.us. Its address follows from it, so it is a secret of the environment `production` and is not committed."
+  description = "The server's name at OVH, such as vps-1a2b3c4d.vps.ovh.us. Its address follows from it, so it is a secret and is not committed."
   type        = string
 
   validation {
