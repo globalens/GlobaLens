@@ -142,8 +142,8 @@ def test_a_failed_check_puts_the_version_before_back_up_and_checks_it(tmp_path: 
 
 
 def test_a_failed_return_says_what_is_still_live(tmp_path: Path) -> None:
-    for trouble in ({"live": "good", "rollback": 1}, {"live": "bad"}):
-        done = go_back(tmp_path, **trouble)
+    for live, rollback in (("good", 1), ("bad", 0)):
+        done = go_back(tmp_path, live=live, rollback=rollback)
         assert done.code == 1 and "::error" in done.out
         assert "STILL LIVE" in done.out and "is back" not in done.out
     done = go_back(tmp_path, before="", live="bad")

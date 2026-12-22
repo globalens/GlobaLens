@@ -86,8 +86,9 @@ def is_closed(number: str) -> bool:
 
 
 def sweep() -> None:
-    scripts, _ = call("GET", "")
-    pages = [match for script in scripts or [] if (match := PAGE.fullmatch(script["id"]))]
+    answer, _ = call("GET", "")
+    scripts: list[dict[str, str]] = answer or []
+    pages = [match for script in scripts if (match := PAGE.fullmatch(script["id"]))]
     trouble: list[str] = []
     for page in pages:
         try:

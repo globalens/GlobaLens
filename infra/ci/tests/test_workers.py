@@ -9,6 +9,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -100,7 +101,8 @@ def test_a_preview_is_deleted_and_nothing_else_can_be(
 def test_only_a_clear_answer_counts_as_already_gone(tmp_path: Path, cloudflare: Cloudflare) -> None:
     done = run(tmp_path, cloudflare, "delete", "globalens-preview")
     assert (done.returncode, done.stdout) == (0, "There was no globalens-preview.\n")
-    for answer in (DENIED, (404, "<html>"), (500, {"success": False, "errors": []}), (200, "{}")):
+    broken: tuple[int, Any] = (500, {"success": False, "errors": []})
+    for answer in (DENIED, (404, "<html>"), broken, (200, "{}")):
         cloudflare.answer = answer
         done = run(tmp_path, cloudflare, "delete", "globalens-preview")
         assert done.returncode == 1 and "::error" in done.stdout

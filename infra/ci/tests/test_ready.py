@@ -143,7 +143,7 @@ def test_a_run_without_the_switch_or_the_protection_is_a_notice(look: Look, tmp_
 
 def test_a_bot_gets_no_page(tmp_path: Path) -> None:
     for who in ("AUTHOR", "SENDER"):
-        assert LOOKS["page, build"].run(tmp_path, **{who: "Bot"}).output == ""
+        assert LOOKS["page, build"].run(tmp_path, None, **{who: "Bot"}).output == ""
 
 
 def pull(**changed: Any) -> dict[str, Any]:
@@ -154,8 +154,9 @@ def test_a_page_goes_up_only_for_the_newest_commit_of_an_open_pull_request(tmp_p
     look = LOOKS["page, publish"]
     fork = {"sha": HEAD, "repo": {"full_name": "fork/r"}}
     newer = {"sha": "b" * 40, "repo": {"full_name": "o/r"}}
+    none: dict[str, Any] = {PULLS: []}
     for answers in (
-        {PULLS: []},
+        none,
         pull(state="closed"),
         pull(user={"type": "Bot"}),
         pull(head=fork),
@@ -163,11 +164,12 @@ def test_a_page_goes_up_only_for_the_newest_commit_of_an_open_pull_request(tmp_p
     ):
         assert look.run(tmp_path, answers).output == "sweep=true\n"
     # Two that share a newest commit, a run that built nothing, and files that are gone.
-    for answers in (
+    unclear: list[dict[str, Any]] = [
         {PULLS: [PULL, {**PULL, "number": 8}]},
         {BUILT: {"artifacts": []}},
         {BUILT: {"artifacts": [{"expired": True}]}},
-    ):
+    ]
+    for answers in unclear:
         done = look.run(tmp_path, answers)
         assert (done.code, done.output) == (0, "") and "::notice" in done.out
     assert look.run(tmp_path, EVENT="schedule", HEAD="", RUN="").output == "sweep=true\n"
@@ -182,7 +184,7 @@ def test_taking_the_preview_down_waits_for_no_switch_and_is_red_when_it_cannot(
     assert done.code == 0
     assert done.output == "host=globalens-preview.example.workers.dev\nremove=true\n"
     for lost in ({"ACCOUNT": ""}, {"SUBDOMAIN": ""}, {"GITHUB_REF": "refs/heads/another"}):
-        done = look.run(tmp_path, **{**down, **lost})
+        done = look.run(tmp_path, None, **{**down, **lost})
         assert (done.code, done.output) == (1, "")
         assert "::error" in done.out and "NOT taken down" in done.out
 
