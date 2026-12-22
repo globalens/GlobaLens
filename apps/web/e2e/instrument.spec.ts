@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import {expect, test, type Locator, type Page} from "@playwright/test";
+import {openAbout} from "./support";
 
 const fixture = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
 
@@ -11,7 +12,7 @@ async function serveDenseWindow(page: Page) {
 }
 
 /** Turn the globe under sixfold CPU throttling; every changed camera sample must be timed. */
-async function throttledTurns(page: Page, globe: Locator, perf: Locator, meter: Locator) {
+async function throttledTurns(page: Page, globe: Locator, perf: Locator) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", {rate:6});
   let empty = false;
@@ -20,7 +21,7 @@ async function throttledTurns(page: Page, globe: Locator, perf: Locator, meter: 
     for (let i = 0; i < 24; i++) {
       await globe.press(i % 8 < 4 ? "Shift+ArrowRight" : "Shift+ArrowLeft");
       await expect.poll(() => perf.getAttribute("data-samples").then(Number)).toBeGreaterThan(before + i);
-      empty ||= (await meter.innerText()).includes("0 city-tagged reports");
+      empty ||= await page.locator("[data-lens-readout]").getAttribute("data-counted") === "0";
     }
   } finally {
     await cdp.send("Emulation.setCPUThrottlingRate", {rate:1});
@@ -32,45 +33,44 @@ test("the ring counts the selected reports and times actual camera turns", async
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.route("**/data/now.json", route => route.fulfill({path:fixture.pathname}));
   await page.goto("/?ll=20,30&r=150");
-  const meter = page.getByRole("region", {name:"Lens readout"});
-  await expect(meter).toContainText("6 city-tagged reports");
+  const meter = page.getByRole("region", {name:"News inside the ring"});
+  await expect(meter).toContainText("6 reports");
   await expect(meter).toContainText("6 outlets");
   await expect(meter).toContainText("6 languages");
-  await expect(meter).toContainText("6 stories loaded");
   // A small window is prepared on the page; no worker starts for it.
   await expect(page.locator("[data-lens-readout]")).toHaveAttribute("data-prepared", "page");
   // Landing announces nothing until the visitor opens the panel.
   const announcement = page.locator("[data-lens-readout] [role=status]");
   await expect(announcement).toHaveText("");
   await page.keyboard.press("Shift+P");
-  const perf = page.getByRole("region", {name:"Lens timing"});
-  await expect(perf).toContainText("Camera sample to count update");
-  await expect(announcement).toHaveText("Lens timing shown");
-  // The Map key's control reflects the panel that the shortcut opened.
-  const key = page.getByText("Map key", {exact:true});
-  await key.click();
-  const toggle = page.getByRole("button", {name:"Lens timing (Shift+P)"});
+  const perf = page.getByRole("region", {name:"Speed of the numbers"});
+  await expect(perf).toContainText("From a turn of the globe to new numbers");
+  await expect(announcement).toHaveText("Speed of the numbers shown");
+  // The control in the sheet about the map reflects the panel that the shortcut opened.
+  const sheet = await openAbout(page);
+  const toggle = page.getByRole("button", {name:"How fast the numbers follow the globe"});
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  // The readout and the open Map key, which follows the ring in the map viewport.
-  const scan = await new AxeBuilder({page}).include("[data-lens-readout]").include("[data-lens-ring] ~ div details").analyze();
+  // The readout and the open sheet about the map.
+  const scan = await new AxeBuilder({page}).include("[data-lens-readout]").include("#about-map").analyze();
   expect(scan.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   await toggle.click();
   await expect(perf).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(announcement).toHaveText("Lens timing hidden");
-  await key.click();
+  await expect(announcement).toHaveText("Speed of the numbers hidden");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
   const filter = page.getByRole("combobox",{name:"Source language"});
   await filter.selectOption("en");
-  await expect(meter).toContainText("1 city-tagged report");
-  await expect(meter).toContainText("1 outlet · 1 language");
-  await expect(meter).toContainText("1 story loaded");
+  await expect(meter).toContainText("1 report");
+  await expect(meter).toContainText("1 outlet");
+  await expect(meter).toContainText("1 language");
   await filter.selectOption("");
-  await expect(meter).toContainText("6 stories loaded");
+  await expect(meter).toContainText("6 reports");
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await globe.focus();
   await globe.press("Shift+P");
   await expect(perf).toBeVisible();
-  const {empty, p95} = await throttledTurns(page, globe, perf, meter);
+  const {empty, p95} = await throttledTurns(page, globe, perf);
   expect(empty).toBe(true);
   expect(p95).toBeLessThan(16);
   await globe.press("Shift+P");
@@ -80,18 +80,19 @@ test("the ring counts the selected reports and times actual camera turns", async
 test("a window past the worker threshold prepares its outlets in the meter worker", async ({page}) => {
   await serveDenseWindow(page);
   await page.goto("/?ll=20,30&r=150");
-  const meter = page.getByRole("region", {name:"Lens readout"});
+  const meter = page.getByRole("region", {name:"News inside the ring"});
   const readout = page.locator("[data-lens-readout]");
   await expect(readout).toHaveAttribute("data-prepared", "worker");
-  await expect(meter).toContainText(/\d city-tagged reports/);
-  await expect(meter).toContainText(/\d outlets · 6 languages/);
+  await expect(meter).toContainText(/\d reports/);
+  await expect(meter).toContainText(/\d outlets/);
+  await expect(meter).toContainText("6 languages");
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await globe.focus();
   await globe.press("Shift+P");
-  const perf = page.getByRole("region", {name:"Lens timing"});
+  const perf = page.getByRole("region", {name:"Speed of the numbers"});
   await expect(perf).toBeVisible();
   // Each changed camera sample counts all 33,000 rows on the page with the worker's index.
-  const {p95} = await throttledTurns(page, globe, perf, meter);
+  const {p95} = await throttledTurns(page, globe, perf);
   expect(p95).toBeLessThan(16);
   await expect(readout).toHaveAttribute("data-prepared", "worker");
 });
@@ -107,18 +108,17 @@ test("a meter worker that never answers falls back at the deadline without timin
   });
   await serveDenseWindow(page);
   await page.goto("/?ll=20,30&r=150");
-  const meter = page.getByRole("region", {name:"Lens readout"});
+  const meter = page.getByRole("region", {name:"News inside the ring"});
   const readout = page.locator("[data-lens-readout]");
   const globe = page.getByRole("region", {name:"Interactive globe"});
-  await expect(meter).toContainText("Measuring the ring…");
   await globe.focus();
   await globe.press("Shift+P");
-  const perf = page.getByRole("region", {name:"Lens timing"});
+  const perf = page.getByRole("region", {name:"Speed of the numbers"});
   await expect(perf).toBeVisible();
   // This turn waits for preparation, so it must not enter the timing.
   await globe.press("Shift+ArrowRight");
   await expect(readout).toHaveAttribute("data-prepared", "fallback", {timeout:10_000});
-  await expect(meter).toContainText(/\d city-tagged report/);
+  await expect(meter).toContainText(/\d report/);
   await expect(perf).toHaveAttribute("data-samples", "0");
   for (let i = 0; i < 4; i++) {
     await globe.press("Shift+ArrowLeft");
@@ -139,10 +139,10 @@ for (const [width, height] of [[390, 844], [320, 568], [1280, 800], [1920, 1080]
     await page.goto("/?ll=20,30&r=32");
     const notice = page.getByText("Showing the low-detail map.", {exact:true});
     await expect(notice).toBeVisible({timeout:15_000});
-    await expect(page.getByRole("region", {name:"Lens readout"})).toContainText("6 city-tagged reports");
+    await expect(page.getByRole("region", {name:"News inside the ring"})).toContainText("6 reports");
     // The open timing panel is the tallest the readout gets.
     await page.keyboard.press("Shift+P");
-    await expect(page.getByRole("region", {name:"Lens timing"})).toBeVisible();
+    await expect(page.getByRole("region", {name:"Speed of the numbers"})).toBeVisible();
     const readout = await page.locator("[data-lens-readout]").boundingBox();
     const warning = await notice.boundingBox();
     const map = await page.getByRole("region", {name:"Interactive globe"}).boundingBox();

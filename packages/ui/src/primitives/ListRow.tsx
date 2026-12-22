@@ -1,5 +1,9 @@
+"use client";
+
+import { useId, useState } from "react";
+
 import {headlineLanguageLabel} from "../headline-language";
-import { directionOf } from "../lang";
+import { directionOf, languageName } from "../lang";
 import { copiesLabel, strings } from "../strings";
 import { readerStrings } from "../reader-strings";
 import { publisherUrl } from "../publisher-url";
@@ -29,6 +33,10 @@ export interface ListRowProps {
   mentionLabel?: boolean;
   selected?: boolean;
   distanceKm?: number | undefined;
+  /** The town the report mentions, where that is not the place in the heading. */
+  place?: string | undefined;
+  /** Languages (primary subtags) that need no label for this reader. */
+  readerLanguages?: readonly string[] | undefined;
   languages?: readonly string[] | undefined;
   gloss?: Gloss | undefined;
   onHighlight?: ((active:boolean) => void) | undefined;
@@ -40,75 +48,70 @@ export interface ListRowProps {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, place, readerLanguages, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
   const dir = directionOf(lang);
-  const distance = distanceKm === undefined ? undefined : distanceKm === 0 ? "<1 km" : "≈" + distanceKm.toLocaleString() + " km";
-  const mapLabel = <><span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}</>;
+  const [open, setOpen] = useState(false);
+  const breakdown = useId(), name = useId(), pin = useId();
+  const language = readerLanguages?.includes(lang.split("-")[0] ?? lang) ? null
+    : lang.startsWith("und-") ? headlineLanguageLabel(lang) : languageName(lang);
   const link = publisherUrl(href)?.href;
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" || lang.startsWith("und-") ? <bdi>{title}</bdi> : title;
   return (
-    <li className={styles.row} data-remote-mention={mentionLabel && distanceKm !== undefined && distanceKm > 150 || undefined} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
+    <li className={styles.row} data-remote-mention={mentionLabel && distanceKm !== undefined && distanceKm > 150 || undefined} data-first-mention={mentionLabel || undefined} data-long-lead={lead && title.length > 120 || undefined} data-map-selected={selected || undefined}
       onPointerEnter={event => {if (event.pointerType === "mouse") onHighlight?.(true);}}
       onPointerLeave={() => onHighlight?.(false)}
       onFocus={() => onHighlight?.(true)}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlight?.(false); }}>
       {mentionLabel && <span className={styles.lead}>{readerStrings.mappedMentions}</span>}
-      {lead && <span className={styles.lead}>{readerStrings.lead}</span>}
       {link ? (
-        <a className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
+        <a id={name} className={styles.title} lang={lang} dir={dir} href={link} target="_blank" rel="noopener noreferrer">
           {original}
         </a>
       ) : (
-        <span className={styles.title} lang={lang} dir={dir}>
+        <span id={name} className={styles.title} lang={lang} dir={dir}>
           {original}
         </span>
       )}
       <EnglishLine title={title} lang={lang} gloss={gloss} />
       <div className={styles.meta}>
-        <span className={styles.lang} title={lang.startsWith("und-") ? readerStrings.scriptOnly : undefined}>{headlineLanguageLabel(lang)}</span>
-        <bdi>{outlet}</bdi>
-        <bdi>
-          <Time at={at} now={now} timeZone={timeZone} />
-        </bdi>
-        {onMap ? <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.map,distance].filter(Boolean).join(" · ") + ". " + readerStrings.onMap}>
-          {mapLabel}
-        </button> : mapPending && <button className={styles.locate} type="button" disabled data-pending>{mapLabel}</button>}
-        {link && (
-          <span className={styles.out} aria-hidden="true">
-            ↗
-          </span>
-        )}
+        <p>
+          <bdi>{outlet}</bdi>
+          <bdi><Time at={at} now={now} timeZone={timeZone} /></bdi>
+          {place && <bdi>{readerStrings.mentions.replace("{place}", place)}</bdi>}
+          {language && <span title={lang.startsWith("und-") ? readerStrings.scriptOnly : undefined}>{language}</span>}
+          {copies && (copies.byOutlet ? <button type="button" className={styles.copies} aria-expanded={open} aria-controls={breakdown}
+            onClick={() => { setOpen(!open); if (!open) onCopiesOpen?.(); }}>{label}</button> : <span>{label}</span>)}
+        </p>
+        {(onMap || mapPending) && <button id={pin} aria-labelledby={`${pin} ${name}`} className={styles.locate} type="button" disabled={!onMap} data-pending={!onMap || undefined}
+          onClick={event => onMap?.(event.currentTarget)} title={readerStrings.onMap} aria-label={readerStrings.onMap}>
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 17.5s5.5-5.2 5.5-9.3a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9.3 5.5 9.3Z" /><circle cx="10" cy="8.2" r="1.9" /></svg>
+        </button>}
       </div>
-      {copies && (copies.byOutlet ? (
-        <details className={styles.disclosure} onToggle={event => {
-          if (event.currentTarget.open) onCopiesOpen?.();
-        }}>
-          <summary className={styles.copies}><span>{label}</span></summary>
-          <div className={styles.breakdown}>
-            <div>{strings.headlines.loadedCopies}</div>
-            {languages && languages.length > 1 && <p>{languages.length} {readerStrings.inLanguages} · <bdi>{languages.join(", ")}</bdi></p>}
-            <dl>
-              {copies.byOutlet.map(source => {
-                const original = source.original;
-                const href = publisherUrl(original?.href)?.href;
-                const dir = directionOf(original?.lang ?? "und");
-                return <div key={source.outlet} className={styles.source}>
-                  <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
-                  <dd>{source.count > 1 && <>{strings.headlines.matches.replace("{count}", source.count.toLocaleString())} · </>}
-                    {source.count > 1 ? strings.headlines.earliest : strings.headlines.time} <bdi>
-                    <Time at={source.firstAt} now={now} timeZone={timeZone} />
-                  </bdi>
-                    {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
-                      target="_blank" rel="noopener noreferrer">{dir === "auto" || original.lang.startsWith("und-") ? <bdi>{original.title}</bdi> : original.title}</a>}
-                    {original && original.title !== title && <EnglishLine title={original.title} lang={original.lang} gloss={original.gloss} />}
-                  </dd>
-                </div>;
-              })}
-            </dl>
-          </div>
-        </details>
-      ) : <span className={styles.copies}>{label}</span>)}
+      {copies?.byOutlet && (
+        <div id={breakdown} className={styles.breakdown} hidden={!open}>
+          <div>{strings.headlines.loadedCopies}</div>
+          {languages && languages.length > 1 && <p>{languages.length} {readerStrings.inLanguages} · <bdi>{languages.join(", ")}</bdi></p>}
+          <dl>
+            {copies.byOutlet.map(source => {
+              const original = source.original;
+              const href = publisherUrl(original?.href)?.href;
+              const dir = directionOf(original?.lang ?? "und");
+              return <div key={source.outlet} className={styles.source}>
+                <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
+                <dd>{source.count > 1 && <>{strings.headlines.matches.replace("{count}", source.count.toLocaleString())} · </>}
+                  {source.count > 1 ? strings.headlines.earliest : strings.headlines.time} <bdi>
+                  <Time at={source.firstAt} now={now} timeZone={timeZone} />
+                </bdi>
+                  {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
+                    target="_blank" rel="noopener noreferrer">{dir === "auto" || original.lang.startsWith("und-") ? <bdi>{original.title}</bdi> : original.title}</a>}
+                  {original && original.title !== title && <EnglishLine title={original.title} lang={original.lang} gloss={original.gloss} />}
+                </dd>
+              </div>;
+            })}
+          </dl>
+        </div>
+      )}
     </li>
   );
 }

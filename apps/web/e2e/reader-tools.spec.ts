@@ -1,4 +1,4 @@
-import {serveEmptyDetailTiles, withoutWebGL2} from "./support";
+import {serveEmptyDetailTiles, withoutWebGL2, openList } from "./support";
 import {readFileSync} from "node:fs";
 import {expect,test} from "@playwright/test";
 
@@ -30,10 +30,10 @@ test("a place search moves the camera and the timeline updates the shared URL", 
   await page.getByRole("button",{name:/Tokyo, Japan/}).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toMatch(/^35\./);
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
-  await expect(page.getByText("Mapped reports per hour worldwide", {exact:false})).toBeVisible();
-  await page.getByRole("combobox",{name:"Coverage window"}).selectOption("6");
+  await expect(page.getByText("Reports per hour, whole world", {exact:false})).toBeVisible();
+  await page.getByRole("combobox",{name:"How much time to show"}).selectOption("6");
   await expect(page).toHaveURL(/span=6/);
-  await page.getByRole("dialog",{name:"Explore the day"}).getByRole("button",{name:"Latest edition",exact:true}).click();
+  await page.getByRole("dialog",{name:"Explore the day"}).getByRole("button",{name:"Latest",exact:true}).click();
   await expect.poll(() => new URL(page.url()).searchParams.has("span")).toBe(false);
 });
 
@@ -60,7 +60,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   const results = page.getByRole("region",{name:"Worldwide headlines"});
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   const selected = results.getByRole("listitem").filter({hasText:"Synthetic city dispatch"});
-  const explore = selected.getByRole("button",{name:/Replay here/});
+  const explore = selected.getByRole("button",{name:/Show on the map/});
   await expect(explore.locator("time")).toContainText(/UTC/);
   await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
   const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
@@ -123,12 +123,12 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
   await expect(list.getByRole("link")).toHaveCount(2);
   const disclosure = list.locator("details");
   await expect(disclosure).toHaveCount(1);
-  await expect(list.getByRole("button",{name:/Replay here.*Near London/})).toBeVisible();
+  await expect(list.getByRole("button",{name:/Show on the map.*near London/})).toBeVisible();
   await disclosure.getByText("1 other copy").click();
   await expect(list.getByRole("link")).toHaveCount(3);
   await expect(disclosure.getByRole("link",{name:/Valley Register/})).toHaveAttribute("href","https://valleyregister.example"+path);
-  const replay = disclosure.getByRole("button",{name:/Replay here/});
-  const leadTime = list.getByRole("button",{name:/Replay here.*Near London/}).locator("time");
+  const replay = disclosure.getByRole("button",{name:/Show on the map/});
+  const leadTime = list.getByRole("button",{name:/Show on the map.*near London/}).locator("time");
   const time = await replay.locator("time").getAttribute("datetime");
   await expect(leadTime).not.toHaveAttribute("datetime",time ?? "");
   await replay.click();
@@ -224,8 +224,8 @@ test("dismissing phone Timeline restores the previous drawer and reading positio
   const pointer = new URL("./fixtures/reader-scripts/now.json",import.meta.url);
   await page.route("**/data/now.json", route => route.fulfill({path:pointer.pathname}));
   const drawer = page.locator("[data-detent]");
-  const paper = page.getByRole("complementary", {name:"In the Lens"});
-  const list = paper.getByRole("group", {name:"In the Lens", exact:true});
+  const paper = page.getByRole("complementary", {name:"News from this area"});
+  const list = paper.getByRole("group", {name:"News from this area", exact:true});
   const offset = () => list.evaluate(el => el.scrollTop);
   const timeline = page.getByRole("button", {name:"Timeline", exact:true});
   const dialog = page.getByRole("dialog");
@@ -274,16 +274,16 @@ test("Timeline never restores the old drawer over a new edition, drawer choice o
   await expect(drawer).toHaveAttribute("data-detent","full");
   await timeline.click();
   await expect(drawer).toHaveAttribute("data-detent","peek");
-  await dialog.getByRole("combobox", {name:"Coverage window"}).selectOption("6");
+  await dialog.getByRole("combobox", {name:"How much time to show"}).selectOption("6");
   await finish();
   await expect(drawer).toHaveAttribute("data-detent","peek");
   await expect(page).toHaveURL(/span=6/);
 
-  await page.getByRole("button", {name:"Read headlines",exact:true}).click();
+  await openList(page);
   await expect(drawer).toHaveAttribute("data-detent","full");
   await timeline.click();
   await expect(drawer).toHaveAttribute("data-detent","peek");
-  await page.getByRole("button", {name:/Half page.*Show more/}).press("Enter");
+  await page.getByRole("button", {name:"More news",exact:true}).press("Enter");
   await finish();
   await expect(drawer).toHaveAttribute("data-detent","half");
 
@@ -316,21 +316,21 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await page.route("**/data/now.json",route => route.fulfill({json:pointer}));
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
-  const duration = page.getByRole("combobox",{name:"Coverage window"});
+  const duration = page.getByRole("combobox",{name:"How much time to show"});
   await expect(duration).toHaveValue("24");
   await page.getByRole("button",{name:"Previous hour",exact:true}).click();
   await expect(duration).toHaveValue("24");
   await expect(page).toHaveURL(/at=2026-11-30T06/);
   const selectedRange = await page.getByRole("slider").getAttribute("aria-valuetext");
   if (!selectedRange) throw new Error("Missing replay time range");
-  const replayTag = page.getByRole("button",{name:/Clear replay and return/});
+  const replayTag = page.getByRole("button",{name:/Go back to the latest news/});
   await expect(replayTag).toContainText(selectedRange);
   await duration.selectOption("6");
   await expect(page.getByRole("dialog").locator("[data-in-window]")).toHaveCount(2);
-  await page.getByRole("button",{name:"Latest edition",exact:true}).click();
+  await page.getByRole("button",{name:"Latest",exact:true}).click();
   const drawer = page.locator("[data-detent]");
   await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
-  await page.getByRole("button",{name:"Read headlines",exact:true}).click();
+  await openList(page);
   await expect(drawer).toHaveAttribute("data-detent","full");
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await page.getByRole("button",{name:"Play the day",exact:true}).click();
@@ -360,11 +360,11 @@ test("the open timeline leaves the Lens visible while scrubbing on a phone",asyn
     expect(controls.y >= ring.y+ring.height || controls.x >= ring.x+ring.width).toBe(true);
     await expect(page.getByRole("slider")).toBeInViewport();
     if (size.height > size.width) {
-      const paper = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
+      const paper = await page.getByRole("complementary",{name:"News from this area"}).boundingBox();
       expect(paper && controls.y + controls.height <= paper.y + 1).toBe(true);
       const help = page.getByRole("dialog").locator("section > p").last();
       await expect(help).toBeInViewport({ratio:1});
-      await expect(page.getByRole("combobox",{name:"Coverage window"})).toBeInViewport({ratio:1});
+      await expect(page.getByRole("combobox",{name:"How much time to show"})).toBeInViewport({ratio:1});
     }
   }
 });
@@ -434,7 +434,7 @@ test("a place search leaves the opening newspaper behind it and Forward restores
 test("place history keeps the preceding language, topic, drawer and shared aperture", async ({page}) => {
   await serveEmptyDetailTiles(page);
   await page.goto("/?ll=20,30&r=35&lang=es&q=dispatch&drawer=half#reader");
-  const region = page.getByRole("region",{name:"Headlines in the Lens"});
+  const region = page.getByRole("region",{name:"Headlines from this area"});
   await expect(region).toHaveAttribute("data-language","es");
   const before = page.url();
   await page.getByRole("button",{name:"Search",exact:true}).click();
@@ -462,8 +462,9 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
   await page.getByRole("searchbox").fill("Tokyo");
   await page.getByRole("button",{name:"Tokyo, Japan",exact:true}).first().click();
   await expect(page.getByRole("heading",{name:"Tokyo, Japan",exact:true})).toBeVisible();
-  const radius = page.getByLabel("Lens radius");
-  const original = await radius.innerText();
+  const radius = page.getByLabel("Reach of the ring");
+  const original = await radius.textContent() ?? "";
+  expect(original).toBe("within 150 km");
   const recorded = Number(new URL(page.url()).searchParams.get("r"));
   expect(recorded).toBe(150);
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
@@ -472,7 +473,7 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
   await page.getByRole("button",{name:"Zoom in",exact:true}).focus();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await page.getByRole("button",{name: "More news", exact: true}).click();
   await expect(page.locator('[data-detent="half"]')).toBeVisible();
   await page.getByRole("button",{name:"Share",exact:true}).click();
   const shared = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
@@ -495,7 +496,7 @@ test("phone map pins keep their location note visible when the newspaper expands
   await page.getByRole("button",{name:/Show on map/}).first().click();
   const card = page.getByRole("complementary",{name:"Place tagged by GDELT"});
   await expect(card.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
-  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await page.getByRole("button",{name: "More news", exact: true}).click();
   await expect(page.locator('[data-detent="half"]')).toBeVisible();
   await expect(card.getByText("The report may only mention this place.")).toBeInViewport({ratio:1});
 });

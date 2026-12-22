@@ -9,6 +9,7 @@ import { languageIndex, SHORTCUT_TAGS } from "../globe/view-state";
 import { globeClocks } from "./clocks";
 import type { PanelBlock } from "./state";
 import { CoverageWarning, StateBlocks } from "./states";
+import paper from "./paper.module.css";
 import styles from "./shell.module.css";
 
 const options = SHORTCUT_TAGS.map(tag => ({ tag, index: languageIndex(tag) as number }));
@@ -87,13 +88,13 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
   // moved down for it until the data arrived.
   const plainAge = !noticeText && !cached && !dateLabel;
   return (
-    <header ref={ref} className={styles.topBar}>
-      <Link href="/" className={styles.brand} aria-label={strings.brand.home} onClick={event => {
+    <header ref={ref} className={`${paper.topBar} ${styles.topBar}`}>
+      <Link href="/" className={paper.brand} aria-label={strings.brand.home} onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         goHome();
       }}>
-        <span className={styles.brandMark} aria-hidden="true" />
+        <span className={paper.brandMark} aria-hidden="true" />
         <span>{strings.brand.name}</span>
       </Link>
       {children}
@@ -110,7 +111,7 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
             : dateLabel && <span className={styles.archive} aria-hidden="true">{savedView ? copy.savedShort : readerStrings.archive} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
           <span className={plainAge ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
-          {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes}m`}</span>}
+          {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes} min old`}</span>}
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}
@@ -121,7 +122,7 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
           </time></p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} onLatest={onLatest} />}
           {coverageFailed && <CoverageWarning cached atLimit={coverage.atLimit} announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
-          {!day && <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>}
+          {!day && <p>{copy.typical.replace("{lag}", clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated)}</p>}
           {replay && doc ? <p><strong>{readerStrings.replayFilter}</strong> · {collectionRange(coverage.selection,lastDataTime(doc),coverage.hours[0])}. {readerStrings.collectedHelp}</p>
             : <p>{day ? copy.savedClockHelp : copy.clockHelp}</p>}
         </div>

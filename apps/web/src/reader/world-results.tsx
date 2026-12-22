@@ -1,7 +1,8 @@
-import {EnglishLine,headlineLanguage,directionOf,langByIndex,readerStrings as copy} from "@globalens/ui";
-import {useEffect,useRef,useState,type Ref} from "react";
+import {EnglishLine,headlineLanguage,directionOf,langByIndex,interpolate,readerStrings as copy,strings} from "@globalens/ui";
+import {useEffect,useRef,useState,type ReactNode,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
-import {nearbyCity} from "../globe/places";
+import {readableKm} from "../globe/geometry";
+import {NEAR_KM,nearestCity} from "../globe/places";
 import {storyCollectionHour} from "./edition";
 import type {WorldSearchReturn} from "./world-history";
 import {groupWorldHits,searchWorld,type WorldHit} from "./world-search";
@@ -17,11 +18,9 @@ function WorldResult({row, focus, replay}: {
 }) {
   const lang = headlineLanguage(row.title, langByIndex(row.language)?.tag ?? "und");
   const dir = directionOf(lang);
-  const city = nearbyCity(row.longitude,row.latitude,60);
-  const destination = city ? copy.nearbyReplay + " " + city.name : [
-    Math.abs(row.latitude).toFixed(1) + (row.latitude < 0 ? "° S" : "° N"),
-    Math.abs(row.longitude).toFixed(1) + (row.longitude < 0 ? "° W" : "° E"),
-  ].join(", ");
+  const city = nearestCity(row.longitude,row.latitude);
+  const destination = city.km <= NEAR_KM ? copy.nearbyReplay + " " + city.name
+    : strings.globe.farPlace.replace("{distance}",readableKm(city.km)).replace("{place}",city.name);
   const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row.title}</bdi> : row.title;
   const hour = new Date(storyCollectionHour(row.iv));
   const iso = hour.toISOString();
@@ -64,7 +63,8 @@ export function WorldResults({root,query,input,position,done}:{
     button.focus({preventScroll:true});
     dialog.scrollTop = position.top;
   },[groups,position]);
-  if (failed || !groups?.length) return <p role="status">{failed ? copy.worldError : groups ? copy.worldEmpty : copy.searching}</p>;
+  if (failed || !groups?.length) return <p role="status">{failed ? copy.worldError : groups
+    ? interpolate<ReactNode>(copy.worldEmpty,{topic:<bdi key="topic">{query}</bdi>}) : copy.searching}</p>;
   const results = groups;
   function replay(row:WorldHit, button:HTMLButtonElement) {
     lastExplored = {root,query,groups:results};

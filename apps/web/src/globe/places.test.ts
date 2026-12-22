@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
-import { nearestPlace, searchPlaces, zoneAnchor, nearbyCity } from "./places";
+import { distanceKm, nearestCity, nearestPlace, searchPlaces, zoneAnchor, nearbyCity } from "./places";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 import index from "./place-index.json";
 
@@ -185,4 +185,12 @@ test("each script's file has one row per city and stays small", () => {
     expect(read(script), script).toHaveLength(index.name.length);
     expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(28_000);
   }
+});
+
+test("every point on the map has a nearest city and the distance to it", () => {
+  expect(nearestCity(-0.12, 51.5)).toMatchObject({ city: "London" });
+  expect(nearestCity(-0.12, 51.5).km).toBeLessThan(5);
+  expect(nearestCity(-130.08, -25.07).km).toBeGreaterThan(1000);
+  expect(distanceKm(0, 0, 180, 0)).toBeCloseTo(Math.PI * 6371, 0);
+  expect(distanceKm(179.5, 0, -179.5, 0)).toBeCloseTo(111.2, 0);
 });

@@ -4,7 +4,7 @@ import { copiesLabel, interpolate, staleCopy, strings } from "./strings";
 
 describe("the UI strings module", () => {
   test("the reader explains empty, retry, static and late states", () => {
-    expect(strings.states.empty).toBe("No located coverage here in 24 h.");
+    expect(strings.states.empty).toBe("No news from here in the last 24 hours.");
     expect(strings.states.failed).toBe("Couldn’t load the latest data.");
     expect(strings.states.retry).toBe("Retry");
     expect(strings.states.noWebgl).toBe("This browser can show the globe as a still image.");
@@ -20,8 +20,10 @@ describe("the UI strings module", () => {
   });
 
   test("copies", () => {
-    expect(copiesLabel(11, 4)).toBe("+11 copies · 4 outlets");
-    expect(copiesLabel(1, 1)).toBe("+1 copy · 1 outlet");
+    expect(copiesLabel(11, 4)).toBe("4 outlets");
+    expect(copiesLabel(1, 1)).toBe("ran it 2 times");
+    // Others ran it too, without a name, so one outlet did not run them all.
+    expect(copiesLabel(2, 1, true)).toBe("1 named outlet");
   });
 
   test("interpolate splits a template around its placeholders", () => {

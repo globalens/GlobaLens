@@ -6,8 +6,8 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   const globe = page.getByRole("region", {name:"Interactive globe"});
   const headline = page.getByRole("link", {name:"Synthetic city dispatch"});
   await expect(headline).toBeAttached();
-  const meter = page.getByRole("region",{name:"Lens readout"});
-  await expect(meter).toContainText("1 story loaded");
+  const meter = page.getByRole("region",{name:"News inside the ring"});
+  await expect(meter).toContainText("1 headline with this topic");
   await expect(meter).toContainText("2 outlets");
   const centrePixels = async () => {
     const box = await globe.boundingBox();
@@ -27,7 +27,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   // "patch" occurs within the displayed word "dispatch" only.
   await field.fill("patch");
   await field.press("Enter");
-  await expect(page.getByText("No matching headlines in this area.")).toBeAttached();
+  await expect(page.getByText("No headlines with “patch” here.")).toBeAttached();
   await expect(card).toHaveCount(0);
   await expect.poll(centrePixels).toBe(0);
   await globe.hover();
@@ -45,7 +45,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
 test("failed title loads have no topic marks, and retry and language changes update the visible point", async ({page}) => {
   await page.route("**/titles/*.arrow",route => route.abort());
   await page.goto("/?ll=20,30&z=4&q=dispatch");
-  const section = page.getByRole("region", {name:"Headlines in the Lens"});
+  const section = page.getByRole("region", {name:"Headlines from this area"});
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await expect(globe).toBeVisible({timeout:15_000});
   const box = await globe.boundingBox();
@@ -67,7 +67,7 @@ test("failed title loads have no topic marks, and retry and language changes upd
 
 test("a restored location and historical hour clear the preceding topic pin", async ({page}) => {
   await page.goto("/?ll=20,30&z=4&q=dispatch");
-  const section = page.getByRole("region", {name:"Headlines in the Lens"});
+  const section = page.getByRole("region", {name:"Headlines from this area"});
   const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
   const pin = section.getByRole("button", {name:/Show on map/}).first();
   await expect(pin).toBeAttached();
@@ -87,7 +87,7 @@ test("a restored location and historical hour clear the preceding topic pin", as
       await expect(card.getByRole("link")).toBeAttached();
     } else {
       await expect(card).toHaveCount(0);
-      await expect(section.getByText("No matching headlines in this area.")).toBeAttached();
+      await expect(section.getByText(/^No headlines with “dispatch” here( yet)?\.$/)).toBeAttached();
       await expect(pin).toHaveCount(0);
     }
   }

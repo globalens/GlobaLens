@@ -1,25 +1,6 @@
-/* The masthead and the newspaper beneath the map share one paper palette. */
-.topBar {
-  position: fixed; inset: 0 0 auto; z-index: 5;
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px clamp(12px, 2vw, 28px);
-  min-height: var(--layout-top-bar);
-  padding: max(4px, env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 4px max(16px,env(safe-area-inset-left));
-  border-block-end: 1px solid #a9b6a5; background: #e6ecde; color: #1a3229;
-}
-.brand {
-  display: inline-flex; align-items: center; gap: 8px; min-height: var(--layout-target-min);
-  color: inherit; font: 560 26px/1 var(--font-chrome); letter-spacing: -.06em; text-decoration: none;
-}
-.brandMark { position: relative; width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; }
-.brandMark::before {
-  content: ""; position: absolute; inset: 8px 0 auto;
-  border-block-start: 1px solid currentColor; transform: rotate(-12deg);
-}
-.brandMark::after {
-  content: ""; position: absolute; inset: 3px 6px;
-  border: 1px solid currentColor; border-radius: 50%; transform: rotate(26deg);
-}
-.topBar > a:focus-visible, .topBar > nav > button:focus-visible, .clocks summary:focus-visible { outline-color: #315b32; }
+/* The chrome around the globe. The masthead and the paper colours it shares with every page are in paper.module.css. */
+.topBar { position: fixed; inset: 0 0 auto; }
+.clocks summary:focus-visible { outline-color: #315b32; }
 .clocks { position: relative; min-width: 0; max-width: 100%; margin-inline-start: auto; }
 .clocks summary { list-style: none; cursor: pointer; border-radius: 4px; }
 .clocks summary::-webkit-details-marker { display:none; }
@@ -54,20 +35,6 @@
 
 
 .panel {
-  --color-text-1: #192822;
-  --color-text-2: #37483e;
-  --color-text-3: #546356;
-  --color-divider: #c8cebd;
-  --color-border-subtle: #c6cfbc;
-  --color-border-strong: #a1ad98;
-  --color-border-control: #71816e;
-  --color-surface-1: #f3f4ea;
-  --color-surface-2: #e5eadc;
-  --color-surface-3: #d8e1cf;
-  --color-lens-300: #38591b;
-  --color-lens-500: #355615;
-  --color-lens-700: #536b34;
-  --color-warning: #6e4516;
   position: fixed; inset: auto 0 0; z-index: 4;
   width: 100%; height: var(--gl-inset-bottom);
   border-block-start: 3px solid #516b53;
@@ -75,18 +42,33 @@
 }
 .panel > header { background: var(--color-surface-2); }
 .panelHeading { position: relative; min-width: 0; overflow-wrap: anywhere; }
-.eyebrow { margin: 0; font: var(--type-micro); color: var(--color-text-3); text-transform: uppercase; letter-spacing: .12em; }
-.place { margin: 6px 0 4px; color: var(--color-text-1); font: italic 470 clamp(28px, 3.1vw, 50px)/1.04 var(--font-chrome); letter-spacing: -.045em; }
-.radius { margin: 0; font: var(--type-caption); color: var(--color-text-2); }
-.grab { display:none; }
-.scanning { color: var(--color-text-2); margin-inline-start: 8px; }
-.frozen { opacity: .72; }
-.languages { display:inline-flex; max-inline-size: 100%; min-width: 0; }
-.languages select {
-  max-inline-size: 100%; inline-size: 10em; min-height: 32px; padding-inline: 7px 3px;
-  border: 1px solid var(--color-border-control); border-radius: 4px;
-  color: var(--color-text-2); background: var(--color-surface-1); font: var(--type-caption); cursor: pointer;
+.reach { margin: 0; font: var(--type-caption); color: var(--color-text-2); }
+.place { margin: 3px 0 0; color: var(--color-text-1); font: italic 470 clamp(28px, 3.1vw, 50px)/1.04 var(--font-chrome); letter-spacing: -.045em; }
+.country, .comma { font: 450 max(.5em, 14px)/1 var(--font-chrome); letter-spacing: 0; color: var(--color-text-2); }
+/* Beside the list on a tablet the heading is narrow, so the country takes its own line. */
+@media (min-width:768px) {
+  .country { display: block; margin: 5px 0 0; font-size: 16px; line-height: 1.2; }
+  .comma { display: none; }
 }
+@container newspaper (min-width: 0px) {
+  .country { display: inline; margin: 0; font-size: max(.5em, 14px); line-height: 1; }
+  .comma { display: inline; margin-inline-start: .14em; }
+}
+.grab { display:none; }
+.frozen { opacity: .72; }
+.languages { position: relative; display:inline-flex; max-inline-size: 100%; min-width: 0; color: var(--color-text-2); }
+.languages select {
+  appearance: none; max-inline-size: 100%; inline-size: 10em; min-height: 32px; padding: 0 18px 0 0;
+  border: 0; border-radius: 4px; color: inherit; background: transparent; font: var(--type-caption); text-overflow: ellipsis; cursor: pointer;
+}
+@supports (field-sizing: content) { .languages select { field-sizing: content; inline-size: auto; max-inline-size: 12em; } }
+/* Its own arrow, so that the words begin and end where the heading does. */
+.languages::after {
+  content: ""; position: absolute; inset-inline-end: 3px; inset-block-start: calc(50% - 5px); width: 6px; height: 6px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; pointer-events: none;
+}
+.languages:hover { color: var(--color-text-1); }
+.languages select option { background: var(--color-surface-1); }
 @media (min-width:768px) {
   .panel {
     display: grid; grid-template-columns: clamp(180px, 22%, 350px) minmax(0,1fr);
@@ -98,17 +80,10 @@
     border-block-end: 0;
   }
   .panel > [role="group"] { min-width: 0; overflow: visible; }
-  .languages { margin-block-start: 14px; }
+  .languages { margin: 14px 0 0; }
 }
 
 @media (max-width:767px) {
-  .topBar {
-    gap: 2px 7px; padding-inline: max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));
-    min-height: calc(var(--layout-top-bar) + env(safe-area-inset-top));
-  }
-  .brand { gap: 5px; font-size: 22px; }
-  .brandMark { height: 17px; width: 17px; }
-  .brandMark::after { inset: 2px 5px; }
   .clocks summary > span { padding: 3px; border-color: transparent; gap: 4px; font-size: 11px; }
   .clocks summary [data-tone="warning"] { border-color: transparent; }
   .clockWarning { display: block; line-height: 1.05; }
@@ -116,19 +91,14 @@
   .panel { overflow: hidden; transition: height var(--motion-sheet) var(--ease-out); }
   .panel > header {
     position: relative; display: grid; grid-template-columns: minmax(0,1fr) auto;
-    gap: 0 8px; align-items: end; padding: 0 14px 8px;
+    gap: 0 8px; align-items: end; padding: 0 14px 6px;
   }
-  .panelHeading { position: static; padding-block-start: 13px; }
-  .place { margin: 3px 0; font-size: clamp(21px, 5.4vw, 31px); }
-  .eyebrow { font-size: 10px; line-height: 12px; }
+  .panelHeading { position: static; padding-block-start: 15px; }
+  .reach { min-height: 18px; }
   .grab { display: block; touch-action: none; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .grabBar { position: absolute; top: 4px; left: calc(50% - 16px); width: 32px; height: 3px; border-radius: 2px; background:#6f826f; }
-  .detentAction { position: absolute; top: 9px; inset-inline-end: 15px; color: var(--color-text-2); font: var(--type-caption); }
+  .detentAction { position: absolute; top: 15px; inset-inline-end: 15px; color: var(--color-text-1); font: var(--type-caption); font-weight: 600; }
   .panel .languages { position: relative; z-index: 1; }
-  .languages select { inline-size: 9em; }
-  .panel > footer { display: block; padding: 6px 14px max(6px, env(safe-area-inset-bottom)); background: var(--color-surface-2); }
-  .panel .attribution { padding:0; text-align:start; background: none; font:var(--type-caption); color:var(--color-text-2); }
-  .panel .attribution a { display:inline-block; min-height:var(--layout-target-min); align-content:center; }
   .panel[data-scroll-reader] { display: block; overflow-y: auto; }
   .panel[data-scroll-reader] > [role="group"] { overflow: visible; }
 }
@@ -200,44 +170,23 @@
   height: 9px;
 }
 
-/* Credits on the map. */
-.attribution {
-  grid-area: credits;
-  justify-self: end;
-  max-inline-size: 100%;
-  text-align: end;
-  margin: 0;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: rgb(7 10 16 / 80%);
-  font: 450 11px/14px var(--font-ui);
-  color: var(--color-text-3);
-  pointer-events: auto;
+/* Below the last headline: the other pages, and who made the data. */
+.end {
+  display: grid; gap: 4px; margin: 0; padding: 20px 14px max(28px, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--color-divider); color: var(--color-text-2); font: var(--type-caption);
 }
-
-.attribution a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.attribution a:hover {
-  color: var(--color-text-2);
-  text-decoration: underline;
-}
+@media (min-width: 768px) { .end { padding-inline: 22px; } }
+@container newspaper (min-width: 0px) { .end { padding-inline: clamp(20px, 1.6vw, 40px); } }
+.end nav { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.end nav:first-child { column-gap: 20px; font: var(--type-ui); }
+.end a { color: inherit; min-height: var(--layout-target-min); align-content: center; text-underline-offset: 3px; text-decoration-color: var(--color-border-strong); }
+.end a:hover { color: var(--color-text-1); text-decoration-color: currentColor; }
 
 @media (max-width:767px) {
   .clocks[data-archive] .clockWarning {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
   }
   .clocks[data-archive] summary > span { white-space:nowrap; }
-}
-@media (max-width:480px) {
-  .topBar { column-gap: 5px; }
-  .brand { font-size: 1.25rem; }
-}
-@media (max-width:359px) {
-  .topBar { gap:2px 4px; }
-  .brandMark { display:none; }
 }
 .shortAge {display:none;}
 @media (max-width:767px) {
@@ -254,38 +203,35 @@
     border-block-end:1px solid var(--color-border-subtle);
   }
   .panelHeading {padding:0;}
-  .place {font-size:24px;line-height:1.08;margin:3px 0;}
   .panel .languages {margin:4px 0 0;}
   .panel > [role=group] {overflow:visible;}
   .grab {display:none;}
 }
 .archive { display:none; }
-@media (max-width:767px) { .archive {display:inline;} }
+/* Where even the brand is small, the date alone says how old the news is, and the bar keeps to one line. */
+@media (min-width:360px) and (max-width:767px) { .archive {display:inline;} }
 
-/* The place name sits above the headlines here. It changes when the map has loaded and whenever the
-   map moves, so it always keeps room for two lines: otherwise the list moves under a finger. */
+/* The place name sits above the headlines here and changes with every move of the map. It always
+   takes the same room, so the list never moves under a finger: the town on one line, sized to fit
+   (a very long one on two small lines), and its country below it. Nothing is ever cut. */
 @media (max-width:767px), (min-width:560px) and (max-height:500px) and (orientation:landscape) {
-  .place {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-    /* Room for descenders inside the clipped box, taken back from the margin. */
-    margin-block: calc(3px - .1em); padding-block: .1em; min-block-size: calc(2lh + .2em);
-  }
-  [data-detent="full"] .place { -webkit-line-clamp: none; }
+  .place { --room: calc(100vw - 142px); min-height: 52px; margin: 0; }
+  .town { display: block; height: 34px; align-content: end; line-height: 1.08; font-size: clamp(15px, calc(var(--room) / (var(--letters, 1) * .47)), 30px); }
+  .country { display: block; margin: 0; font-size: 14px; line-height: 18px; }
+  .comma { display: none; }
 }
+@media (min-width:560px) and (max-height:500px) and (orientation:landscape) { .place { --room: calc(var(--gl-landscape-sheet) - 40px); } }
+@media (max-width:359px) { .country { font-size: 13px; } }
 
-.backToMap, .readHeadlines { display:none; }
+.backToMap { display:none; }
 @media (max-width:767px) and (orientation:portrait) {
-  .backToMap, .readHeadlines { display:block; position:absolute; z-index:1; inset-block-start:0; inset-inline-start:0; min-height:var(--layout-target-min);
-    padding:2px 14px 0; border:0; background:transparent; color:var(--color-text-2);
-    font:var(--type-caption); cursor:pointer; }
-  .readHeadlines { font-weight:600; }
-  .readHeadlines:focus-visible { outline:2px solid var(--color-lens-500); outline-offset:-3px; }
-  .panelHeading:has(.backToMap, .readHeadlines) .eyebrow { visibility:hidden; }
-  .panelHeading:has(.readHeadlines) .scanning { visibility:visible; position:absolute;
-    inset-block-start:9px; inset-inline-start:50%; margin:0; translate:-50% 0; }
+  .backToMap { display:block; position:absolute; z-index:1; inset-block-start:8px; inset-inline-end:100px; min-height:32px;
+    padding:0 8px; border:0; background:transparent; color:var(--color-text-2);
+    font:var(--type-caption); font-weight:600; cursor:pointer; }
+  .backToMap:focus-visible { outline:2px solid var(--color-lens-500); outline-offset:-3px; }
 }
 
-@media (min-width: 1180px) and (min-aspect-ratio: 7/4) and (min-height: 501px) {
+@media (min-width: 1180px) and (min-aspect-ratio: 16/10) and (min-height: 501px) {
   .panel {
     inset: var(--gl-inset-top) 0 0 auto;
     width: var(--gl-inset-right);
@@ -302,10 +248,10 @@
     justify-content: space-between;
     gap: 16px;
     min-height: 0;
-    padding: clamp(16px, 1.25vw, 32px);
+    padding: clamp(14px, 1.1vw, 28px) clamp(20px, 1.6vw, 40px);
     border-inline-end: 0;
-    border-block-end: 3px double var(--color-border-strong);
+    border-block-end: 1px solid var(--color-border-strong);
   }
-  .place { font-size: clamp(28px, 2.45vw, 54px); text-wrap: balance; }
+  .place { font-size: clamp(32px, 2.6vw, 54px); text-wrap: balance; }
   .languages { flex: none; margin: 0; }
 }

@@ -23,11 +23,11 @@ test("a saved day never speaks of the latest news or of how late it runs", () =>
   expect(saved).toContain("Saved day, not live 10 Nov 2026");
   expect(saved).toContain("It does not update.");
   expect(saved).toContain("2026-11-10 23:45");
-  expect(saved).not.toMatch(/latest|crawl lag/i);
+  expect(saved).not.toMatch(/latest|shows up here/i);
 });
 
 test("the live site still says both", () => {
-  expect(text(null)).toMatch(/Typical crawl lag.*latest news/);
+  expect(text(null)).toMatch(/Most news shows up here .* after it is published.*latest it has/);
 });
 
 test("a shared link is a saved view on the live site, and changes nothing on a saved day", () => {

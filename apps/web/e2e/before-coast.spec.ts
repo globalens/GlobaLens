@@ -32,26 +32,26 @@ for (const {name, center, lang, result} of cases) {
       await page.route("**/data/" + manifest, route => route.fulfill({contentType: "application/json", body}));
     }
     const original = page.getByRole("link", {name: "Synthetic city dispatch"});
-    const empty = page.getByText("No city headlines in this view.", {exact: true});
+    const empty = page.getByText("No headlines from here in this period.", {exact: true});
     const map = page.getByRole("region", {name: "Interactive globe"});
-    const country = page.getByRole("button", {name: /Country-level coverage/});
+    const country = page.getByRole("button", {name: /Country/});
     try {
       await page.goto(`/?ll=${center}&z=4.5&lang=${lang}`);
       if (result === "original") await expect(original).toBeVisible({timeout: 15_000});
       if (result === "empty" || result === "country") await expect(empty).toBeVisible({timeout: 15_000});
       if (result === "limited") {
-        await expect(page.getByText("No local headlines here in the reports loaded so far.")).toBeVisible({timeout: 15_000});
+        await expect(page.getByText("No headlines from here among the reports loaded so far.")).toBeVisible({timeout: 15_000});
         await expect(empty).toHaveCount(0);
       }
       if (result === "unknown") {
-        await expect(page.getByText("Couldn’t load coverage for this window.")).toBeVisible({timeout: 15_000});
+        await expect(page.getByText("Couldn’t load the news for this time.")).toBeVisible({timeout: 15_000});
         await expect(empty).toHaveCount(0);
       }
       await expect(original).toHaveCount(result === "original" ? 1 : 0);
-      await expect(page.getByText("No located coverage here in 24 h.")).toHaveCount(0);
+      await expect(page.getByText("No news from here in the last 24 hours.")).toHaveCount(0);
       await expect(country).toHaveCount(0);
       await expect(map).toHaveCount(0);
-      await expect(page.getByLabel("Lens radius")).toHaveCount(0);
+      await expect(page.getByLabel("Reach of the ring")).toHaveCount(0);
       await expect(page.getByRole("link", {name: "Protomaps"})).toHaveCount(0);
       await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "1");
     } finally {

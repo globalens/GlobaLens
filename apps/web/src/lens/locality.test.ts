@@ -95,3 +95,19 @@ test("a city that stands without a country gives no country to look for", async 
   expect(berbera?.city("Harbour lights return in Berbera")).toBe(true);
   expect(berbera?.country).toBeUndefined();
 });
+
+test("a country is named by its everyday names too", () => {
+  const uk = localityMatcher("United Kingdom", "United Kingdom");
+  for (const title of ["Violin maker held in Britain", "Violin maker held in UK on suspicion of forgery", "Rail strike ends across the U.K.",
+    "Rail strike ends in the United Kingdom", "UK: rail strike ends"]) expect(uk(title), title).toBe(true);
+  for (const title of ["Violin maker held in Brittany", "Violin maker held in New Britain", "Shares in UK-based firm rise", "Shares in Britain First Bank rise"]) {
+    expect(uk(title), title).toBe(false);
+  }
+  const usa = localityMatcher("United States of America", "United States of America");
+  for (const title of ["Apple harvest grows in the United States", "Apple harvest grows in US", "Apple harvest grows across the U.S."]) expect(usa(title), title).toBe(true);
+  for (const title of ["Put your faith in us", "Apples in U.S. Steel canteens"]) expect(usa(title), title).toBe(false);
+  expect(localityMatcher("United Arab Emirates", "United Arab Emirates")("Talks open in the UAE")).toBe(true);
+  expect(localityMatcher("Philippines", "Philippines")("Ferries return in the Philippines")).toBe(true);
+  // A city takes no article, and its country's other names say nothing about the city.
+  expect(localityMatcher("London", "United Kingdom")("Violin maker held in Britain")).toBe(false);
+});

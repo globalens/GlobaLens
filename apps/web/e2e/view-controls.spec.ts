@@ -14,7 +14,7 @@ test("number keys filter city lights and area headlines without rereading the po
   const city = page.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(city).toHaveCount(1);
   await expect(page.getByText("Data 9 min old")).toBeVisible();
-  const details = page.locator("details").filter({hasText:"Typical crawl lag"});
+  const details = page.locator("details").filter({hasText:"after it is published"});
   await details.locator("summary").click();
   await expect(details.locator("time")).toHaveAttribute("datetime","2026-11-30T00:00:00.000Z");
   await details.locator("summary").press("Escape");
@@ -30,8 +30,8 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect.poll(hasLight).toBe(true);
   await page.keyboard.press("2");
   await expect(city).toHaveCount(0);
-  await expect(page.getByText("No interval yet")).toBeVisible();
-  await expect(page.getByRole("button",{name:/Country-level coverage/})).toHaveCount(0);
+  await expect(page.getByText("No news yet")).toBeVisible();
+  await expect(page.getByRole("button",{name:/Country/})).toHaveCount(0);
   await expect.poll(hasLight).toBe(false);
   expect(pointReads.length).toBe(reads);
   expect(titleReads.length).toBe(titles);
@@ -48,12 +48,12 @@ test("number keys filter city lights and area headlines without rereading the po
   await expect(city).toHaveCount(1);
   // The completed city object from the initial All query can serve English locally.
   expect(titleReads.length).toBe(titles);
-  await expect(page.getByRole("button",{name:/Country-level coverage/})).toHaveCount(1);
+  await expect(page.getByRole("button",{name:/Country/})).toHaveCount(1);
   await expect.poll(hasLight).toBe(true);
   await details.locator("summary").click();
-  await expect(page.getByText("Typical crawl lag ≈ 2 h")).toBeVisible();
+  await expect(page.getByText("Most news shows up here about 2 hours after it is published.")).toBeVisible();
   await page.keyboard.press("0");
-  await expect(page.getByText("Typical crawl lag ≈ 1–2 h")).toBeVisible();
+  await expect(page.getByText("Most news shows up here 1 to 2 hours after it is published.")).toBeVisible();
   expect(pointReads.length).toBe(reads);
   expect(new URL(page.url()).searchParams.get("story")).toBe("sample");
   expect(new URL(page.url()).searchParams.has("lang")).toBe(false);
@@ -64,25 +64,25 @@ test("shared coordinates, zoom and language restore after reload and browser his
   await page.goto("/?story=sample&ll=50.45,30.52&z=4.5&lang=uk#detail");
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await expect(globe).toBeVisible({timeout:15_000});
-  const center = page.getByLabel("Lens centre");
-  const radius = page.getByLabel("Lens radius");
+  const center = page.getByLabel("Middle of the ring");
+  const radius = page.getByLabel("Reach of the ring");
   await expect(center).toHaveText("50.45° N 30.52° E");
   await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("uk");
-  const initialRadius = await radius.innerText();
+  const initialRadius = await radius.textContent();
   const length = await page.evaluate(() => history.length);
   await globe.press("[");
-  await expect(radius).not.toHaveText(initialRadius);
+  await expect(radius).not.toHaveText(initialRadius ?? "");
   await expect.poll(() => new URL(page.url()).searchParams.get("z")).toBe("5");
   await page.keyboard.press("5");
   expect(new URL(page.url()).searchParams.get("lang")).toBe("ru");
   expect(new URL(page.url()).searchParams.get("story")).toBe("sample");
   expect(new URL(page.url()).hash).toBe("#detail");
   expect(await page.evaluate(() => history.length)).toBe(length);
-  const afterZoom = await radius.innerText();
+  const afterZoom = await radius.textContent();
   await page.reload();
   await expect(globe).toBeVisible({timeout:15_000});
   await expect(center).toHaveText("50.45° N 30.52° E");
-  await expect(radius).toHaveText(afterZoom);
+  await expect(radius).toHaveText(afterZoom ?? "");
   await expect(page.getByRole("combobox",{name:"Source language"})).toHaveValue("ru");
   // An existing history entry belongs to the router. Back/forward must restore each view.
   await page.evaluate(() => {
@@ -103,6 +103,6 @@ test("a shared view without WebGL keeps its longitude and queries the stated fal
   await page.goto("/?ll=-30,-150&z=7");
   await expect(page.locator("#gl-first-paint")).toHaveAttribute("src", "/globe/w150.svg");
   await expect(page.getByText("Showing reports that mention places within 3,000 km of the shared coordinates.")).toBeVisible();
-  await expect(page.getByText("No city headlines in this view.")).toBeVisible();
+  await expect(page.getByText("No headlines from here in this period.")).toBeVisible();
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toHaveCount(0);
 });

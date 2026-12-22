@@ -42,7 +42,7 @@ test("source and attribution links expose the 32px reader target", async ({page,
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/?ll=20,30&z=2");
-  const more = page.getByRole("button", {name:"Show more of the list"});
+  const more = page.getByRole("button", {name: "More news", exact: true});
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached({timeout:15_000});
   await more.press("Enter");
   await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","half");
@@ -88,12 +88,12 @@ for (const height of [480, 568]) {
       return !!bar && r.top >= 0 && r.left >= 0 && r.bottom <= bar.bottom && r.right <= innerWidth;
     })).toBe(true);
     const before = await title.getAttribute("href");
-    const coordinates = await page.getByLabel("Lens centre").textContent();
-    if (!coordinates || !before) throw new Error("Missing source link or Lens centre");
-    const more = page.getByRole("button", {name:"Show more of the list"});
+    const coordinates = await page.getByLabel("Middle of the ring").textContent();
+    if (!coordinates || !before) throw new Error("Missing source link or middle of the ring");
+    const more = page.getByRole("button", {name: "More news", exact: true});
     await more.press("Enter");
     await more.press("Space");
-    const less = page.getByRole("button", {name:"Show less of the list"});
+    const less = page.getByRole("button", {name: "More map", exact: true});
     await expect(less).toBeFocused();
     const sources = page.getByRole("link", {name:"Sources",exact:true});
     for (const stop of [title, sources]) {
@@ -102,8 +102,11 @@ for (const height of [480, 568]) {
       await expect.poll(() => reachable(stop)).toBe(true);
     }
     if (height === 568) {
-      const credits = page.locator("aside footer a");
-      await credits.nth(-2).focus();
+      await page.getByRole("link", {name:"GDELT",exact:true}).evaluate(el => {
+        const links = [...el.ownerDocument.querySelectorAll<HTMLElement>("#reader-headlines a, #reader-headlines button")].filter(link => link.getClientRects().length);
+        const at = links.findIndex(link => link.getAttribute("href") === "/attributions");
+        links[at - 1]?.focus();
+      });
       expect(await leavePartVisible(sources, "bottom", 8)).toBeCloseTo(8, 0);
       await page.keyboard.press("Tab");
       await expect(sources).toBeFocused();
@@ -129,6 +132,6 @@ for (const height of [480, 568]) {
     )).toBe(true);
     await less.press("Enter");
     await expect(more).toBeFocused();
-    await expect(page.getByLabel("Lens centre")).toHaveText(coordinates);
+    await expect(page.getByLabel("Middle of the ring")).toHaveText(coordinates);
   });
 }

@@ -43,7 +43,7 @@ export function useReading(section: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const update = () => {
       const list = section.current?.querySelector("ul");
-      setReading(past.current || !!list && (list.contains(document.activeElement) || !!list.querySelector("details[open]")));
+      setReading(past.current || !!list && (list.contains(document.activeElement) || !!list.querySelector("[aria-expanded=true]")));
     };
     const scrolled = ({target}: Event) => {
       const own = section.current;
@@ -56,12 +56,14 @@ export function useReading(section: RefObject<HTMLElement | null>): boolean {
     document.addEventListener("scroll",scrolled,{capture:true,passive:true});
     document.addEventListener("focusin",update);
     document.addEventListener("focusout",later);
-    document.addEventListener("toggle",update,true);
+    // A list of outlets opens and closes with a press, once React has drawn it.
+    const pressed = () => requestAnimationFrame(update);
+    document.addEventListener("click",pressed);
     return () => {
       document.removeEventListener("scroll",scrolled,true);
       document.removeEventListener("focusin",update);
       document.removeEventListener("focusout",later);
-      document.removeEventListener("toggle",update,true);
+      document.removeEventListener("click",pressed);
     };
   }, [section]);
   return reading;
