@@ -11,7 +11,7 @@
 .link { text-decoration: underline; text-underline-offset: 3px; }
 .link:hover, .button:hover { color: var(--color-text-1); }
 .button { padding: 4px 12px; border: 1px solid var(--color-border-control); border-radius: 4px; background: var(--color-surface-2); color: var(--color-text-1); }
-.link:focus-visible, .button:focus-visible, .line:focus-visible, .note:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
+.link:focus-visible, .button:focus-visible, .line:focus-visible, .note:focus-visible, .said:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 .progress { inline-size: 6em; block-size: 6px; accent-color: var(--color-lens-500); }
 .every { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font: var(--type-caption); color: var(--color-text-2); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

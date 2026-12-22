@@ -54,6 +54,12 @@ describe("EnglishLine: what stands under a headline that is not in English", () 
     expect(out).toMatch(/^<p[^>]* lang="en" dir="ltr">&lt;em&gt;Example&lt;\/em&gt; <small>/);
   });
 
+  test("a rough translation says it is rough, and another does not", () => {
+    const mark = (rough: boolean) => html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "Example", rough }} />);
+    expect(mark(true)).toContain("<small>Rough machine translation</small>");
+    expect(mark(false)).toContain("<small>Machine translation</small>");
+  });
+
   test("an English title gets nothing; an unconfirmed one says why only when its script is not Latin", () => {
     expect(html(<EnglishLine title="Library opens" lang="en" />)).toBe("");
     expect(html(<EnglishLine title="Library opens" lang="und" />)).toBe("");

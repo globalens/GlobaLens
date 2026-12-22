@@ -39,6 +39,7 @@ function DeviceLine({ title, lang, quiet }: { title: string; lang: string; quiet
   const everything = useEverything();
   const [near, setNear] = useState(false);
   const [asked, setAsked] = useState(false);
+  const [chose, setChose] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const followFocus = useRef(false);
 
@@ -47,8 +48,10 @@ function DeviceLine({ title, lang, quiet }: { title: string; lang: string; quiet
   const wanted = line === undefined && (asked || (everything && near));
   useEffect(() => wanted ? store.want(lang, title) : undefined, [wanted, lang, title]);
 
+  // With every headline chosen, a row says what it waits for without being asked.
   const view = line ? "line" : line === null ? "none" : state === "unsupported" ? "unsupported"
-    : !asked ? "offer" : state === "pack" || state === "checking" ? "ask" : state;
+    : !asked && !everything ? "offer"
+    : state === "pack" || state === "checking" ? everything ? state : "ask" : state;
   // The control that was pressed is replaced by the next step. Keep the keyboard and the screen
   // reader on that step, unless the reader has already moved on.
   useLayoutEffect(() => {
@@ -59,17 +62,20 @@ function DeviceLine({ title, lang, quiet }: { title: string; lang: string; quiet
     }
     box.current.querySelector<HTMLElement>("[data-next]")?.focus({ preventScroll: true });
     if (view === "line" || view === "none") followFocus.current = false;
-  }, [view]);
+  }, [view, everything]);
   const press = useCallback((action: () => void) => () => { followFocus.current = true; action(); }, []);
 
-  if (quiet && view !== "line") return <span ref={box} />;
+  // The note above the list says once that this browser has no translator.
+  if (view !== "line" && (quiet || !store.supported)) return <span ref={box} />;
   const name = () => fill(copy.getting, lang);
   return <div ref={box} className={styles.english}>
     {asked && <span className={styles.hidden} role="status">{view === "getting" ? name() : view === "line" ? copy.ready : ""}</span>}
     {view === "line" && line && (line.toLocaleLowerCase() === title.trim().toLocaleLowerCase()
-      ? <p className={styles.note} tabIndex={-1} data-next>{copy.same}</p>
-      : <p className={styles.line} lang="en" dir="ltr" tabIndex={-1} data-next>{line} <small>{copy.mark}</small></p>)}
-    {view === "line" && asked && !everything && <button type="button" className={styles.link} onClick={() => store.chooseEverything()}>{copy.every}</button>}
+      ? <p className={styles.note} tabIndex={-1} data-next={!chose || undefined}>{copy.same}</p>
+      : <p className={styles.line} lang="en" dir="ltr" tabIndex={-1} data-next={!chose || undefined}>{line} <small>{copy.mark}</small></p>)}
+    {view === "line" && asked && !everything && <button type="button" className={styles.link}
+      onClick={press(() => { setChose(true); store.chooseEverything(); })}>{copy.every}</button>}
+    {view === "line" && chose && everything && <span className={styles.note} tabIndex={-1} data-next>{copy.everyOn}</span>}
     {view === "offer" && <button type="button" className={styles.link} data-next onClick={press(() => setAsked(true))}>{copy.translate}</button>}
     {view === "ready" && <span className={styles.note} tabIndex={-1} data-next>{copy.translating}</span>}
     {view === "ask" && <>
@@ -77,7 +83,12 @@ function DeviceLine({ title, lang, quiet }: { title: string; lang: string; quiet
       <button type="button" className={styles.button} data-next onClick={press(() => store.get(lang))}>{copy.agree}</button>
       <button type="button" className={styles.link} onClick={press(() => setAsked(false))}>{copy.decline}</button>
     </>}
-    {view === "getting" && <>
+    {view === "pack" && <>
+      <span className={styles.note}>{copy.needsPack}</span>
+      <button type="button" className={styles.button} data-next onClick={press(() => { setAsked(true); store.get(lang); })}>{fill(copy.getPack, lang)}</button>
+    </>}
+    {view === "getting" && !asked && <span className={styles.note}>{name()}{progress !== null && <> · {progress}%</>}</span>}
+    {view === "getting" && asked && <>
       <span className={styles.note} aria-hidden="true">{name()}{progress !== null && <> · {progress}%</>}</span>
       <progress className={styles.progress} aria-label={name()} max={100} {...(progress !== null && { value: progress })} />
       <button type="button" className={styles.link} data-next onClick={press(() => { store.stop(lang); setAsked(false); })}>{copy.stop}</button>
@@ -86,8 +97,11 @@ function DeviceLine({ title, lang, quiet }: { title: string; lang: string; quiet
       <span className={styles.note} role="status">{fill(copy.failed, lang)}</span>
       <button type="button" className={styles.link} data-next onClick={press(() => store.get(lang))}>{copy.again}</button>
     </>}
-    {view === "none" && <p className={styles.note} tabIndex={-1} data-next>{copy.noResult}</p>}
-    {view === "unsupported" && <p className={styles.note}>{store.supported ? fill(copy.noPair, lang) : copy.noTranslator}</p>}
+    {view === "none" && <>
+      <span className={styles.note} role="status">{copy.noResult}</span>
+      <button type="button" className={styles.link} data-next onClick={press(() => { setAsked(true); store.retry(lang, title); })}>{copy.again}</button>
+    </>}
+    {view === "unsupported" && <p className={styles.note}>{fill(copy.noPair, lang)}</p>}
   </div>;
 }
 
@@ -114,22 +128,25 @@ export function EnglishLinesNote({ className }: { className?: string | undefined
   const everything = useEverything();
   const offered = useSyncExternalStore(store.subscribe, () => store.offered, () => false);
   const supported = useSyncExternalStore(store.subscribe, () => store.supported, () => true);
+  // Every control here takes itself away when it is pressed. The sentence it belongs to stays.
+  const note = useRef<HTMLSpanElement>(null);
+  const press = (action: () => void) => () => { action(); note.current?.focus({ preventScroll: true }); };
   if (supported && !offered) return null;
   return <div className={[styles.every, className].filter(Boolean).join(" ")}>
-    <span>{!supported ? copy.noteNoTranslator : everything ? copy.everyOn : copy.note}</span>
+    <span ref={note} className={styles.said} tabIndex={-1}>{!supported ? copy.noteNoTranslator : everything ? copy.everyOn : copy.note}</span>
     {offered && !everything &&
-      <button type="button" className={styles.button} onClick={() => store.chooseEverything()}>{copy.every}</button>}
+      <button type="button" className={styles.button} onClick={press(() => store.chooseEverything())}>{copy.every}</button>}
     {everything && getting.length > 0 && <>
       <span>{copy.gettingPacks.replace("{names}", list(getting))}{progress !== null && <> · {progress}%</>}</span>
-      <button type="button" className={styles.link} onClick={() => { for (const lang of getting) store.stop(lang); }}>{copy.stop}</button>
+      <button type="button" className={styles.link} onClick={press(() => { for (const lang of getting) store.stop(lang); })}>{copy.stop}</button>
     </>}
     {everything && packs.length > 0 && <>
       {failed.map(lang => <span key={lang} role="status">{fill(copy.failed, lang)}</span>)}
       <span>{copy.packs}</span>
       {packs.slice(0, SHOWN_PACKS).map(lang =>
-        <button key={lang} type="button" className={styles.button} onClick={() => store.get(lang)}>{fill(copy.getPack, lang)}</button>)}
+        <button key={lang} type="button" className={styles.button} onClick={press(() => store.get(lang))}>{fill(copy.getPack, lang)}</button>)}
       {packs.length > SHOWN_PACKS && <span>{copy.otherPacks.replace("{count}", String(packs.length - SHOWN_PACKS))}</span>}
     </>}
-    {everything && <button type="button" className={styles.link} onClick={() => store.chooseOne()}>{copy.everyOff}</button>}
+    {everything && <button type="button" className={styles.link} onClick={press(() => store.chooseOne())}>{copy.everyOff}</button>}
   </div>;
 }

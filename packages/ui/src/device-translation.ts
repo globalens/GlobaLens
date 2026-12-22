@@ -6,6 +6,8 @@ const TARGET = "en";
 const MAX_LINE = 600; // The cap the published English lines have.
 const MAX_KEPT = 3000;
 const IDLE_MS = 60_000;
+/** A headline that takes longer than this is given up, so the ones behind it get their turn. */
+export const LINE_MS = 15_000;
 const STORAGE_KEY = "globalens-translate";
 
 interface Pair { sourceLanguage: string; targetLanguage: string }
@@ -119,6 +121,13 @@ export class DeviceTranslations {
     return () => { if (--item.count <= 0) this.#wanted.delete(key); };
   }
 
+  /** Forget a headline that got no line, so that asking for it again does something. */
+  retry(lang: string, title: string) {
+    if (this.#lines.get(keyOf(lang, title)) !== null) return;
+    this.#lines.delete(keyOf(lang, title));
+    this.#changed();
+  }
+
   /** Call from a click: the browser starts a download only while it can see one. */
   get(lang: string) {
     const language = this.#languages.get(lang);
@@ -205,15 +214,33 @@ export class DeviceTranslations {
       for (;;) {
         const next = [...this.#wanted].find(([, item]) => item.lang === lang);
         if (!next) break;
-        if (!language.translator) {
-          await this.#open(lang, language);
-          if (!language.translator) break;
-        }
         const [key, { title }] = next;
         let line = "";
+        const limit = new AbortController();
+        const late = new Promise<never>((_, reject) => {
+          limit.signal.addEventListener("abort", () => reject(limit.signal.reason as Error), { once: true });
+        });
+        late.catch(() => {});
+        const timer = setTimeout(() => {
+          limit.abort();
+          language.opening?.abort();
+        }, LINE_MS);
         try {
-          line = cleanLine(await language.translator.translate(title));
-        } catch { /* This title has no line; the next one may. */ }
+          if (!language.translator) {
+            await this.#open(lang, language);
+            // The pack is on this device. Only opening it took too long.
+            if (limit.signal.aborted) language.state = "ready";
+            else if (!language.translator) break;
+          }
+          if (language.translator) line = cleanLine(await Promise.race([language.translator.translate(title, { signal: limit.signal }), late]));
+        } catch { /* This title has no line; the next one may. */ } finally {
+          clearTimeout(timer);
+        }
+        if (limit.signal.aborted) {
+          // The browser answers in turn, so a stuck translator would hold up the next headline too.
+          language.translator?.destroy();
+          delete language.translator;
+        }
         this.#wanted.delete(key);
         this.#lines.set(key, line || null);
         if (this.#lines.size > MAX_KEPT) this.#lines.delete(this.#lines.keys().next().value ?? "");
