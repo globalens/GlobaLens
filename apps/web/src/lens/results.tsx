@@ -2,7 +2,7 @@
 
 import { type LensCap } from "@globalens/lens/cap";
 import { EnglishLinesNote, headlineLanguage, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
 import {lastDataTime} from "../data/now";
@@ -14,6 +14,7 @@ import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./q
 import { areaGroups, type AreaCode } from "./areas";
 import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
+import { useListPlace } from "./list-place";
 import { countNewer, useHeld, useReading } from "./hold-entries";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
@@ -49,8 +50,8 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null}) {
   const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
@@ -117,6 +118,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       if (!area) setTopicPage(null);
     };
   }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
+
+  useListPlace(section, list, display, place, page?.more && status === "ready" && !moving
+    ? () => { if (active.current) void advance(active.current); } : null);
 
   const empty = !moving && status === "ready" && page?.rows.length === 0;
   const nearby = useMemo(() => {
@@ -226,7 +230,8 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
         </button>}
       </div>}
       {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
-      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
+      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
+        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope} · {countRange}</p>}
       {groups.map(group => {
@@ -241,7 +246,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count > 0 ? group.count.toLocaleString() : copy.olderGroup}</span>}
             </button>
-            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} section={section} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
           </div>
         );
       })}
