@@ -12,7 +12,7 @@ import { serve } from "../apps/web/scripts/serve.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({ options:{
-  data:{type:"string"}, baseline:{type:"string"}, ledger:{type:"string"}, production:{type:"boolean"},
+  data:{type:"string"}, baseline:{type:"string"}, ledger:{type:"string"}, production:{type:"boolean"}, readout:{type:"boolean"},
 } });
 if (values.production && !values.data) throw new Error("Supply the frozen publisher directory with --data");
 const data = resolve(values.data ?? join(root, "apps/web/e2e/fixtures/lens-feed"));
@@ -42,7 +42,7 @@ try {
   const origin = "http://127.0.0.1:" + server.address().port;
   browser = await chromium.launch({args:["--disable-background-networking"]});
   for (const [profile, rate, rows] of [["desktop",1,300000], ["phone",6,100000]]) {
-    for (const method of [...(baseline ? ["baseline"] : []), "typed", "worker"]) {
+    for (const method of (values.readout ? ["readout"] : [...(baseline ? ["baseline"] : []), "typed", "worker"])) {
       const page = await browser.newPage({serviceWorkers:"block"});
       await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const cdp = await page.context().newCDPSession(page);

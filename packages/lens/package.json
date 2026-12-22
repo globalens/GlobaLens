@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./point-shard": "./src/point-shard.ts",
+    "./readout": "./src/kernel/readout.ts",
     "./selection": "./src/kernel/selection.ts",
     "./cap": "./src/kernel/cap.ts",
     "./title-table": "./src/title-table.ts"
