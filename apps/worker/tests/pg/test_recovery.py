@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -19,7 +20,7 @@ import psycopg
 import pytest
 from gdelt import Stream, parse_gkg
 from psycopg.rows import dict_row
-from worker import dataplane, lake, manifest
+from worker import backup, dataplane, lake, manifest, recovery
 from worker.ledger import keys, publish
 from worker.ledger.publish import Outcome
 from worker.store import FolderStore
@@ -320,3 +321,63 @@ def test_the_journal_holds_no_title_and_no_article_link(node: Node) -> None:
         "stream", "stamp", "url", "size", "md5", "rows", "raw_key", "parquet_key", "listed_at",
         "loaded_at",
     }  # fmt: skip
+
+
+def recovered(node: Node, *backups: bytes, monkeypatch: pytest.MonkeyPatch) -> str | None:
+    """Recover with these backups, the newest first. They are not encrypted here."""
+
+    class Nights:
+        def names(self) -> list[str]:
+            return [str(n) for n in range(len(backups))]
+
+        def get(self, name: str) -> bytes:
+            return backups[int(name)]
+
+        def put(self, name: str, data: bytes) -> None:
+            raise AssertionError(name)
+
+    def plain(data: bytes, key: Path) -> bytes:
+        return data
+
+    monkeypatch.setattr(backup, "unseal", plain)
+    return recovery.recover(node.connect_worker(), node.store, Nights(), Path("unused"))
+
+
+def test_a_pointer_that_names_the_journal_of_another_pass_is_refused(
+    node: Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The older entry is whole and leads back to the first pass. Followed from here it would
+    rebuild the ledger without the newest pass, and call it complete."""
+    node.publish(0)
+    older = node.store.get("cdn/now.json")
+    node.publish(1)
+    newer = node.store.get("cdn/now.json")
+    assert older is not None and newer is not None
+    mixed = replace(manifest.read_now(newer), journal=manifest.read_now(older).journal)
+    node.store.put("cdn/now.json", mixed.bytes())
+    node.lose_the_database()
+    with pytest.raises(recovery.Failed, match="not the journal of the pass"):
+        recovered(node, monkeypatch=monkeypatch)
+    assert node.table("interval") == [] and node.table("publish_pass") == []
+
+
+def test_a_backup_of_another_history_with_the_same_numbers_is_refused(
+    node: Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    node.publish(0)
+    node.publish(1)
+    rows = [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")]
+    public = node.store.get("cdn/now.json")
+    assert public is not None
+    node.lose_the_database()
+    (node.root / "store" / "cdn" / "now.json").unlink()
+    node.publish(5)
+    seq = node.publish(6)
+    foreign = backup.pack(node.connect_worker())
+    assert seq == manifest.read_now(public).seq
+    node.store.put("cdn/now.json", public)
+    node.lose_the_database()
+    # It is passed over, and the journal alone gives back the history that is public.
+    done = recovered(node, foreign, monkeypatch=monkeypatch)
+    assert done is not None and "from no backup" in done
+    assert [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")] == rows

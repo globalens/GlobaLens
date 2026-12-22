@@ -35,8 +35,25 @@ that goes away needs nothing more.
 |---|---|
 | The rebuild was given another `backup_key` | Usually nothing: the journal alone is enough, and only takes longer the older the site is. Give it an hour |
 | R2 does not answer, or a credential was revoked | See Cloudflare's status page and the `r2_exports_read_*`, `r2_lake_read_*` and `r2_cdn_*` secrets ([secrets](../secrets.md)). Replace the revoked one and rebuild |
-| Objects under `journal/` were deleted, and there is no backup newer than the gap | The history cannot be proven. Do not delete `now.json` to get past the check: browsers ignore lower numbers, and visitors would see an old map until they reload. Open an issue and work out the state from the newest manifest |
+| Objects under `journal/` were deleted, and there is no backup newer than the gap | **This needs an engineer.** The history cannot be proven, so the server will not go on by itself. The site stays up with the news it has. Open an issue, as described below |
 | The database holds another history | Something else published to this bucket. Find out what before anything else |
+
+## When it needs an engineer
+
+Nothing is urgent for visitors: the site stays up, and says how old its news is. **Do not delete
+`now.json`** to get past the check. Browsers ignore lower numbers, so visitors would keep an old map
+until they reload.
+
+Open an issue with:
+
+- the line that starts with `guard:` from the publisher's log, if the provider's panel shows it. It
+  names the object that is missing or wrong;
+- the contents of `now.json`;
+- the names and dates of the newest files under `journal/` in `globalens-cdn` and under `ledger/` in
+  `globalens-exports`;
+- what happened just before: a rebuild, a restored snapshot, a deleted object, a changed key.
+
+Never put a key, a password or a backup file in the issue. The repository is public.
 
 ## Look inside a backup
 

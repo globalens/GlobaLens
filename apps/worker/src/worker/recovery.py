@@ -76,6 +76,7 @@ def _attempt(conn: Connection, store: ObjectStore, data: bytes | None) -> str | 
         if journal.lacks(conn, visible.seq):
             added = journal.replay(conn, store.get, visible)
         else:
+            journal.agree(conn, visible)
             added = journal.Replayed(0, 0)
         listed = journal.relist(conn)
         return (
