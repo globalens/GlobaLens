@@ -1,7 +1,8 @@
 import index from "./place-index.json";
 
 export interface Place { name: string; latitude: number; longitude: number }
-type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number];
+type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number, area: string | undefined];
+const areas: Readonly<Record<string, string>> = index.areas;
 const regions = index.regions as [country:string, zone:string][];
 const origins = new Map<number, readonly [number, number]>();
 const cities: City[] = index.name.map((name, i) => {
@@ -14,31 +15,114 @@ const cities: City[] = index.name.map((name, i) => {
   if (!origin) origins.set(region, [Math.floor(longitude / 1000) * 1000, Math.floor(latitude / 1000) * 1000]);
   const lon = longitude + (origin?.[0] ?? 0);
   const lat = latitude + (origin?.[1] ?? 0);
-  return [name, location[0], lon / 1000, lat / 1000, location[1], capital];
+  return [name, location[0], lon / 1000, lat / 1000, location[1], capital, areas[i]];
 });
-const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().trim();
-function display([city, country, longitude, latitude]: City): Place {
-  const shortCountry = country === "United States of America" ? "United States" : country;
-  return {name: city === shortCountry ? city : city + ", " + shortCountry, longitude, latitude};
+export const countryCodes: Readonly<Record<string, string>> = index.countries;
+/** Other spellings: one row per city in index order, joined by a bar, and a list per country. */
+export interface PlaceNames { cities: readonly string[]; countries: ReadonlyMap<string, readonly string[]> }
+export interface PlaceHit extends Place {
+  /** What was typed is a whole name of this place, so Enter goes there. */
+  exact: boolean;
 }
 
-export function searchPlaces(input: string): Place[] {
+// Small places whose whole name is an everyday English word or a first name. Someone who types one
+// usually means the word, so the place is listed but Enter searches the headlines.
+const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "helena", "karma", "katherine", "leticia",
+  "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria"]);
+
+// Persian and Urdu keyboards have their own kaf, yeh and heh.
+const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe",
+  ک:"ك", ی:"ي", ى:"ي", ہ:"ه"};
+/** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay.
+ * Hindi writes a nasal before its own consonant as a letter or as a dot: मुम्बई and मुंबई are one name. */
+export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{sc=Zinh}\p{Mn}]/gu,
+  mark => /[\p{sc=Deva}\p{sc=Beng}\p{sc=Thai}]/u.test(mark) || mark === "\u3099" || mark === "\u309a" ? mark : "")
+  .toLowerCase().replace(/ङ्(?=[क-घ])|ञ्(?=[च-झ])|ण्(?=[ट-ढ])|न्(?=[त-ध])|म्(?=[प-भ])/gu, "ं")
+  .replace(/[łøđıßæœکیىہ]/gu, letter => letters[letter] ?? letter)
+  .replace(/['’‘ʼʻ`.]/gu, "").replace(/[\s,()-]+/gu, " ").trim();
+const fold = foldPlace;
+function display([city, country, longitude, latitude, , , area]: City): Place {
+  const shortCountry = country === "United States of America" ? "United States" : country;
+  return {name: city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
+}
+
+const cityKeys = cities.map(([name, country]) => ({name:fold(name), country:fold(country)}));
+const spellings = new WeakMap<PlaceNames, {cities: string[][]; countries: Map<string, string[]>}>();
+function foldedNames(names: PlaceNames) {
+  let folded = spellings.get(names);
+  if (!folded) {
+    folded = {cities: names.cities.map(row => row ? row.split("|").map(fold) : []),
+      countries: new Map([...names.countries].map(([country, list]) => [country, list.map(fold)]))};
+    spellings.set(names, folded);
+  }
+  return folded;
+}
+
+/** Places whose name, in any known spelling, starts with the text or has a word that does.
+ * The middle of a word is no match: "ai" is not Taiwan. */
+export function searchPlaces(input: string, names?: PlaceNames | null): PlaceHit[] {
   const term = fold(input);
   if (!term) return [];
-  const found: {place: Place; rank: number}[] = [];
+  const isWord = everyday.has(term) && input.trim().toLowerCase() === term;
+  const other = names && foldedNames(names);
+  const found: {place: PlaceHit; rank: number}[] = [];
   const countries = new Set<string>();
-  for (const city of cities) {
-    const [name, country, longitude, latitude, , capital] = city;
-    const cityKey = fold(name);
-    const countryKey = fold(country);
-    if (capital && !countries.has(country) && countryKey.includes(term)) {
-      found.push({place: {name: country, longitude, latitude}, rank: countryKey === term ? 0 : 3});
-      countries.add(country);
+  // 0 a whole name, 1 the start of a name, 2 the start of a later word.
+  const rankOf = (keys: readonly string[]) => keys.includes(term) ? 0
+    : keys.some(key => key.startsWith(term)) ? 1 : keys.some(key => key.includes(" " + term)) ? 2 : null;
+  cities.forEach((city, i) => {
+    const [, country, longitude, latitude, , capital] = city;
+    const key = cityKeys[i];
+    if (!key) return;
+    if (capital && !countries.has(country)) {
+      const rank = rankOf([key.country, ...other?.countries.get(country) ?? []]);
+      if (rank !== null) {
+        // Like a city below, a country listed for a spelling the row does not show comes later.
+        const shown = rank && rankOf([key.country]) === null ? 0.7 : 0;
+        found.push({place: {name: country, longitude, latitude, exact: rank === 0}, rank: rank + shown});
+        countries.add(country);
+      }
     }
-    const qualified = cityKey + ", " + countryKey;
-    if (qualified.includes(term)) found.push({place: display(city), rank: cityKey === term ? 0 : cityKey.startsWith(term) ? 1 : 4});
-  }
+    const known = [key.name, ...other?.cities[i] ?? []];
+    const rank = rankOf(known);
+    // "Paris, France" and "London UK" name the country as well.
+    const places = [key.country, ...other?.countries.get(country) ?? []];
+    const qualified = rank !== 0 && known.some(name => term.startsWith(name + " ") && places.includes(term.slice(name.length + 1)));
+    if (qualified) found.push({place: {...display(city), exact: true}, rank: 0});
+    else if (rank !== null) {
+      // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
+      const shown = rankOf([key.name]) === null ? 0.75 : 0.5;
+      found.push({place: {...display(city), exact: rank === 0 && !isWord}, rank: rank === 0 ? 0 : rank + shown});
+    }
+    else if (rankOf([key.country]) !== null || (term.includes(" ") && (key.name + " " + key.country).startsWith(term))) {
+      found.push({place: {...display(city), exact: false}, rank: 3});
+    }
+  });
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
+}
+
+/** One letter wrong, missing, extra, or swapped with the next. */
+function oneSlip(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let start = 0, end = 0;
+  while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  const left = a.slice(start, a.length - end), right = b.slice(start, b.length - end);
+  return (left.length <= 1 && right.length <= 1) || (left.length === 2 && left === [...right].reverse().join(""));
+}
+
+/** The largest place whose name is one slip away, for a search that found none. */
+export function nearestPlace(input: string, names: PlaceNames): Place | null {
+  const term = fold(input);
+  if (term.length < 4) return null;
+  const other = foldedNames(names);
+  const near = (keys: readonly string[]) => keys.some(key => key.length > 3 && oneSlip(term, key));
+  for (const [i, city] of cities.entries()) {
+    const key = cityKeys[i];
+    if (key && near([key.name, ...other.cities[i] ?? []])) return display(city);
+    if (key && city[5] && near([key.country, ...other.countries.get(city[1]) ?? []])) return {name:city[1], longitude:city[2], latitude:city[3]};
+  }
+  return null;
 }
 
 const oldZones: Readonly<Record<string, string>> = {

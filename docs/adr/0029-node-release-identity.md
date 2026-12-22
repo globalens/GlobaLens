@@ -1,6 +1,6 @@
 # ADR-0029 · Bind node images and the site to one source commit
 
-**Status** Proposed · 30 November 2026
+**Status** Proposed · 30 November 2026 · the lock format stands; the local build evidence and proposal are replaced by [ADR-0036](0036-publishing-images.md)
 
 **Scope** Phase 1 task 16
 

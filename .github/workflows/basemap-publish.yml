@@ -1,0 +1,266 @@
+# A new map (docs/adr/0038-production-through-ci.md, docs/runbooks/basemap.md). A person starts it.
+#
+#   build     the two map files, in a job with no key
+#   publish   both go to storage under their content hash, never over an existing file, and are read
+#             back through the public address
+#   propose   one pull request that changes the hashes in packages/basemap/pins.json
+#
+# The site keeps the map it has until that pull request is merged and a release goes out. Until the
+# repository variable BASEMAP_PUBLISH is "on", main is protected and the site knows its storage, the
+# first job says what is missing and the rest is skipped.
+name: basemap-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Which Protomaps daily build, such as 20261128.pmtiles, or newest
+        type: string
+        default: newest
+
+permissions: {}
+
+concurrency:
+  group: basemap-publish
+  cancel-in-progress: false
+
+jobs:
+  ready:
+    name: is everything in place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # to see how the environment is protected
+      contents: read
+    outputs:
+      public: ${{ steps.look.outputs.public }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for the switch, the account and the storage
+        id: look
+        env:
+          SWITCH: ${{ vars.BASEMAP_PUBLISH }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BUILD: ${{ inputs.build }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=()
+          public=$(jq --raw-output '.production.dataPlane // ""' apps/web/site.config.json)
+          [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable BASEMAP_PUBLISH to on")
+          [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          [[ "${public}" =~ ^https://[a-z0-9.-]+/$ ]] || missing+=("name the storage's address in apps/web/site.config.json")
+          [[ "${BUILD}" =~ ^(newest|[0-9]{8}\.pmtiles)$ ]] || missing+=("give a build such as 20261128.pmtiles, or newest")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:production)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::notice title=basemap-publish::Skipped: ${item} (docs/runbooks/basemap.md)."
+            done
+            exit 0
+          fi
+          echo "public=${public}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: build the two map files
+    needs: ready
+    if: needs.ready.outputs.public != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            auth.docker.io:443
+            build-metadata.protomaps.dev:443
+            build.protomaps.com:443
+            codeload.github.com:443
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            ghcr.io:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            raw.githubusercontent.com:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the JavaScript runtime pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.4
+          install_args: node
+          cache: false
+
+      - name: Build them and check both archives
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          choice=(--newest)
+          if [ "${BUILD}" != "newest" ]; then choice=(--protomaps "${BUILD}"); fi
+          bash packages/basemap/build/build.sh "${choice[@]}" --out build/basemap/cdn --reports build/basemap/reports
+
+      - name: Hand them to the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basemap
+          path: build/basemap
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: put them in storage
+    needs: [ready, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            github.com:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            *.r2.cloudflarestorage.com:443
+            *.r2.dev:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: basemap
+          path: build/basemap
+
+      # The runner's AWS command line speaks to R2 too. The two CHECKSUM settings keep it from
+      # adding a checksum R2 does not know; publish.sh compares the whole file itself.
+      - name: Upload under the content hash and read back
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_CDN_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_CDN_KEY_SECRET }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          PUBLIC: ${{ needs.ready.outputs.public }}
+        run: bash packages/basemap/build/publish.sh build/basemap/cdn "${PUBLIC}"
+
+  propose:
+    # It can write to this repository and holds no key to storage.
+    name: propose the new hashes
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the JavaScript runtime pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.4
+          install_args: node
+          cache: false
+
+      - name: Fetch the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: basemap
+          path: build/basemap
+
+      - name: Open a pull request when the map is a new one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pins=packages/basemap/pins.json
+          if [ "$(node packages/basemap/build/pin.ts build/basemap/reports/manifest.json)" = "unchanged" ]; then
+            echo "The site already uses this map." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          branch="basemap/$(jq --raw-output '(.basemap.sha256[0:12]) + "-" + (.geo.sha256[0:12])' "${pins}")"
+          title="feat(basemap): use the map built from $(jq --raw-output .basemap.source.protomaps "${pins}")"
+          if [ "$(gh pr list --head "${branch}" --state open --json number --jq length)" != "0" ]; then
+            echo "A pull request for this map is already open." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          # The branch starts afresh from this commit, so a run that stopped half way does no harm.
+          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}" > /dev/null 2>&1 || true
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            --field ref="refs/heads/${branch}" --field sha="${GITHUB_SHA}" > /dev/null
+          gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/${pins}" \
+            --raw-field message="${title}" --raw-field branch="${branch}" \
+            --raw-field content="$(base64 --wrap=0 "${pins}")" \
+            --raw-field sha="$(git rev-parse "HEAD:${pins}")" > /dev/null
+          {
+            echo "Both files are in storage already, under their content hash, and were read back through the public address."
+            echo
+            echo "Merging this changes the map the next release of the site uses. The old map stays in storage, so reverting works."
+            echo
+            echo "To start the checks, press **Approve workflows to run**: a workflow cannot start them on its own pull request."
+          } > "${RUNNER_TEMP}/body.md"
+          gh pr create --base main --head "${branch}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md" \
+            | tee -a "${GITHUB_STEP_SUMMARY}"

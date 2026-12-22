@@ -1,0 +1,318 @@
+# The site, from the commit that deploy/prod.lock names (docs/adr/0038-production-through-ci.md,
+# docs/runbooks/site.md). Merging a change to that file is the owner's approval.
+#
+# It builds the site, puts it up, and checks it from outside: pages, headers, script policy, map and
+# headline ranges, and the age of the data. If the site is at fault, the version that was live before
+# goes back up. Old news turns the run red and leaves the site alone, because the version before
+# would show the same news.
+#
+# Until the repository variable SITE_DEPLOY is "on", main is protected and a release names a site
+# that knows its own address, the first job says what is missing and the rest is skipped.
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/site.yml
+      - deploy/prod.lock
+  workflow_dispatch:
+
+permissions: {}
+
+# A deploy is never cancelled half way. If several wait, GitHub keeps the newest, which is the one
+# that counts.
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+env:
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+  DO_NOT_TRACK: "1"
+  MISE_USE_VERSIONS_HOST_TRACK: "false"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  ready:
+    name: is there a release to put up
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # to see how the environment is protected
+      contents: read
+    outputs:
+      source: ${{ steps.release.outputs.source }}
+      host: ${{ steps.look.outputs.host }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      # Today's main, not the commit that started the run: "Re-run" on an older run would otherwise
+      # put an older release up.
+      - name: Check out main and its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Look for the switch and the account
+        id: look
+        env:
+          SWITCH: ${{ vars.SITE_DEPLOY }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=()
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SITE_DEPLOY to on")
+          [ -n "${ACCOUNT}" ] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:production)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::notice title=site::Skipped: ${item} (docs/runbooks/site.md)."
+            done
+            exit 0
+          fi
+          echo "host=globalens.${SUBDOMAIN}.workers.dev" >> "${GITHUB_OUTPUT}"
+
+      - name: Read the release from deploy/prod.lock
+        id: release
+        if: steps.look.outputs.host != ''
+        env:
+          HOST: ${{ steps.look.outputs.host }}
+        run: python3 -I infra/ci/site_release.py "${HOST}"
+
+  build:
+    # No key reaches this job.
+    name: build the release
+    needs: ready
+    if: needs.ready.outputs.source != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out the release's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.ready.outputs.source }}
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked
+        run: mise run install
+
+      - name: Build the site and check its headers, scripts, fonts and size budgets
+        env:
+          GLOBALENS_BUILD_COMMIT: ${{ needs.ready.outputs.source }}
+        run: mise run web:check
+
+      - name: Hand the site to the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: apps/web/out
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: put it up and check it
+    needs: [ready, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: production
+      url: https://${{ needs.ready.outputs.host }}/
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.cloudflare.com:443
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            *.r2.dev:443
+            *.workers.dev:443
+
+      - name: Check out the release's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.ready.outputs.source }}
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked
+        run: mise run install
+
+      - name: Fetch the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: apps/web/out
+
+      # Only a clear "there is none" counts as a first deploy. Any other failure stops here, while
+      # the live site is still untouched.
+      - name: Note the version that is live now
+        id: before
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if mise exec -- pnpm exec wrangler deployments status --json > "${RUNNER_TEMP}/live.json" 2> "${RUNNER_TEMP}/live.err"; then
+            version=$(jq --raw-output --exit-status '.versions | max_by(.percentage) | .version_id' "${RUNNER_TEMP}/live.json")
+            echo "Live now: ${version}"
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          elif cat "${RUNNER_TEMP}/live.json" "${RUNNER_TEMP}/live.err" | grep --quiet --extended-regexp 'code: 10007|has no deployments'; then
+            echo "Nothing is live yet: this is the first deploy."
+          else
+            cat "${RUNNER_TEMP}/live.json" "${RUNNER_TEMP}/live.err"
+            exit 1
+          fi
+
+      # "Re-run failed jobs" starts here with what the first job found then.
+      - name: Make sure main still names this release
+        env:
+          SOURCE: ${{ needs.ready.outputs.source }}
+        run: |
+          git fetch --quiet --depth=1 origin main
+          named=$(git show FETCH_HEAD:deploy/prod.lock \
+            | python3 -I -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["release"]["source"])')
+          if [ "${named}" != "${SOURCE}" ]; then
+            echo "::error title=site::deploy/prod.lock names ${named} by now, so ${SOURCE} was not put up. Start a new run instead of re-running this one."
+            exit 1
+          fi
+
+      - name: Put the release up
+        id: deploy
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SOURCE: ${{ needs.ready.outputs.source }}
+        run: mise exec -- pnpm exec wrangler deploy --message "${SOURCE}"
+
+      # The checks end with 3 when the site is sound and only the news is old.
+      - name: Check it from outside
+        id: check
+        timeout-minutes: 10 # so that a check that hangs fails here, with time left to go back
+        env:
+          HOST: ${{ needs.ready.outputs.host }}
+          SOURCE: ${{ needs.ready.outputs.source }}
+        run: |
+          code=0
+          mise exec -- node apps/web/scripts/smoke.ts --site "https://${HOST}" \
+            --commit "${SOURCE}" --wait 300 --max-age-minutes 90 || code=$?
+          if [ "${code}" = "3" ]; then
+            echo "old=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          exit "${code}"
+
+      # A check that was cancelled or ran out of time has not passed either.
+      - name: Go back to the version before, when a check failed
+        if: (failure() || cancelled()) && steps.deploy.outcome != 'skipped'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BEFORE: ${{ steps.before.outputs.version }}
+          HOST: ${{ needs.ready.outputs.host }}
+          SOURCE: ${{ needs.ready.outputs.source }}
+        run: |
+          if [ -z "${BEFORE}" ]; then
+            echo "::error title=site::The first deploy did not pass its checks. There is no earlier version, so ${SOURCE} is still up."
+            exit 1
+          fi
+          live=""
+          if mise exec -- pnpm --dir apps/web exec wrangler rollback "${BEFORE}" --yes --message "Checks failed for ${SOURCE}"; then
+            live=$(mise exec -- pnpm --dir apps/web exec wrangler deployments status --json \
+              | jq --raw-output '.versions | max_by(.percentage) | .version_id') || live=""
+          fi
+          if [ "${live}" != "${BEFORE}" ]; then
+            echo "::error title=site::${SOURCE} did not pass its checks, and going back failed too: it is probably STILL LIVE. Go back by hand before the next release (docs/runbooks/site.md)."
+            exit 1
+          fi
+          # The version before can be a bad one too, when an earlier return failed. 3 means old news.
+          code=0
+          mise exec -- node apps/web/scripts/smoke.ts --site "https://${HOST}" --wait 120 --max-age-minutes 90 || code=$?
+          if [ "${code}" != "0" ] && [ "${code}" != "3" ]; then
+            echo "::error title=site::${SOURCE} did not pass its checks. The version up before it, ${BEFORE}, is back, and does not pass them either. Look at the site now (docs/runbooks/site.md)."
+            exit 1
+          fi
+          echo "::error title=site::${SOURCE} did not pass its checks. The version up before it, ${BEFORE}, is back and passes them."
+
+      # Last, so that it never sends a sound site back.
+      - name: Turn the run red when the news is old
+        if: steps.check.outputs.old == 'true'
+        run: |
+          echo "::error title=site::The site is up and sound, but its news is old. The server is behind (docs/runbooks/site.md)."
+          exit 1

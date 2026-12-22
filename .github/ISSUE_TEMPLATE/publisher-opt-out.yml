@@ -1,0 +1,43 @@
+# The one way out for an outlet, linked from the site's /attributions page (docs/adr/0037-free-preview.md).
+# The site's link names this file, so renaming it breaks the link (.github/tests/test_opt_out.py).
+name: Publisher opt-out
+description: Ask GlobaLens to stop showing your outlet's headlines
+title: "Publisher opt-out: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For publishers. GlobaLens shows an outlet's headline, its name and a link to the article, taken from the GDELT Project's open data. It never shows article text.
+
+        Fill this in and your outlet's headlines and links are removed within 72 hours. You need no reason.
+
+        **This request is public,** and so is the GitHub account that sends it. Please add no phone number, address or other private detail.
+  - type: input
+    id: site
+    attributes:
+      label: Your outlet's website
+      description: The address readers use. Everything below it goes too, such as sport.news.example under news.example.
+      placeholder: news.example
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: What should stop
+      options:
+        - Showing our headlines at all
+        - Only the English translations of our headlines
+    validations:
+      required: true
+  - type: input
+    id: proof
+    attributes:
+      label: How can we see that you speak for this outlet?
+      description: A public page is enough, such as a staff page or a contact page that names your GitHub account.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else (optional)
+      description: Other websites you publish, for example.

@@ -12,7 +12,7 @@ export function createTopicPoints(map: LibreMap) {
   map.addLayer({id:layer, type:"circle", source:layer,
     layout:{"circle-sort-key":["-", ["get","rank"]]},
     paint:{"circle-radius":6, "circle-color":"#FFD189", "circle-stroke-width":2,
-      "circle-stroke-color":"#332314", "circle-pitch-alignment":"viewport"}});
+      "circle-stroke-color":"#332314", "circle-pitch-alignment":"viewport"}}, "graticule");
   const source = map.getSource<GeoJSONSource>(layer);
   if (!source) throw new Error("Topic point source is unavailable");
   let points = new Map<string, StoryPoint>();

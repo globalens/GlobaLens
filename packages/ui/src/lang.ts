@@ -48,13 +48,24 @@ function isKnownLanguage(code: string): boolean {
   }
 }
 
+/** The language's English name, or its tag where the browser knows none. */
+export function languageName(tag: string): string {
+  names ??= new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+  try {
+    return names.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
 /** The direction a text in this language is laid out in: its script decides, then its language. */
 export function directionOf(tag: string): Direction | "auto" {
   const parts = tag.trim().toLowerCase().split(/[-_]/);
   const language = parts[0] ?? "";
-  if (!/^[a-z]{2,3}$/.test(language) || language === "und") return "auto";
+  if (!/^[a-z]{2,3}$/.test(language)) return "auto";
   const script = parts.slice(1).find((part) => /^[a-z]{4}$/.test(part));
   if (script) return RTL_SCRIPTS.has(script) ? "rtl" : "ltr";
+  if (language === "und") return "auto";
   const known = BY_TAG.get(language);
   if (known) return known;
   if (RTL_LANGUAGES.has(language)) return "rtl";

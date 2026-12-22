@@ -6,6 +6,9 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   const globe = page.getByRole("region", {name:"Interactive globe"});
   const headline = page.getByRole("link", {name:"Synthetic city dispatch"});
   await expect(headline).toBeAttached();
+  const meter = page.getByRole("region",{name:"Lens readout"});
+  await expect(meter).toContainText("1 story loaded");
+  await expect(meter).toContainText("2 outlets");
   const centrePixels = async () => {
     const box = await globe.boundingBox();
     if (!box) throw new Error("Missing globe bounds");

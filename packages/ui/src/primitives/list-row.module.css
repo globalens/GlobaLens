@@ -131,15 +131,14 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .sourceLink:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 
 .lead {display:block; font:var(--type-caption); letter-spacing:.06em; margin-block-end:5px;}
-.gloss {color:inherit; font:var(--type-body); line-height:1.4; margin:5px 0;}
-.gloss small {display:block; font-size:.76em; opacity:.85;}
 .locate {align-self:flex-start; justify-self:start; background:transparent; color:inherit; cursor:pointer;
   border:0; padding:4px 0; font:var(--type-caption); text-align:start; text-decoration:underline; text-underline-offset:3px;}
+.locate[data-pending] { visibility: hidden; }
 .row[data-map-selected] {box-shadow:inset 3px 0 currentColor;}
 @media (min-width: 768px) {
   .row { padding: 14px 22px; }
   .title { font-size: 17px; line-height: 1.42; }
-  .row:first-child .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
+  .row:first-child:where(:not([data-remote-mention])) .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
   .row[data-long-lead] .title { font-size: clamp(18px, 1.45vw, 22px); }
 }
 .meta { gap: 4px 8px; flex-wrap: wrap; font: var(--type-caption); letter-spacing: normal; }
@@ -148,7 +147,10 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .lang::after { content: "·"; margin-inline-start: 6px; }
 @media (max-width: 767px) {
   .row { padding: 10px 14px; }
-  .row:first-child .title { font-size: 18px; line-height: 1.33; }
+  /* The arrow keeps a place at the end of the last line, so it never takes a line of its own. */
+  .meta { position: relative; padding-inline-end: 20px; }
+  .out { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: center; min-height: 24px; }
+  .row:first-child:where(:not([data-remote-mention])) .title { font-size: 18px; line-height: 1.33; }
 }
 
 /* The system family supplies each locale's Han glyphs without a CJK font download. */

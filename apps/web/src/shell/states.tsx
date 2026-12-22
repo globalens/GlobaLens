@@ -4,19 +4,25 @@ import { Badge, formatUtcClock, interpolate, staleCopy, strings, Time } from "@g
 import type { PanelBlock } from "./state";
 import styles from "./shell.module.css";
 
-export function StateBlocks({ blocks, onRetry, announce = true }: { blocks: PanelBlock[]; onRetry: () => void; announce?: boolean }) {
+const savedAt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+
+/** Without `onLatest` no block offers the latest edition: a site that is one saved day has none. */
+export function StateBlocks({ blocks, onRetry, onLatest, announce = true }: {
+  blocks: PanelBlock[]; onRetry: () => void; onLatest: (() => void) | undefined; announce?: boolean;
+}) {
   return (
     <div className={styles.states} role={announce ? "status" : undefined}>
       {blocks.map((block) => (
         <div key={block.kind === "stale" ? block.streams.join("-") : block.kind} className={styles.state} data-state={block.kind}>
-          <Block block={block} onRetry={onRetry} />
+          <Block block={block} onRetry={onRetry} onLatest={onLatest} />
         </div>
       ))}
     </div>
   );
 }
 
-function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
+function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () => void; onLatest: (() => void) | undefined }) {
+  const latest = onLatest && <button type="button" className={styles.button} onClick={onLatest}>{strings.states.seeLatest}</button>;
   switch (block.kind) {
     case "loading":
       return (
@@ -44,6 +50,31 @@ function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
           </button>
         </>
       );
+    case "day-limit":
+      return <p className={styles.copy}>{strings.globe.dayLimit}</p>;
+    case "saved":
+      return (
+        <>
+          <p className={styles.copy}>
+            <b>{interpolate(strings.states.saved, { time: <time key="time" dateTime={new Date(block.at).toISOString()}>{savedAt.format(block.at)}</time> })}</b>
+            {" "}{strings.states.savedHelp}
+          </p>
+          {latest}
+        </>
+      );
+    case "saved-failed":
+      return (
+        <>
+          <p className={styles.copy}>
+            <b>{block.gone ? strings.states.savedGone : strings.states.savedFailed}</b>
+            {block.gone && <> {strings.states.savedGoneHelp}</>}
+          </p>
+          <div className={styles.choices}>
+            {!block.gone && <button type="button" className={styles.button} onClick={onRetry}>{strings.states.retry}</button>}
+            {latest}
+          </div>
+        </>
+      );
     case "stale":
       return (
         <Badge tone="warning" size="block">
@@ -67,9 +98,9 @@ function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
   }
 }
 
-export function CoverageWarning({cached, onRetry, announce = true}: {cached: boolean; onRetry: () => void; announce?: boolean}) {
+export function CoverageWarning({cached, atLimit = false, onRetry, announce = true}: {cached: boolean; atLimit?: boolean; onRetry: () => void; announce?: boolean}) {
   return <div className={styles.state} role={announce ? "status" : undefined}>
-    <p>{cached ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
-    <button type="button" className={styles.button} onClick={onRetry}>{strings.globe.retryCoverage}</button>
+    <p>{atLimit ? strings.globe.dayLimit : cached ? strings.globe.coverageUpdateFailed : strings.globe.coverageFailed}</p>
+    {!atLimit && <button type="button" className={styles.button} onClick={onRetry}>{strings.globe.retryCoverage}</button>}
   </div>;
 }

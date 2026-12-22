@@ -8,7 +8,7 @@ This file binds every agent that works in this repository, whatever tool runs it
 
 ## Map
 apps/{web,api,admin,worker,jobs,taste-proxy,vault,check} · packages/{ui,lens,shot,miniglobe,analyst,api-client(generated),gdelt,glcore,py-client}
-db/{migrations,functions} · infra/live/{bootstrap,storage,edge,node-paid,node-free,observability,github,web} · infra/burst/ · deploy/ · evals/ · bench/ · lab/ · docs/ (plan: docs/3.0/master-plan.md)
+db/{migrations,functions} · infra/live/{bootstrap,storage,edge,node-paid,node-free,observability,github,web} · infra/burst/ · deploy/ · evals/ · bench/ · lab/ · docs/ (plan: docs/3.0/master-plan.md; tracks running now: docs/3.0/implementation-plan.md)
 ## Commands
 mise run dev | check (lint+types+unit) | test | e2e | eval:quick | bench:<name> | tofu:plan | burst:<scenario>
 ## Rules

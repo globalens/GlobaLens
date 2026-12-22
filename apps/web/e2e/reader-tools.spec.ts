@@ -234,6 +234,9 @@ test("dismissing phone Timeline restores the previous drawer and reading positio
     await page.goto(`/?ll=20,30&drawer=${detent}`);
     await expect(drawer).toHaveAttribute("data-detent", detent);
     await expect(list.locator("li a[lang=th]")).toBeAttached();
+    // Rows can paint before WebGL is ready. Their map control then wraps each one onto another
+    // line, and scroll anchoring keeps the story in view. Scroll once the rows are complete.
+    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeVisible();
     const position = await list.evaluate(el => {el.scrollTop = 180; return el.scrollTop;});
     expect(position).toBeGreaterThan(0);
     await timeline.click();

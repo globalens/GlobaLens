@@ -37,7 +37,55 @@ test("does not apply aliases to a namesake in a different country", () => {
 });
 
 test("requires the catalogued centre to be inside the ring and within the named-place radius", async () => {
-  expect(await localityForCap(createLensCap(139.749,35.687,25/6371))).toBeTypeOf("function");
+  expect((await localityForCap(createLensCap(139.749,35.687,25/6371)))?.city).toBeTypeOf("function");
   expect(await localityForCap(createLensCap(139.6,35.687,1/6371))).toBeUndefined();
   expect(await localityForCap(createLensCap(-144,0,3000/6371))).toBeUndefined();
+});
+
+test("a local festival can lead while a clearly qualified namesake cannot", () => {
+  const cairo = localityMatcher("Cairo", "Egypt");
+  expect(cairo("Youth orchestra opens the Cairo Film Festival")).toBe(true);
+  expect(cairo("Library renovation in Cairo, NY receives a grant")).toBe(false);
+  expect(cairo("School opens in Cairo (New York) this week")).toBe(false);
+  expect(cairo("Town of Cairo approves budget in New York")).toBe(false);
+});
+
+test("a comma after the city does not hide a story that is located there", () => {
+  const cairo = localityMatcher("Cairo", "Egypt");
+  for (const title of ["Fire in Cairo, Egypt kills three", "Explosion in Cairo, Reuters reports", "Meeting in Cairo (Egypt) on Tuesday",
+    "Talks in Cairo, Hamas says, will resume", "Talks in Cairo, UN officials say", "Talks in Cairo, or so they say"]) {
+    expect(cairo(title)).toBe(true);
+  }
+  expect(localityMatcher("Paris", "France")("Strike in Paris, France disrupts trains")).toBe(true);
+  expect(localityMatcher("Paris", "France")("Strike in Paris, in the morning")).toBe(true);
+  expect(localityMatcher("London", "United Kingdom")("Protest in London, England over rents")).toBe(true);
+});
+
+test("a subdivision of another country marks a namesake that cannot lead", () => {
+  const cairo = localityMatcher("Cairo", "Egypt");
+  for (const title of ["Library renovation in Cairo, NY receives a grant", "Budget in Cairo, N.Y., rises", "School opens in Cairo, Ga.",
+    "Flood hits Cairo, Illinois", "School opens in Cairo (New York) this week", "Fair opens in Cairo, Greene County, New York"]) {
+    expect(cairo(title)).toBe(false);
+  }
+  for (const title of ["Tornado in Paris, Texas destroys homes", "Crash in Paris, Tenn., kills two", "Fair opens in Paris, Ontario"]) {
+    expect(localityMatcher("Paris", "France")(title)).toBe(false);
+  }
+  expect(localityMatcher("London", "United Kingdom")("Protest in London, Ont., over rents")).toBe(false);
+  expect(localityMatcher("Perth", "United Kingdom")("Fire in Perth, Western Australia")).toBe(false);
+  expect(localityMatcher("Birmingham", "United States of America")("Shooting in Birmingham, England")).toBe(false);
+});
+
+test("a subdivision of the city's own country, or the country itself, confirms it", () => {
+  expect(localityMatcher("Birmingham", "United States of America")("Shooting in Birmingham, Alabama")).toBe(true);
+  expect(localityMatcher("Perth", "Australia")("Fire in Perth, Western Australia")).toBe(true);
+  expect(localityMatcher("Birmingham", "United Kingdom")("Shooting in Birmingham, Alabama")).toBe(false);
+  // The capital of the country Georgia is not a namesake of the American state's towns.
+  expect(localityMatcher("Tbilisi", "Georgia")("Rally in Tbilisi, Georgia")).toBe(true);
+});
+
+test("a country name that is mostly a US state in English is no evidence for its capital", async () => {
+  const georgia = await localityForCap(createLensCap(44.79, 41.72, 25 / 6371));
+  expect(georgia?.city).toBeTypeOf("function");
+  expect(georgia?.country).toBeUndefined();
+  expect((await localityForCap(createLensCap(31.24, 30.04, 25 / 6371)))?.country).toBeTypeOf("function");
 });

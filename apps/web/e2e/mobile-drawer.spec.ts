@@ -220,3 +220,78 @@ test("a touch swipe on the drawer grip moves one step in either direction", asyn
   await grip.tap();
   await expect(app).toHaveAttribute("data-detent","half");
 });
+
+test("a tap on the grip soon after a flick still moves the drawer", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "this gesture uses a touch viewport");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/?ll=20,30&drawer=half");
+  const app = page.locator("[data-detent]");
+  const grip = page.getByRole("button", {name:/Show (more|less) of the list/});
+  await expect(app).toHaveAttribute("data-detent","half");
+  await expect(page.locator("[data-webgl]")).toHaveAttribute("data-webgl","ready");
+  await page.evaluate(() => {
+    const claimed: boolean[] = [];
+    Object.assign(window,{__claimed:claimed});
+    window.addEventListener("touchmove", event => claimed.push(event.defaultPrevented), {passive:true});
+  });
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", timestamp: number, at?: {x:number; y:number}) =>
+    session.send("Input.dispatchTouchEvent", {type, timestamp, touchPoints:at ? [at] : []});
+  const bounds = await grip.boundingBox();
+  if (!bounds) throw new Error("missing drawer handle");
+  const x = bounds.x + bounds.width / 2, y = bounds.y + 5;
+  // Dated by hand, so that a slow machine still sends a fast flick: 120 px in 60 ms, lifted while moving.
+  const start = Date.now() / 1000;
+  await touch("touchStart", start, {x,y});
+  for (let step = 1; step <= 6; step++) await touch("touchMove", start + step / 100, {x, y:y + step * 20});
+  await touch("touchEnd", start + .065);
+  await expect(app).toHaveAttribute("data-detent","peek");
+  // Whether the unclaimed drag costs the next tap depends on timing, so the claim is checked as well.
+  expect(await page.evaluate(() => (window as unknown as {__claimed:boolean[]}).__claimed[0])).toBe(true);
+  // Chrome keeps a fling going for a second or two, unseen here, and spends the next tap on stopping it.
+  // Sent directly: `tap()` first waits for the grip to hold still, which can outlast the fling.
+  const moved = await grip.boundingBox();
+  if (!moved) throw new Error("missing drawer handle");
+  await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x, y:moved.y + moved.height / 2}]});
+  await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await expect(app).toHaveAttribute("data-detent","half");
+});
+
+test("while headlines load, the phone panel keeps its margins and its controls apart", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the drawer uses the phone layout");
+  // The hour's points never arrive, so the panel stays as a slow connection shows it.
+  await page.route("**/data/**/*.arrow", () => {});
+  await page.goto("/?ll=20,30");
+  const panel = page.getByRole("complementary",{name:"In the Lens"});
+  const next = page.getByRole("button",{name:"Half page · Show more of the list",exact:true}).getByText("Half page ↑");
+  const language = panel.getByRole("combobox",{name:"Source language"});
+  const [above, below] = [await next.boundingBox(), await language.boundingBox()];
+  if (!above || !below) throw new Error("The panel's controls are missing");
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
+  await page.getByRole("button",{name:"Read headlines"}).tap();
+  const loading = panel.getByText("Finding nearby stories…");
+  await expect(loading).toBeVisible();
+  expect(await loading.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getBoundingClientRect().left;
+  })).toBeGreaterThanOrEqual(14);
+});
+
+test("the arrow of a headline shares a line with its source on a phone", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the narrow row is the phone layout");
+  await page.goto("/?ll=20,30&drawer=full");
+  const rows = page.getByRole("region",{name:"Headlines in the Lens"}).locator("li:has(> a)");
+  await expect(rows.first()).toBeVisible();
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({width,height:844});
+    expect(await rows.evaluateAll(items => items.filter(item => {
+      const arrow = [...item.querySelectorAll("span[aria-hidden]")].find(el => el.textContent.trim() === "↗");
+      const box = arrow?.getBoundingClientRect(), middle = box ? box.top + box.height / 2 : 0;
+      return !box || ![...arrow?.parentElement?.children ?? []].some(other => {
+        const own = other.getBoundingClientRect();
+        return other !== arrow && own.top < middle && own.bottom > middle && own.right <= box.left + 1;
+      });
+    }).length),`rows with a lone arrow at ${width}px`).toBe(0);
+  }
+});

@@ -61,7 +61,11 @@ def validate_cost(raw: object, generated: datetime) -> dict[str, Any]:
 
 
 def validate_stats(raw: object, generated: datetime) -> dict[str, Any]:
-    obj = record(raw, ["v", "generated_at", "start", "end", "streams", "publisher"])
+    names = ["v", "generated_at", "start", "end", "streams", "publisher"]
+    # Absent from the reports made before damaged files were set aside.
+    if isinstance(cast("Any", raw), dict) and "set_aside" in cast("dict[str, Any]", raw):
+        names.append("set_aside")
+    obj = record(raw, names)
     if (
         type(obj["v"]) is not int
         or obj["v"] != 1
@@ -117,6 +121,9 @@ def validate_stats(raw: object, generated: datetime) -> dict[str, Any]:
             count(pub[key])
         elif pub[key] is not None:
             raise ValueError("missing measurement reported as a number")
+    if "set_aside" in obj:
+        for value in record(obj["set_aside"], ["now", "repaired_7d"]).values():
+            count(value)
     return obj
 
 

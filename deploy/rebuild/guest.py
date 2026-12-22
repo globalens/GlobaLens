@@ -9,7 +9,9 @@ from db.rebuild.checkpoint import RestoreCheck, RetainedPointer, capture_pointer
 from deploy.rebuild.cutover import CutoverEvidence
 from deploy.rebuild.journal import Checkpoint, Intent, Journal
 from deploy.rebuild.receipts import ExportsReceipts, ReceiptError
-from deploy.release import REPORTS, git
+from deploy.release import git
+
+REPORTS = "deploy/compose/node-paid/reports.yaml"
 
 
 def _require_held_release(checkout: Path, approval: str) -> None:

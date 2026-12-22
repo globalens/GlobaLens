@@ -37,8 +37,8 @@ export function sha256Source(text: string): string {
 /**
  * The page policy: nothing by default, our own scripts and the page's own inline scripts, our own
  * styles, images and fonts, and connections to our own origin plus the configured hosts (the data
- * plane and OpenFreeMap's tile host). Workers may come from our origin or a blob: (MapLibre,
- * deck.gl and, from P2, the Lens worker).
+ * plane and OpenFreeMap's tile host). Workers may come from our origin or a blob: (MapLibre and,
+ * from P2, the Lens worker).
  */
 export function policyFor(hashes: readonly string[], connect: readonly string[]): string {
   return [

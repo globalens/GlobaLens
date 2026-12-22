@@ -30,11 +30,14 @@ export const statsCopy = {
   measured: "Passes with measurements",
   puts: "Recorded CDN PUTs",
   bytes: "Recorded payload bytes",
+  setAside: "Damaged files left out now",
+  repaired: "Damaged files repaired in seven days",
   unmeasured: "Unmeasured",
   pubNote:
     "Counts cover recorded CDN writes in measured, completed passes. Monthly account usage and charges appear in the cost report.",
   noScript: "Enable JavaScript to load the published feed report.",
   waiting: "Loading feed statistics…",
   failed: "Feed statistics are unavailable.",
+  saved: "This page shows one saved day of news, so it has no live figures. Feed performance starts with the live site.",
   retry: "Retry feed statistics",
 } as const;

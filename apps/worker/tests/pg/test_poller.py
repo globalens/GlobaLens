@@ -109,6 +109,46 @@ def test_a_jump_lists_every_stamp_in_between_from_one_read_of_the_master_list(
     assert held is not None and held.stamp == T0 + QUARTER * 4
 
 
+def test_a_file_that_gdelt_lists_late_is_completed_and_can_be_leased(
+    conn: Connection, admin: Connection, row: ReadRow
+) -> None:
+    gdelt = Gdelt()
+    gdelt.lastupdate(EN, T0, 10, "a" * 32)
+    gdelt.lastupdate(TR, T0, 20, "b" * 32)
+    poller.poll_once(conn, gdelt.get, now=T0)
+    gdelt.lastupdate(EN, T0 + QUARTER * 2, 12, "c" * 32)
+    gdelt.pages[feed.MASTERLIST_URL[EN]] = line(EN, T0, 10, "a" * 32)
+    poller.poll_once(conn, gdelt.get, now=T0 + QUARTER * 2)
+    late = T0 + QUARTER
+    assert row(EN, late)["size"] is None
+    # Its first tries find nothing to check against and push it back.
+    held = fence.lease(conn, now=T0 + QUARTER * 2)
+    while held is not None and held.stamp != late:
+        held = fence.lease(conn, now=T0 + QUARTER * 2)
+    assert held is not None
+    assert fence.release(
+        conn, held, fence.State.LISTED, "no size or MD5 is listed", QUARTER, now=T0 + QUARTER * 2
+    )
+
+    # GDELT lists it with a later batch.
+    now = T0 + QUARTER * 3
+    gdelt.pages[feed.MASTERLIST_URL[EN]] += line(EN, late, 11, "d" * 32)
+    assert poller.poll_once(conn, gdelt.get, now=now - timedelta(minutes=1)) == 0
+    assert row(EN, late)["size"] is None  # nothing new was listed, so nothing was read
+    gdelt.lastupdate(EN, now, 13, "e" * 32)
+    assert poller.poll_once(conn, gdelt.get, now=now) == 2
+    found = row(EN, late)
+    assert (found["state"], found["size"], found["md5"]) == ("listed", 11, "d" * 32)
+    assert found["next_attempt_at"] == now  # at once, not after what was left of its backoff
+    assert found["listed_at"] == T0 + QUARTER * 2  # its seven days still count from the start
+
+    # Nothing waits any more, so the master list is not read again.
+    gdelt.requests.clear()
+    gdelt.lastupdate(EN, now + QUARTER, 14, "f" * 32)
+    assert poller.poll_once(conn, gdelt.get, now=now + QUARTER) == 1
+    assert [tail for _, tail in gdelt.requests] == [None, None]
+
+
 def test_one_stream_failing_does_not_stop_the_other(conn: Connection, admin: Connection) -> None:
     gdelt = Gdelt()
     gdelt.lastupdate(TR, T0, 20, "b" * 32)  # the English lastupdate answers 503

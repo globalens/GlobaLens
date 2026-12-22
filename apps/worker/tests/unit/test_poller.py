@@ -118,6 +118,56 @@ def test_a_file_older_than_the_last_one_seen_is_enqueued_on_its_own() -> None:
     assert tail.calls == []
 
 
+LATE = f"12 {MD5_B} {BASE}20261120001500.gkg.csv.zip\n"
+
+
+def test_a_file_that_waits_for_its_listing_is_looked_up_with_each_new_file() -> None:
+    waiting = [at(0, 0), at(0, 15)]
+    tail = Tail(LATE)
+    text = lastupdate("20261120013000")
+    found = poller.listings(Stream.ENGLISH, text, at(1, 15), tail, now=NOW, waiting=waiting)
+    # What the master list holds by now is listed again. What it still lacks is left alone.
+    assert found == [
+        Listing(Stream.ENGLISH, at(0, 15), url("20261120001500"), 12, MD5_B),
+        NEWEST,
+    ]
+    assert tail.calls == [feed.tail_bytes(6)]  # from 00:00 up to the newest
+
+
+def test_a_waiting_file_is_not_looked_up_until_gdelt_lists_something_new() -> None:
+    tail = Tail(LATE)
+    text = lastupdate("20261120013000")
+    found = poller.listings(Stream.ENGLISH, text, at(1, 30), tail, now=NOW, waiting=[at(0, 15)])
+    assert found == [NEWEST]
+    assert tail.calls == []
+
+
+def test_missed_and_waiting_files_share_one_read() -> None:
+    tail = Tail(LATE + f"13 {MD5_A} {BASE}20261120011500.gkg.csv.zip\n")
+    text = lastupdate("20261120013000")
+    found = poller.listings(
+        Stream.ENGLISH, text, at(1, 0), tail, now=NOW, waiting=[at(0, 15), at(1, 0)]
+    )
+    assert [(item.stamp, item.size) for item in found] == [
+        (at(0, 15), 12),
+        (at(1, 15), 13),
+        (at(1, 30), 4473397),
+    ]
+    assert len(tail.calls) == 1
+
+
+def test_a_failed_look_at_the_master_list_holds_back_only_a_jump() -> None:
+    def down(_: int) -> str:
+        raise feed.FetchError("HTTP 503")
+
+    text = lastupdate("20261120013000")
+    waiting = [at(0, 15)]
+    found = poller.listings(Stream.ENGLISH, text, at(1, 15), down, now=NOW, waiting=waiting)
+    assert found == [NEWEST]
+    with pytest.raises(feed.FetchError):
+        poller.listings(Stream.ENGLISH, text, at(1, 0), down, now=NOW, waiting=waiting)
+
+
 def test_the_translated_stream_reads_its_own_lines() -> None:
     text = (
         f"40916 {MD5_A} {BASE}20261120011500.translation.export.CSV.zip\n"

@@ -1,7 +1,8 @@
 "use client";
 
-import { directionOf, langByIndex, publisherUrl, strings, readerStrings } from "@globalens/ui";
+import { EnglishLine, headlineLanguage, directionOf, langByIndex, publisherUrl, strings } from "@globalens/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dayFetch, DayLimit } from "../data/day-limit";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { pointTitleQuery, type StoryPoint } from "./story-point";
@@ -16,7 +17,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; lowDetail:boolean; close:()=>void;
 }) {
   const [row, setRow] = useState<CityTitle | null>(null);
-  const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "limit" | "ready">("loading");
   const {entry, row:pointRow} = point;
   const place = useMemo(() => {
     if (!pinned) return null;
@@ -58,7 +59,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   useEffect(() => {
     const request = new AbortController();
     if (lastCache?.base !== base) lastCache = new TitleCache(base);
-    const query = pointTitleQuery(base, {entry,row:pointRow}, lastCache);
+    const query = pointTitleQuery(base, {entry,row:pointRow}, lastCache, dayFetch);
     let reading = false;
     advance.current = () => {
       if (reading || request.signal.aborted) return;
@@ -69,15 +70,15 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
         const match = page.rows[0] ?? null;
         setRow(match);
         setStatus(match ? "ready" : page.more ? "more" : "missing");
-      }).catch(() => { if (!request.signal.aborted) setStatus("error"); })
+      }).catch(error => { if (!request.signal.aborted) setStatus(error instanceof DayLimit ? "limit" : "error"); })
         .finally(() => { reading = false; });
     };
     advance.current();
     return () => { request.abort(); advance.current = null; };
   }, [base, entry, pointRow]);
-  const lang = langByIndex(row?.lang ?? -1)?.tag ?? "und";
+  const lang = row ? headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und") : "und";
   const dir = directionOf(lang);
-  const title = dir === "auto" ? <bdi>{row?.title}</bdi> : row?.title;
+  const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row?.title}</bdi> : row?.title;
   const link = publisherUrl(row?.url)?.href;
   return <aside className={styles.story} aria-label={strings.globe.mapHeadline} data-pinned={pinned}
     onKeyDown={pinned ? event => {
@@ -95,12 +96,12 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
       {row ? <>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
-      {row.gloss && <p lang="en" dir="ltr">{row.gloss.text} <small>{row.gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
+      <EnglishLine title={row.title} lang={lang} gloss={row.gloss} quiet={!pinned} />
       {row.outlet && <bdi>{row.outlet}</bdi>}
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
-    </> : <p>{status === "missing" ? strings.globe.noHeadline : strings.headlines.loading}</p>}
+    </> : <p>{status === "missing" ? strings.globe.noHeadline : status === "limit" ? strings.globe.dayLimit : strings.headlines.loading}</p>}
       {pinned && lowDetail && <small className={styles.storyNotice}>{strings.globe.coarse}</small>}
       </div>
     </div>

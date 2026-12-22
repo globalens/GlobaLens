@@ -1,0 +1,153 @@
+# Builds a page for each pull request that touches the site (docs/adr/0038-production-through-ci.md,
+# docs/runbooks/previews.md). It shows an invented day, so it needs no storage and holds nobody's
+# headlines.
+#
+# This file is a branch's to change, so it holds no key and names no environment. It builds the page
+# and leaves the files behind. site-preview-publish.yml, which is always main's, puts them up, and
+# deletes the page when the pull request closes. Pull requests from forks and bots get no page.
+name: site-preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - .github/workflows/site-preview*.yml
+      - apps/web/**
+      - packages/**
+      - pnpm-lock.yaml
+
+permissions: {}
+
+concurrency:
+  group: site-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+  DO_NOT_TRACK: "1"
+  MISE_USE_VERSIONS_HOST_TRACK: "false"
+
+jobs:
+  ready:
+    name: can this pull request have a page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # to see how the environment is protected
+      contents: read
+    outputs:
+      host: ${{ steps.look.outputs.host }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      - name: Check out main, not the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Look for the switch, the address and who wrote it
+        id: look
+        env:
+          SWITCH: ${{ vars.SITE_PREVIEWS }}
+          SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          AUTHOR: ${{ github.event.pull_request.user.type }}
+          SENDER: ${{ github.event.sender.type }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=()
+          [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no page")
+          { [ "${AUTHOR}" = "User" ] && [ "${SENDER}" = "User" ]; } || missing+=("a pull request from a bot gets no page")
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SITE_PREVIEWS to on")
+          [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
+          [ -f apps/web/free-preview/sample.ts ] || missing+=("main does not have the preview's Worker yet")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:site-preview)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::notice title=site-preview::Skipped: ${item} (docs/runbooks/previews.md)."
+            done
+            exit 0
+          fi
+          echo "host=globalens-pr-${NUMBER}.${SUBDOMAIN}.workers.dev" >> "${GITHUB_OUTPUT}"
+
+  build:
+    # This job runs the pull request's code. No key comes near it.
+    name: build the page
+    needs: ready
+    if: needs.ready.outputs.host != '' && github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked
+        run: mise run install
+
+      - name: Point the build at its address and the invented day
+        env:
+          HOST: ${{ needs.ready.outputs.host }}
+        run: mise exec -- node apps/web/free-preview/configure.ts --host "${HOST}" --sample
+
+      - name: Build the site and check it
+        run: mise run web:check
+
+      - name: Put the page and the invented day together
+        run: mise exec -- node apps/web/free-preview/assemble.ts --sample
+
+      - name: Leave the files for site-preview-publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview
+          path: apps/web/free-preview/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3

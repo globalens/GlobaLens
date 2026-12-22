@@ -7,6 +7,8 @@ that one names; then the point shards. That is two manifests, never a chain.
 - **`now.json`** (`cdn/now.json`, the only object that changes in place): the pass number
   `seq`, when it was written, the pass manifest, and for each stream the newest published
   stamp and when GDELT listed it. The browser ignores a `seq` at or below one it has seen.
+  `journal` names what the pass wrote for a recovery (`worker.ledger.journal`); no reader of the
+  site uses it.
 - **The pass manifest**: one per pass. `open` lists every published unit in the window that
   the hourly manifest does not cover, each with its point shard (and the shard's two segments
   as `[offset, length]`) and its title shards by H3 base cell. A unit is one stamp and the
@@ -243,6 +245,7 @@ class Now:
     written_at: datetime
     manifest: str
     streams: Mapping[Stream, StreamClock | None]
+    journal: str | None = None
 
     def bytes(self) -> bytes:
         return dump(
@@ -257,6 +260,7 @@ class Now:
                     else {"stamp": time_text(clock.stamp), "listed_at": time_text(clock.listed_at)}
                     for stream, clock in self.streams.items()
                 },
+                **({} if self.journal is None else {"journal": self.journal}),
             }
         )
 
@@ -274,6 +278,14 @@ def _load(data: bytes) -> dict[str, Any]:
     return loaded
 
 
+def _journal(key: object) -> bool:
+    return key is None or (
+        isinstance(key, str)
+        and re.fullmatch(r"journal/dt=[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9a-f]{32}\.json", key)
+        is not None
+    )
+
+
 def read_now(data: bytes) -> Now:
     value = _load(data)
     # A publisher must recognize the current v1 pointer before it may replace it.
@@ -287,6 +299,7 @@ def read_now(data: bytes) -> Now:
         )
         or not isinstance(value.get("streams"), dict)
         or set(value["streams"]) != {stream.value for stream in Stream}
+        or not _journal(value.get("journal"))
     ):
         raise ValueError("invalid public pointer")
     streams: dict[Stream, StreamClock | None] = {}
@@ -299,6 +312,7 @@ def read_now(data: bytes) -> Now:
         written_at=_time(value["written_at"]),
         manifest=value["manifest"],
         streams=streams,
+        journal=value.get("journal"),
     )
 
 

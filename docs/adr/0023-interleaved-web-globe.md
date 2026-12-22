@@ -2,6 +2,8 @@
 
 Proposed · 30 November 2026 · Phase 1 · Globe and Lens
 
+[ADR-0042](0042-lights-without-deck.md) replaces the deck.gl part of this decision: the lights are drawn by one MapLibre custom layer. The rest stands.
+
 ## Context
 
 The globe needs constant-screen-size lights, a spherical lens query, country-level washes, and one first-party asset pipeline. No renderer may delay the SVG first paint. MapLibre and deck.gl have already been exercised together in the [Phase 1 render spike](../../lab/p1-render/prereg.md).

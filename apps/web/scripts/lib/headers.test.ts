@@ -18,7 +18,7 @@ describe("the static-asset headers file (public/_headers)", () => {
     const page = Object.fromEntries(headersFor(parseHeadersFile(FILE), "/"));
     expect(page["Strict-Transport-Security"]).toMatch(/^max-age=\d{8,}/);
     expect(page["X-Content-Type-Options"]).toBe("nosniff");
-    expect(page["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+    expect(page["Referrer-Policy"]).toBe("strict-origin");
     expect(page["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
   });
 

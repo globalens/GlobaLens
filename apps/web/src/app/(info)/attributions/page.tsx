@@ -27,5 +27,10 @@ export default function Attributions() {
         <dd><p>{source.attribution_text}</p><a href={source.terms_url}>{source.licence}</a></dd>
       </div>)}
     </dl>
+    <section>
+      <h2>{information.publishersHeading}</h2>
+      <p>{information.publishers}</p>
+      <p><a href={information.optOutUrl}>{information.optOut}</a></p>
+    </section>
   </>;
 }

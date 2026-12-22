@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { Badge, Chip, ListRow, Panel, Readout, Time } from "./index";
+import { Badge, Chip, EnglishLine, ListRow, Panel, Readout, Time } from "./index";
 
 const html = (node: React.ReactElement) => renderToStaticMarkup(node);
 const t = Date.parse("2026-11-25T14:02:09Z");
@@ -48,6 +48,26 @@ describe("Time: the viewer's zone, UTC on hover", () => {
   });
 });
 
+describe("EnglishLine: what stands under a headline that is not in English", () => {
+  test("a published line is English text with its mark, never markup", () => {
+    const out = html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "<em>Example</em>", rough: true }} />);
+    expect(out).toMatch(/^<p[^>]* lang="en" dir="ltr">&lt;em&gt;Example&lt;\/em&gt; <small>/);
+  });
+
+  test("a rough translation says it is rough, and another does not", () => {
+    const mark = (rough: boolean) => html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "Example", rough }} />);
+    expect(mark(true)).toContain("<small>Rough machine translation</small>");
+    expect(mark(false)).toContain("<small>Machine translation</small>");
+  });
+
+  test("an English title gets nothing; an unconfirmed one says why only when its script is not Latin", () => {
+    expect(html(<EnglishLine title="Library opens" lang="en" />)).toBe("");
+    expect(html(<EnglishLine title="Library opens" lang="und" />)).toBe("");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" />)).toContain("The language of this title isn’t confirmed.");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" quiet />)).toBe("");
+  });
+});
+
 describe("ListRow: a headline in its own script and direction", () => {
   const row = (lang: string) =>
     html(
@@ -76,6 +96,36 @@ describe("ListRow: a headline in its own script and direction", () => {
       expect(out).toContain(`<bdi>${title}</bdi>${href ? "</a>" : "</span>"}`);
       expect(out).toContain('lang="und" dir="auto"');
     }
+  });
+
+  test("a title whose script contradicts its feed shows the script and says the language is unconfirmed", () => {
+    const shown = (lang: string) => html(<ListRow title="افتتاح مكتبة جديدة" lang={lang} href="https://source.example/a"
+      outlet="source.example" at={t} now={t} />);
+    const out = shown("und-Arab");
+    expect(out).toMatch(/<a[^>]* lang="und-Arab" dir="rtl"/);
+    expect(out).toContain("<bdi>افتتاح مكتبة جديدة</bdi>");
+    expect(out).toContain('title="The title shows this script. Its language is unconfirmed."');
+    expect(out).toContain(">Arabic script</span>");
+    expect(shown("ar")).not.toContain("script</span>");
+  });
+
+  test("the lead label is a claim: only a row asked to lead says so, and a mapped mention says that instead", () => {
+    const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="en"
+      href="" outlet="first.example" at={t} now={t} {...props} />);
+    expect(shown({lead: true})).toContain("Leading story");
+    expect(shown({lead: true})).not.toContain("Mapped mentions");
+    expect(shown({mentionLabel: true})).toContain("Mapped mentions");
+    expect(shown({mentionLabel: true})).not.toContain("Leading story");
+    expect(shown({})).not.toMatch(/Leading story|Mapped mentions/);
+  });
+
+  test("only a mapped mention more than 150 km away loses the front-page treatment", () => {
+    const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="en"
+      href="" outlet="first.example" at={t} now={t} {...props} />);
+    expect(shown({mentionLabel: true, distanceKm: 151})).toContain("data-remote-mention");
+    expect(shown({mentionLabel: true, distanceKm: 150})).not.toContain("data-remote-mention");
+    expect(shown({mentionLabel: true})).not.toContain("data-remote-mention");
+    expect(shown({lead: true, distanceKm: 900})).not.toContain("data-remote-mention");
   });
 
   test("outlet and time sit in <bdi> so they never reorder", () => {

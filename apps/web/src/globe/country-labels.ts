@@ -4,6 +4,9 @@ import labels from "./country-labels.json";
 
 /** The pinned low-zoom archive omits its places layer on the whole planet. */
 export function addGlobeLabels(map: LibreMap) {
+  // The small dark field around the selected city keeps its letters readable even
+  // where several thousand overlapping points saturate the map at world scale.
+  map.addImage("city-name-field", {width:1, height:1, data:new Uint8Array([12, 22, 29, 245])});
   const countries = labels as [string, number, number, number, number][];
   map.addSource("country-names", {
     type:"geojson", data:{type:"FeatureCollection", features:countries.map(
@@ -21,7 +24,7 @@ export function addGlobeLabels(map: LibreMap) {
       "text-size":["interpolate",["linear"],["zoom"],0,10.5,3,13],
       "text-letter-spacing":0.04, "text-padding":4, "text-max-width":9, "symbol-sort-key":["get","rank"],
     },
-    paint:{"text-color":"#f7f6e9","text-halo-color":"#101a20","text-halo-width":1.7},
+    paint:{"text-color":"#f7f6e9","text-halo-color":"#101a20","text-halo-width":2.6},
   });
 }
 
@@ -41,7 +44,8 @@ export function labelCentreCity(map: LibreMap, place: Place | null) {
     map.addLayer({
       id,source:id,type:"symbol",maxzoom:3.5,
       layout:{"text-field":["get","name"],"text-font":["Arial","Helvetica Neue","sans-serif"],
-        "text-size":13,"text-padding":7,"text-anchor":"bottom","text-offset":[0,-0.35]},
+        "text-size":13,"text-padding":4,"text-anchor":"bottom","text-offset":[0,-0.75],
+        "icon-image":"city-name-field","icon-text-fit":"both","icon-text-fit-padding":[2,4,2,4]},
       paint:{"text-color":"#fff9e9","text-halo-color":"#101a20","text-halo-width":2},
     });
   }

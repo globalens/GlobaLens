@@ -6,6 +6,7 @@ import {withCamera} from "../globe/view-state";
 import {passKey, withReaderState} from "./share";
 import {dismissWorldSearch,worldSearchReturn,type WorldSearchReturn} from "./world-history";
 import {Timeline,useDayPlayback} from "./timeline";
+import {WORLDWIDE_SEARCH} from "./use-topic";
 import styles from "./tools.module.css";
 
 const Search = lazy(() => import("./search").then(m => ({default:m.Search})));
@@ -19,6 +20,7 @@ export function ReaderTools() {
   const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
   const [resume,setResume] = useState<WorldSearchReturn | null>(null);
+  const [worldwide,setWorldwide] = useState(false);
   const [ready,setReady] = useState(false);
   const pending = useRef<Tool | null>(null);
   const [url,setUrl] = useState("");
@@ -86,6 +88,15 @@ export function ReaderTools() {
     }
   },[tool]);
   useEffect(() => {
+    const show = () => {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setPlaying(false); setResume(null); setWorldwide(true); setTool("search");
+    };
+    window.addEventListener(WORLDWIDE_SEARCH,show);
+    return () => window.removeEventListener(WORLDWIDE_SEARCH,show);
+  },[setPlaying]);
+  useEffect(() => {if (!tool) setWorldwide(false);},[tool]);
+  useEffect(() => {
     setReady(true);
     const key = (event:KeyboardEvent) => {
       const dialog = popup.current;
@@ -149,12 +160,12 @@ export function ReaderTools() {
       }}>
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
-        {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} done={close}/></Suspense>}
+        {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} worldwide={worldwide} done={close}/></Suspense>}
         {tool === "timeline" && <Timeline playback={playback} onPlay={() => {
           timelineReturn.current = null;
           if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();
         }}/>}
-        {tool === "share" && <><p>{copy.shareHelp}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
+        {tool === "share" && <><p>{copy.shareHelp} {copy.shareLasts}</p><input className={styles.search} aria-label={copy.link} readOnly ref={input} value={url} onFocus={event => event.target.select()}/>
           <button type="button" onClick={async () => {
             try {await navigator.clipboard.writeText(url); setCopied(true);}
             catch {input.current?.focus(); input.current?.select();}

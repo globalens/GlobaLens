@@ -6,8 +6,10 @@
 
 import hashlib
 import json
+import subprocess
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pyarrow as pa
@@ -23,7 +25,7 @@ from worker.translation import Gloss
 from apps.jobs.translation.gloss import review_key
 from apps.jobs.translation.input import Title
 from apps.jobs.translation.install import LOCK
-from apps.jobs.translation.pipeline import approved, draft
+from apps.jobs.translation.pipeline import approved, draft, reviewed_lookup
 from apps.jobs.translation.policy import Policies
 from apps.jobs.translation.replay import Replay
 
@@ -238,13 +240,15 @@ def test_lake_input_can_prepare_glosses_before_a_reader_pointer_exists(tmp_path:
     line[26] = "<PAGE_TITLE>El parque abre</PAGE_TITLE>"
     parsed = parse_gkg(("\t".join(line) + "\n").encode())
     facts, display = lake.build(parsed.rows, parsed.stats)
-    keys = lake_keys(Stream.TRANSLATED, DATE, facts, display)
-    for key, data in zip(keys, (facts, display), strict=True):
-        path = tmp_path / key
-        path.parent.mkdir(parents=True)
-        path.write_bytes(data)
-    source = LakeIntervals([tmp_path / keys[0]])
-    assert list(source.titles()) == [Title("es", TITLE, "ok.example", "https://ok.example/news")]
+    for copy in (1, 0):
+        keys = lake_keys(Stream.TRANSLATED, DATE, facts, display, copy=copy)
+        for key, data in zip(keys, (facts, display), strict=True):
+            path = tmp_path / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        source = LakeIntervals([tmp_path / keys[0]])
+        titles = [Title("es", TITLE, "ok.example", "https://ok.example/news")]
+        assert list(source.titles()) == titles
     (tmp_path / keys[1]).write_bytes(b"changed display")
     with pytest.raises(ValueError, match="content key"):
         list(source.titles())
@@ -348,3 +352,161 @@ def test_prepare_reuses_model_results_and_revokes_before_more_work(
     assert len(calls) == 1
     assert (state / "drafts.jsonl").read_text() == ""
     assert not json.loads((state / "catalogue.json").read_text())["rows"]
+
+
+def study(model: str) -> dict[str, object]:
+    return {"es": {"model": model, "total": 200, "adequate": 190, "human_checked": 40}}
+
+
+def judged(model: str, text: str, judgment: str) -> dict[str, str]:
+    return {
+        "language": "es",
+        "model": model,
+        "headline": review_key("es", model, TITLE, ""),
+        "key": review_key("es", model, TITLE, text),
+        "judgment": judgment,
+    }
+
+
+def shown(tmp_path: Path, review: object, *texts: str) -> str | None:
+    """The English line a reader gets for the title, under this review file and these drafts."""
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    drafts = tmp_path / "drafts.jsonl"
+    item = {"language": "es", "model": model, "title": TITLE}
+    drafts.write_text("".join(json.dumps(item | {"text": text}) + "\n" for text in texts))
+    file = tmp_path / "review.json"
+    file.write_text(json.dumps(review))
+    lookup = reviewed_lookup(policies(tmp_path), [drafts], file)
+    title = next(t for t in fixture(tmp_path / "source").titles() if policies(tmp_path).permits(t))
+    gloss = lookup(title)
+    return gloss.text if gloss else None
+
+
+def withheld(tmp_path: Path, review: object) -> bool:
+    return shown(tmp_path, review, "The park opens") is None
+
+
+@pytest.mark.parametrize(
+    ("judgments", "out"),
+    [
+        ([], False),
+        (["adequate"], False),
+        (["misleading"], True),
+        (["unsure"], True),
+        (["misleading", "adequate"], True),
+        (["adequate", "misleading"], True),
+    ],
+)
+def test_a_line_a_reviewer_did_not_pass_stays_out_of_an_approved_language(
+    tmp_path: Path, judgments: list[str], out: bool
+):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    rows = [judged(model, "The park opens", j) for j in judgments]
+    assert withheld(tmp_path, {"assessments": study(model), "judgments": rows}) is out
+
+
+def test_a_rejection_outweighs_an_exact_approval(tmp_path: Path):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    key = review_key("es", model, TITLE, "The park opens")
+    review = {"reviewed_outputs": [key], "judgments": [{"key": key, "judgment": "misleading"}]}
+    assert withheld(tmp_path, review)
+
+
+@pytest.mark.parametrize(
+    "judgments", [{}, None, ["x"], [{"judgment": "misleading"}], [{"key": "k", "judgment": "bad"}]]
+)
+def test_judgments_that_cannot_be_read_withhold_every_line(tmp_path: Path, judgments: object):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    assert withheld(tmp_path, {"assessments": study(model), "judgments": judgments})
+
+
+def test_a_rejected_headline_stays_out_when_a_rerun_words_it_differently(tmp_path: Path):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    old, new = "The park opens", "The park is opening"
+    review: dict[str, object] = {
+        "assessments": study(model),
+        "judgments": [judged(model, old, "misleading")],
+    }
+    assert shown(tmp_path, review, new) is None
+    assert shown(tmp_path, review, old, new) is None
+    # A person who reads the new wording can pass it, and only it.
+    review["reviewed_outputs"] = [review_key("es", model, TITLE, new)]
+    assert shown(tmp_path, review, old, new) == new
+    assert shown(tmp_path, review, new, old) == new
+    assert shown(tmp_path, review, "The park opens up") is None
+
+
+def test_an_approved_language_needs_every_judgment_under_the_name_the_code_reads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    no = [judged(model, "The park opens", "misleading")]
+    assert not withheld(tmp_path, {"assessments": study(model), "judgments": []})
+    assert capsys.readouterr().err == ""
+    for review in (
+        {"assessments": study(model)},
+        {"assessments": study(model), "opening_judgments": no},
+        {"assessments": study(model), "judgments": [], "opening_judgments": no},
+        {"assessments": study(model), "judgments": [], "later": {"es": no}},
+    ):
+        assert withheld(tmp_path, review)
+        assert "nothing is published" in capsys.readouterr().err
+    # A rejection that does not say which headline it is about could miss its next wording.
+    del no[0]["headline"]
+    assert withheld(tmp_path, {"assessments": study(model), "judgments": no})
+
+
+class Scripts(HTMLParser):
+    """The text of each script element of a page."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.found: list[str] = []
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self.found.append("")
+
+    def handle_data(self, data: str) -> None:
+        if self.cdata_elem == "script":
+            self.found[-1] += data
+
+
+def test_what_the_worksheet_saves_is_what_the_publisher_reads(tmp_path: Path):
+    """Runs the page's own script on a stand-in for its document, and rejects the first line."""
+    from apps.jobs.translation.review import report
+
+    model = json.loads(LOCK.read_text())["models"]["es"]["revision"]
+    item = {"language": "es", "model": model, "title": TITLE, "text": "The park opens"}
+    item["key"] = review_key("es", model, TITLE, "The park opens")
+    sheet = tmp_path / "sheet.jsonl"
+    sheet.write_text(json.dumps(item | {"valid": True}))
+    report([sheet], tmp_path / "review.html", 1)
+    data, script = Scripts((tmp_path / "review.html").read_text()).found
+    stand_in = """
+      const made = {};
+      const grades = ["adequate", "misleading", "unsure"].map((grade) => element({ grade }));
+      function element(dataset = {}) {
+        const on = {};
+        return { dataset, append() {}, setAttribute() {}, value: "es",
+          addEventListener: (name, run) => { on[name] = run; }, click: () => on.click?.() };
+      }
+      globalThis.document = {
+        getElementById: (id) => made[id] ??= element(),
+        createElement: () => element(),
+        querySelectorAll: () => grades,
+      };
+      globalThis.Blob = class { constructor(parts) { console.log(parts[0]); } };
+      URL.createObjectURL = () => "blob:"; URL.revokeObjectURL = () => {};
+    """
+    run = (
+        f"{stand_in}\ndocument.getElementById('data').textContent = {json.dumps(data)};\n{script}\n"
+        "grades[1].click(); document.getElementById('save').click();"
+    )
+    run = run.replace('"use strict";', "")
+    saved = subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True).stdout
+    review = json.loads(saved) | {"assessments": study(model)}
+    assert review["judgments"] == [judged(model, "The park opens", "misleading")]
+    assert shown(tmp_path, review, "The park is opening") is None

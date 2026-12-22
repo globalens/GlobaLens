@@ -1,6 +1,6 @@
 # GlobaLens 3.0 planning docs
 
-**Status: plan only. Nothing in this folder is implemented yet.** Written 28–29 October 2026; revised on 13 November 2026 (plan revision 4) and on 14 November 2026 (plan revision 5).
+**These are planning documents. [STATUS.md](../../STATUS.md) says what is built so far, and the [implementation plan](implementation-plan.md) says which tracks are running now and how their results are checked.** Written 28–29 October 2026; revised on 13 November 2026 (plan revision 4) and on 14 November 2026 (plan revision 5).
 
 **Revision 4 (13 November 2026)** rebuilt the plan around a new brief: at most $20 a month to run, $30–40 of one-off spending around launch, no rented GPUs, bring-your-own-key AI, and a build done by Claude Code. [rethink.md](rethink.md) is the approved proposal and [research/budget-rethink.md](research/budget-rethink.md) the research behind it. The master plan is the source of truth; where the proposal and the plan differ, the plan wins.
 

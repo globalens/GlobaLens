@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { LANGS } from "@globalens/ui";
+import {localityMatcher} from "./locality";
 import { StoryGroups } from "./story-groups";
 
 function story(key: number, title: string, outlet = "one.example", extra: Partial<CityTitle> = {}): CityTitle {
@@ -159,8 +160,27 @@ test("readable originals and English lines lead, with the best story from each o
     [2,"bay.example",ar], [1,"bay.example",ar],
   ] as const) {
     const gloss = key === 2 ? {text:"Synthetic English line", source:"mt" as const, model:"fixture", rough:false} : undefined;
-    groups.add(story(key, "Dispatch " + key, outlet, {lang, ...(gloss && {gloss})}));
+    groups.add(story(key, (lang === ar ? "تقرير " : "Dispatch ") + key, outlet, {lang, ...(gloss && {gloss})}));
   }
   expect(groups.ranked(undefined, ["en-GB"]).map(r => r.key)).toEqual([4,2,3,5,1]);
   expect(groups.ranked(undefined, ["ar"]).map(r => r.key)).toEqual([5,2,1,4,3]);
+});
+
+test("mere map tags cannot displace a corroborated place headline through reading language or outlet variety", () => {
+  const groups = new StoryGroups();
+  groups.add(story(3,"County spending rises","one.example",{lang:0}),0,2);
+  groups.add(story(2,"مهرجان القاهرة السينمائي يفتح أبوابه","two.example",{lang:3}),0,1);
+  groups.add(story(1,"A distant report","three.example",{lang:0}),2,1100);
+  const ranked = groups.ranked(t => t.includes("القاهرة"), ["en"]);
+  expect(ranked.map(r => r.key)).toEqual([2,3,1]);
+  expect(ranked.map(r => !!r.namesPlace)).toEqual([true,false,false]);
+});
+
+test("a named country follows the city's own story and precedes an unsupported namesake tag", () => {
+  const groups = new StoryGroups();
+  groups.add(story(3,"Waterford County approves a bridge budget","river.example"), 0, 1);
+  groups.add(story(2,"Egypt: Port opens near Alexandria","bay.example"), 1, 180);
+  groups.add(story(1,"Library festival opens in Cairo","desk.example"), 0, 2);
+  const ranked = groups.ranked(localityMatcher("Cairo","Egypt"), ["en"], localityMatcher("Egypt","Egypt"));
+  expect(ranked.map(r => [r.key, r.namesPlace])).toEqual([[1,true],[2,false],[3,false]]);
 });

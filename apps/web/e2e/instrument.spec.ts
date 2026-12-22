@@ -1,0 +1,159 @@
+import AxeBuilder from "@axe-core/playwright";
+import {expect, test, type Locator, type Page} from "@playwright/test";
+
+const fixture = new URL("./fixtures/reader-scripts/now.json", import.meta.url);
+
+/** The 33,000-row synthetic window that serve-map.ts generates for each run. */
+async function serveDenseWindow(page: Page) {
+  await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  await page.route("**/data/now.json", route =>
+    route.continue({url:new URL("dense-window/now.json", route.request().url()).href}));
+}
+
+/** Turn the globe under sixfold CPU throttling; every changed camera sample must be timed. */
+async function throttledTurns(page: Page, globe: Locator, perf: Locator, meter: Locator) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", {rate:6});
+  let empty = false;
+  try {
+    const before = Number(await perf.getAttribute("data-samples"));
+    for (let i = 0; i < 24; i++) {
+      await globe.press(i % 8 < 4 ? "Shift+ArrowRight" : "Shift+ArrowLeft");
+      await expect.poll(() => perf.getAttribute("data-samples").then(Number)).toBeGreaterThan(before + i);
+      empty ||= (await meter.innerText()).includes("0 city-tagged reports");
+    }
+  } finally {
+    await cdp.send("Emulation.setCPUThrottlingRate", {rate:1});
+  }
+  return {empty, p95:Number(await perf.getAttribute("data-p95"))};
+}
+
+test("the ring counts the selected reports and times actual camera turns", async ({page}) => {
+  await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+  await page.route("**/data/now.json", route => route.fulfill({path:fixture.pathname}));
+  await page.goto("/?ll=20,30&r=150");
+  const meter = page.getByRole("region", {name:"Lens readout"});
+  await expect(meter).toContainText("6 city-tagged reports");
+  await expect(meter).toContainText("6 outlets");
+  await expect(meter).toContainText("6 languages");
+  await expect(meter).toContainText("6 stories loaded");
+  // A small window is prepared on the page; no worker starts for it.
+  await expect(page.locator("[data-lens-readout]")).toHaveAttribute("data-prepared", "page");
+  // Landing announces nothing until the visitor opens the panel.
+  const announcement = page.locator("[data-lens-readout] [role=status]");
+  await expect(announcement).toHaveText("");
+  await page.keyboard.press("Shift+P");
+  const perf = page.getByRole("region", {name:"Lens timing"});
+  await expect(perf).toContainText("Camera sample to count update");
+  await expect(announcement).toHaveText("Lens timing shown");
+  // The Map key's control reflects the panel that the shortcut opened.
+  const key = page.getByText("Map key", {exact:true});
+  await key.click();
+  const toggle = page.getByRole("button", {name:"Lens timing (Shift+P)"});
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // The readout and the open Map key, which follows the ring in the map viewport.
+  const scan = await new AxeBuilder({page}).include("[data-lens-readout]").include("[data-lens-ring] ~ div details").analyze();
+  expect(scan.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  await toggle.click();
+  await expect(perf).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(announcement).toHaveText("Lens timing hidden");
+  await key.click();
+  const filter = page.getByRole("combobox",{name:"Source language"});
+  await filter.selectOption("en");
+  await expect(meter).toContainText("1 city-tagged report");
+  await expect(meter).toContainText("1 outlet · 1 language");
+  await expect(meter).toContainText("1 story loaded");
+  await filter.selectOption("");
+  await expect(meter).toContainText("6 stories loaded");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await globe.focus();
+  await globe.press("Shift+P");
+  await expect(perf).toBeVisible();
+  const {empty, p95} = await throttledTurns(page, globe, perf, meter);
+  expect(empty).toBe(true);
+  expect(p95).toBeLessThan(16);
+  await globe.press("Shift+P");
+  await expect(perf).toBeHidden();
+});
+
+test("a window past the worker threshold prepares its outlets in the meter worker", async ({page}) => {
+  await serveDenseWindow(page);
+  await page.goto("/?ll=20,30&r=150");
+  const meter = page.getByRole("region", {name:"Lens readout"});
+  const readout = page.locator("[data-lens-readout]");
+  await expect(readout).toHaveAttribute("data-prepared", "worker");
+  await expect(meter).toContainText(/\d city-tagged reports/);
+  await expect(meter).toContainText(/\d outlets · 6 languages/);
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await globe.focus();
+  await globe.press("Shift+P");
+  const perf = page.getByRole("region", {name:"Lens timing"});
+  await expect(perf).toBeVisible();
+  // Each changed camera sample counts all 33,000 rows on the page with the worker's index.
+  const {p95} = await throttledTurns(page, globe, perf, meter);
+  expect(p95).toBeLessThan(16);
+  await expect(readout).toHaveAttribute("data-prepared", "worker");
+});
+
+test("a meter worker that never answers falls back at the deadline without timing the wait", async ({page}) => {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    // Drop only the meter's registration, an array of outlet columns, so its worker stays silent.
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: unknown[]) {
+      if (Array.isArray(message) && message.length > 0 && message.every(part => part instanceof Uint32Array)) return;
+      return (post as (this: Worker, ...args: unknown[]) => void).call(this, message, ...rest);
+    };
+  });
+  await serveDenseWindow(page);
+  await page.goto("/?ll=20,30&r=150");
+  const meter = page.getByRole("region", {name:"Lens readout"});
+  const readout = page.locator("[data-lens-readout]");
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  await expect(meter).toContainText("Measuring the ring…");
+  await globe.focus();
+  await globe.press("Shift+P");
+  const perf = page.getByRole("region", {name:"Lens timing"});
+  await expect(perf).toBeVisible();
+  // This turn waits for preparation, so it must not enter the timing.
+  await globe.press("Shift+ArrowRight");
+  await expect(readout).toHaveAttribute("data-prepared", "fallback", {timeout:10_000});
+  await expect(meter).toContainText(/\d city-tagged report/);
+  await expect(perf).toHaveAttribute("data-samples", "0");
+  for (let i = 0; i < 4; i++) {
+    await globe.press("Shift+ArrowLeft");
+    await expect.poll(() => perf.getAttribute("data-samples").then(Number)).toBeGreaterThan(i);
+  }
+  expect(Number(await perf.getAttribute("data-p95"))).toBeLessThan(16);
+});
+
+for (const [width, height] of [[390, 844], [320, 568], [1280, 800], [1920, 1080]] as const) {
+  test(`the readout and the low-detail notice stack without overlapping at ${width}px`, async ({page}, info) => {
+    test.skip((width < 768) !== (info.project.name === "phone"), "each project checks its own screen sizes");
+    await page.setViewportSize({width, height});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
+    await page.route("**/data/now.json", route => route.fulfill({path:fixture.pathname}));
+    await page.route("https://tiles.openfreemap.org/**", route => route.abort());
+    // A small ring asks for detail tiles, whose failure selects the low-detail map.
+    await page.goto("/?ll=20,30&r=32");
+    const notice = page.getByText("Showing the low-detail map.", {exact:true});
+    await expect(notice).toBeVisible({timeout:15_000});
+    await expect(page.getByRole("region", {name:"Lens readout"})).toContainText("6 city-tagged reports");
+    // The open timing panel is the tallest the readout gets.
+    await page.keyboard.press("Shift+P");
+    await expect(page.getByRole("region", {name:"Lens timing"})).toBeVisible();
+    const readout = await page.locator("[data-lens-readout]").boundingBox();
+    const warning = await notice.boundingBox();
+    const map = await page.getByRole("region", {name:"Interactive globe"}).boundingBox();
+    if (!readout || !warning || !map) throw new Error("Missing readout, notice or map bounds");
+    const overlaps = readout.x < warning.x + warning.width && warning.x < readout.x + readout.width &&
+      readout.y < warning.y + warning.height && warning.y < readout.y + readout.height;
+    expect(overlaps).toBe(false);
+    for (const box of [readout, warning]) {
+      expect(box.x).toBeGreaterThanOrEqual(map.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(map.x + map.width);
+      expect(box.y).toBeGreaterThanOrEqual(map.y);
+    }
+  });
+}

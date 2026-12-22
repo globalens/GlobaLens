@@ -77,3 +77,18 @@ test("transferred outlet slots rejoin their original shards without detaching di
   expect(() => prepareIndexedReadout([], moved)).toThrow(RangeError);
   expect(() => prepareIndexedReadout([empty, empty, empty], moved)).toThrow(RangeError);
 });
+
+test("counts more outlets than 16 bits can number", () => {
+  const n = 70_000;
+  const part = {
+    vectors: new Float32Array(3 * n).map((_, i) => +(i % 3 === 0)),
+    lang: new Uint8Array(n),
+    outlet: Uint32Array.from({ length: n }, (_, i) => i),
+  };
+  expect(prepareReadout([part])(createLensCap(0, 0, 0), null)).toEqual({ reports: n, outlets: n, languages: 1 });
+});
+
+test("refuses a position column that is too short", () => {
+  const short = { vectors: new Float32Array(3), lang: new Uint8Array(2), outlet: new Uint32Array(2) };
+  expect(() => prepareReadout([short])).toThrow(RangeError);
+});

@@ -73,8 +73,9 @@ Static Assets with these settings and files:
   so any unknown path gets `404.html` with status 404. `scripts/serve.ts` serves a local build
   the same way, and the browser checks run against it.
 - **The headers file** (`apps/web/public/_headers`, copied into the export): HSTS for two years
-  with subdomains, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
-  strict-origin-when-cross-origin`, `Content-Security-Policy: frame-ancestors 'none'`, and
+  with subdomains, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin` (the
+  address can hold a searched topic, so a request names only the site),
+  `Content-Security-Policy: frame-ancestors 'none'`, and
   `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types
   globalens-worker-url` (Trusted Types is report-only in P1 and enforced from P2). Hashed build
   output under `/_next/static/` is cached for a year as immutable; the first-paint globes for a

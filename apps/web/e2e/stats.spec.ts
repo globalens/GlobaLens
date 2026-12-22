@@ -28,6 +28,7 @@ test("stats shows the dated stream denominators, measured lags and completed-pas
     "No sample",
   );
   await expect(feed.getByText("224", { exact: true })).toBeVisible();
+  await expect(feed.getByText("Damaged files left out now")).toBeVisible();
   await expect(page.getByText("Known subtotal")).toBeVisible();
   expect(
     await page.evaluate(

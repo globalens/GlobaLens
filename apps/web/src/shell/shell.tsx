@@ -7,17 +7,20 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
-import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+import { viewName } from "../globe/geographic-name";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
+import { SAVED_DAY } from "../data/hosts";
+import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
 import { CoverageWarning, StateBlocks } from "./states";
 import styles from "./shell.module.css";
-import { LanguageControls, TopBar } from "./top-bar";
+import { isFeedWarning, LanguageControls, TopBar } from "./top-bar";
 
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
@@ -93,22 +96,33 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       panel.scrollTop = 0;
     };
   }, [reading]);
+  // A drag on the grip belongs to the drawer. Unless the page says so, Chrome follows it with a fling,
+  // which `touch-action: none` hides but does not stop, and the next tap only ends that fling.
+  // React listens passively, so this one listener is added by hand.
+  useEffect(() => {
+    const grip = drawerHandle.current;
+    const claim = (event: TouchEvent) => { if (event.cancelable) event.preventDefault(); };
+    grip?.addEventListener("touchmove", claim, {passive:false});
+    return () => grip?.removeEventListener("touchmove", claim);
+  }, []);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
   const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;
   const latitude = shared?.[1] ?? view.lat, longitude = shared?.[0] ?? view.lon;
-  const [staticPlace, setStaticPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  const mapPlace = !staticLens && settled ? place : null;
+  const nameLon = staticLens ? longitude : settled?.longitude;
+  const nameLat = staticLens ? latitude : settled?.latitude;
+  const [fallbackPlace, setFallbackPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
   useEffect(() => {
-    if (!staticLens) return;
+    if (mapPlace || nameLon === undefined || nameLat === undefined) return;
     let active = true;
-    void import("../globe/places").then(({nearbyCity}) => {
-      const city = nearbyCity(longitude, latitude);
-      if (active) setStaticPlace(city ? {latitude, longitude, name:city.name} : null);
-    });
+    void viewName(nameLon, nameLat).then(name => {
+      if (active) setFallbackPlace({latitude:nameLat, longitude:nameLon, name});
+    }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
-  }, [staticLens, latitude, longitude]);
-  const placeName = staticLens && staticPlace?.latitude === latitude && staticPlace.longitude === longitude
-    ? staticPlace.name : webgl === "ready" ? place : null;
+  }, [mapPlace, nameLon, nameLat]);
+  const placeName = mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
+    ? fallbackPlace.name : null);
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
@@ -134,24 +148,34 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
   const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
+  // A link's index can outlive the headlines it points to. Without them there is nothing to show. A preview
+  // that is out of reads for the day has not lost them, and its own notice below says when they are back.
+  const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !coverage.atLimit && !windowData;
   const blocks = panelBlocks({
-    data,
+    data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
+    savedDay: SAVED_DAY !== null,
   });
 
   // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek || (displayed && now - displayed.writtenAt > 86_400_000)
-    ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
-    : [];
+  const archived = !!displayed && now - displayed.writtenAt > 86_400_000;
+  const clockBlocks = blocks.filter(block => (populatedPeek && block.kind === "saved") ||
+    ((populatedPeek || archived) && (block.kind === "stale" || block.kind === "paused" || block.kind === "failed")))
+    .filter(isFeedWarning);
+  function seeLatest() {
+    openLatest(detent);
+    // The control that was pressed goes away with the saved view.
+    document.getElementById("data-clock-summary")?.focus({preventScroll: true});
+  }
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
   const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
 
   return (
     <>
-      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+      <TopBar ref={topBarRef} savedDay={SAVED_DAY} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
       </TopBar>
       <Panel
@@ -205,7 +229,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
                 {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
               </h2>
               {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
+                {strings.panel.radius.replace("{radius}", readableKm(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM))}
               </p>}
             </div>
             <LanguageControls />
@@ -213,13 +237,13 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         }
         footer={reading ? <Attribution /> : undefined}
       >
-        <StateBlocks blocks={panelStatus} onRetry={retry} />
+        <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={SAVED_DAY === null ? seeLatest : undefined} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
-        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
-        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
+        {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p className={styles.state} role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
-          <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
+          <p className={styles.state} role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
         {/* On desktop, initialize the reader while the point window is arriving. */}
         {(earlyHeadlines || headlineView) && <div className={moving ? styles.frozen : undefined} hidden={!headlineView}>
           <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>

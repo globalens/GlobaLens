@@ -43,7 +43,7 @@ export function headersFor(rules: readonly HeaderRule[], path: string): [string,
 const REQUIRED: [string, RegExp][] = [
   ["Strict-Transport-Security", /^max-age=(\d+)/],
   ["X-Content-Type-Options", /^nosniff$/],
-  ["Referrer-Policy", /^strict-origin-when-cross-origin$/],
+  ["Referrer-Policy", /^strict-origin$/],
   ["Content-Security-Policy", /^frame-ancestors 'none'$/],
   ["Content-Security-Policy-Report-Only", /require-trusted-types-for 'script'/],
 ];
