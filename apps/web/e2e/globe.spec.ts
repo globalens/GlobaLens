@@ -311,7 +311,9 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
     return canvas.width / canvas.clientWidth;
   });
   await page.setViewportSize({width:844, height:390});
-  await expect.poll(mapDpr).toBeCloseTo(3, 1);
+  // Turning a phone sideways makes it wide, not powerful. It keeps the phone's canvas.
+  await expect.poll(() => globe.evaluate(element => element.clientWidth)).toBeGreaterThan(400);
+  expect(await mapDpr()).toBeCloseTo(1.5, 1);
   await page.setViewportSize({width:390, height:844});
   await expect.poll(mapDpr).toBeCloseTo(1.5, 1);
 });

@@ -12,11 +12,12 @@ const shader = {
   vs: `layout(std140) uniform lensCapUniforms {
     vec4 centerAndChord;
     float language;
+    float fade;
   } lensCap;`,
-  uniformTypes: { centerAndChord: "vec4<f32>", language: "f32" },
+  uniformTypes: { centerAndChord: "vec4<f32>", language: "f32", fade: "f32" },
 } as const;
 
-type LensUniforms = { centerAndChord: number[]; language: number };
+type LensUniforms = { centerAndChord: number[]; language: number; fade: number };
 type LightProps = { readLens: () => LensUniforms; beforeId: string };
 
 class LensLights extends LayerExtension {
@@ -34,6 +35,7 @@ class LensLights extends LayerExtension {
         "vs:DECKGL_FILTER_COLOR": `
           vec3 d = unitVector - lensCap.centerAndChord.xyz;
           if (dot(d, d) > lensCap.centerAndChord.w) color.a *= 0.22;
+          color.a *= lensCap.fade;
         `,
         // Same horizon rejection as the measured interleaved spike, for drawing and picking.
         "vs:DECKGL_FILTER_GL_POSITION": `
@@ -72,7 +74,15 @@ function buffers(entry: CoverageEntry) {
     pointLanguage: { value: Float32Array.from(entry.data.points.lang), size: 1 } } };
 }
 
-export function createLights(map: LibreMap) {
+/** One published window dissolves into the next. The points they share never dim. */
+export const CROSSFADE_MS = 650;
+type Shown = {entry: CoverageEntry; from: number; to: number; since: number};
+const fadeAt = ({from, to, since}: Shown, now: number) => {
+  const t = Math.min(1, Math.max(0, (now - since) / CROSSFADE_MS));
+  return from + (to - from) * t * t * (3 - 2 * t);
+};
+
+export function createLights(map: LibreMap, still: () => boolean = () => false) {
   const overlay = new MapLibreOverlay({ interleaved: true, layers: [] });
   map.addControl(overlay);
   // While sources are changing, MapLibreOverlay defers insertion of its interleaved
@@ -83,44 +93,74 @@ export function createLights(map: LibreMap) {
     pendingLayers = null;
   }
   const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
-  let lookup = new Map<string, CoverageEntry>();
+  const shown = new Map<string, Shown>();
   let indexed: readonly CoverageEntry[] | undefined;
-  let uniforms: LensUniforms = {centerAndChord:[0,0,0,0], language:-1};
-  const readLens = () => uniforms;
+  let lens = {centerAndChord:[0,0,0,0], language:-1};
+  let frame = 0;
+
+  function install() {
+    const layers = [...shown].map(([id, light]) => {
+      const {entry} = light;
+      let data = cache.get(entry.data);
+      if (!data) {
+        data = buffers(entry);
+        cache.set(entry.data, data);
+      }
+      return new ScatterplotLayer<unknown, LightProps>({
+        id, data, extensions, beforeId:"graticule",
+        readLens: () => ({...lens, fade:fadeAt(light, performance.now())}),
+        getRadius: 1.3, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
+        pickable: light.to === 1, billboard: false,
+        parameters: {
+          blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one-minus-src-alpha",
+          depthCompare: "always", depthWriteEnabled: false,
+        },
+      });
+    });
+    map.off("idle", installLayers);
+    pendingLayers = layers;
+    if (map.isStyleLoaded()) installLayers();
+    else map.once("idle", installLayers);
+  }
+
+  function fade() {
+    frame = 0;
+    const now = performance.now();
+    let busy = false, left = false;
+    for (const [id, light] of shown) {
+      if (now - light.since < CROSSFADE_MS) busy = true;
+      else if (light.to === 0) { shown.delete(id); left = true; }
+    }
+    if (left) install();
+    if (busy || left) map.triggerRepaint();
+    if (busy) frame = requestAnimationFrame(fade);
+  }
+
   return {
     pick(x: number, y: number, radius: number): StoryPoint | null {
       const hit = overlay.pickObject({x, y, radius});
-      const entry = hit?.layer && lookup.get(hit.layer.id);
+      const entry = hit?.layer && shown.get(hit.layer.id)?.entry;
       return entry && hit && hit.index >= 0 && hit.index < entry.ref.rows ? {entry, row:hit.index} : null;
     },
     draw(entries: readonly CoverageEntry[], cap: LensCap, language: number | null) {
       // MapLibre redraws the interleaved layers with its camera. They all see the same
       // new uniforms without reconstructing and diffing every point layer during a drag.
-      uniforms = {centerAndChord:[...cap.center,cap.chordSquared], language:language ?? -1};
+      lens = {centerAndChord:[...cap.center,cap.chordSquared], language:language ?? -1};
       if (indexed === entries) { map.triggerRepaint(); return; }
-      lookup = new Map(entries.map(entry => ["city-" + entry.ref.key, entry]));
       indexed = entries;
-      const layers = entries.filter(entry => entry.ref.rows > 0).map(entry => {
-        let data = cache.get(entry.data);
-        if (!data) {
-          data = buffers(entry);
-          cache.set(entry.data, data);
-        }
-        return new ScatterplotLayer<unknown, LightProps>({
-          id: "city-" + entry.ref.key, data, extensions, readLens, beforeId:"graticule",
-          getRadius: 1.3, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
-          pickable: true, billboard: false,
-          parameters: {
-            blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one-minus-src-alpha",
-            depthCompare: "always", depthWriteEnabled: false,
-          },
-        });
-      });
-      map.off("idle", installLayers);
-      pendingLayers = layers;
-      if (map.isStyleLoaded()) installLayers();
-      else map.once("idle", installLayers);
+      const now = performance.now(), since = still() ? -Infinity : now;
+      const next = new Map(entries.filter(entry => entry.ref.rows > 0).map(entry => ["city-" + entry.ref.key, entry]));
+      for (const [id, light] of shown) {
+        if (!next.has(id) && light.to === 1) shown.set(id, {...light, from:fadeAt(light, now), to:0, since});
+      }
+      for (const [id, entry] of next) {
+        const light = shown.get(id);
+        if (light?.to === 1) light.entry = entry;
+        else shown.set(id, {entry, from:light ? fadeAt(light, now) : 0, to:1, since});
+      }
+      install();
+      if (!frame) fade();
     },
-    destroy() { map.off("idle", installLayers); map.removeControl(overlay); },
+    destroy() { if (frame) cancelAnimationFrame(frame); map.off("idle", installLayers); map.removeControl(overlay); },
   };
 }

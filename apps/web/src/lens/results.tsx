@@ -175,7 +175,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
 export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
   const topic = useTopic();
   const {navigationRevision, webgl, coverage} = useGlobeStage();
-  const {selection} = coverage;
+  // While the next hour loads, the rows and their label still belong to the last one.
+  const selection = coverage.windowData?.selection ?? coverage.selection;
   const replaying = selection.at !== null || selection.span !== 24;
   const rangeLabel = replaying && coverage.shownNow
     ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";

@@ -23,3 +23,18 @@ export function globeRadiusPx(ringPx: number): number {
 
 /** The first-paint SVG is 2160 units square around a 1000-unit globe (scripts/gen-globes.ts). */
 export const GLOBE_IMAGE_SCALE = 2.16;
+
+const TILE_PX = 512;
+
+/**
+ * The map zoom whose globe has an outline of `limbPx`. The placeholder is a flat drawing, while
+ * the map looks from a finite distance (`focalPx`, in CSS pixels) and sees a little less than half
+ * the planet. MapLibre also scales its zoom by the latitude at the centre.
+ */
+export function zoomForLimb(limbPx: number, focalPx: number, latitude: number): number {
+  const sphere = limbPx * (limbPx + Math.hypot(limbPx, focalPx)) / focalPx;
+  return Math.log2(sphere * 2 * Math.PI * Math.cos(latitude * Math.PI / 180) / TILE_PX);
+}
+
+/** Phones and tablets held sideways are wide, so a width query alone gives them a desktop's work. */
+export const COMPACT_QUERY = "(max-width: 767px), (max-height: 500px) and (pointer: coarse)";

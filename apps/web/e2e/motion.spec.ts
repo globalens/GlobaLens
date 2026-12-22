@@ -1,0 +1,290 @@
+// The camera glides, the light holds and nothing blanks (track 1D). Other specs run with reduced
+// motion, where every move below is a cut.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { warmPixelsAt } from "./support";
+
+interface Step { centre: string; radius: string; place: string }
+type Watched = Window & { __trail: Step[] };
+
+/** Note every camera position the page shows, frame by frame. */
+async function watchCamera(page: Page) {
+  await page.addInitScript(() => {
+    const trail: Step[] = [];
+    (window as unknown as Watched).__trail = trail;
+    const text = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? "";
+    const look = () => {
+      const centre = text("Lens centre"), radius = text("Lens radius");
+      const place = document.querySelector("#reader-headlines h1, #reader-headlines h2")?.textContent ?? "";
+      const last = trail.at(-1);
+      if (centre && (last?.centre !== centre || last.radius !== radius)) trail.push({centre, radius, place});
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+}
+const trail = (page: Page) => page.evaluate(() => (window as unknown as Watched).__trail);
+const still = (page: Page) => expect(page.locator('[data-camera="moving"]')).toHaveCount(0, {timeout:20_000});
+const km = (text: string) => Number(text.replace(/\D/g, ""));
+const address = (page: Page) => new URL(page.url()).searchParams;
+
+async function openMap(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
+  await expect(page.getByLabel("Lens centre")).toBeVisible();
+  await still(page);
+}
+async function ringCentre(page: Page) {
+  const ring = await page.locator("[data-lens-ring]").boundingBox();
+  if (!ring) throw new Error("the map has no Lens ring");
+  return {x:ring.x + ring.width / 2, y:ring.y + ring.height / 2, radius:ring.width / 2};
+}
+async function searchTokyo(page: Page) {
+  await page.getByRole("button", {name:"Search", exact:true}).click();
+  await page.getByRole("searchbox").fill("Tokyo");
+  await page.getByRole("button", {name:/Tokyo, Japan/}).click();
+}
+
+test.describe("with motion", () => {
+  test.use({contextOptions:{reducedMotion:"no-preference"}});
+
+  test.describe("the opening", () => {
+    test.use({timezoneId:"America/New_York"});
+    test("turns from the placeholder's side of the world to the news without changing size", async ({page}) => {
+      await watchCamera(page);
+      await openMap(page, "/");
+      await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+      await still(page);
+      const steps = await trail(page);
+      // The placeholder faces 75° W at 20° N, and so does the first frame of the map.
+      expect(steps[0]?.centre).toBe("20.00° N 75.00° W");
+      expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
+      const sizes = steps.map(step => km(step.radius));
+      expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.06);
+      expect(address(page).has("ll")).toBe(false);
+    });
+  });
+
+  test("a search glides to the city while its newspaper is already on the way", async ({page}) => {
+    await watchCamera(page);
+    await openMap(page, "/?ll=20,30&r=900");
+    const before = (await trail(page)).length;
+    await searchTokyo(page);
+    await expect.poll(() => address(page).get("ll")).toMatch(/^35\./);
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+    await still(page);
+    const steps = (await trail(page)).slice(before);
+    expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
+    const [latitude, longitude] = (address(page).get("ll") ?? "").split(",").map(Number);
+    const landing = `${latitude?.toFixed(2)}° N ${longitude?.toFixed(2)}° E`;
+    await expect(page.getByLabel("Lens centre")).toHaveText(landing);
+    const named = steps.findIndex(step => step.place.includes("Tokyo"));
+    expect(named).toBeGreaterThanOrEqual(0);
+    expect(named).toBeLessThan(steps.findIndex(step => step.centre === landing));
+  });
+
+  test("a touch on the globe stops a flight where it is", async ({page}) => {
+    await openMap(page, "/?ll=20,30&r=2500");
+    await searchTokyo(page);
+    await expect(page.locator('[data-camera="moving"]')).toBeAttached();
+    await page.waitForTimeout(500);
+    await page.getByRole("region", {name:"Interactive globe"}).dispatchEvent("pointerdown");
+    await still(page);
+    const stopped = await page.getByLabel("Lens centre").innerText();
+    expect(stopped).not.toMatch(/139\./);
+    await expect.poll(() => address(page).get("ll")).not.toMatch(/^35\.6/);
+    await page.waitForTimeout(700);
+    await expect(page.getByLabel("Lens centre")).toHaveText(stopped);
+  });
+
+  test("quick presses of a zoom button or an arrow key add up", async ({page}) => {
+    await openMap(page, "/?ll=20,30&z=4");
+    const zoom = page.getByRole("button", {name:"Zoom in", exact:true});
+    await zoom.click();
+    await zoom.click();
+    await expect.poll(() => Number(address(page).get("z"))).toBeCloseTo(5.5, 2);
+    const globe = page.getByRole("region", {name:"Interactive globe"});
+    const longitude = () => Number(address(page).get("ll")?.split(",")[1]);
+    const settled = async (from: number) => {
+      await expect.poll(longitude).not.toBe(from);
+      await still(page);
+      return longitude();
+    };
+    const start = longitude();
+    await globe.press("Shift+ArrowRight");
+    const one = await settled(start);
+    await globe.evaluate(canvas => {
+      for (let i = 0; i < 3; i++) canvas.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", shiftKey:true, bubbles:true, cancelable:true}));
+    });
+    const four = await settled(one);
+    expect((four - one) / (one - start)).toBeCloseTo(3, 0);
+  });
+
+  test("Back glides to the place it came from", async ({page}) => {
+    await watchCamera(page);
+    await openMap(page, "/?ll=20,30&r=900");
+    await searchTokyo(page);
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+    await still(page);
+    const before = (await trail(page)).length;
+    await page.goBack();
+    await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+    await still(page);
+    expect((await trail(page)).length - before).toBeGreaterThan(5);
+    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 900 km");
+  });
+});
+
+test("reduced motion cuts straight to a search result", async ({page}) => {
+  await watchCamera(page);
+  await openMap(page, "/?ll=20,30&r=900");
+  const before = (await trail(page)).length;
+  await searchTokyo(page);
+  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+  expect((await trail(page)).length - before).toBe(1);
+});
+
+test("a click on the space around the globe does nothing", async ({page}, info) => {
+  await openMap(page, "/?ll=20,30");
+  const {x, y, radius} = await ringCentre(page);
+  const centre = await page.getByLabel("Lens centre").innerText();
+  const before = page.url();
+  const space = info.project.name === "phone" ? {x:x - radius * 2.35, y:y + radius * 1.7} : {x:x - radius * 3, y};
+  await page.mouse.click(space.x, space.y);
+  await page.waitForTimeout(300);
+  await expect(page.getByLabel("Lens centre")).toHaveText(centre);
+  expect(page.url()).toBe(before);
+  // The same click on the globe still goes there.
+  await page.mouse.click(x - radius, y);
+  await expect(page.getByLabel("Lens centre")).not.toHaveText(centre);
+});
+
+test("a held arrow key stays under Safari's limit on address updates", async ({page}) => {
+  await openMap(page, "/?ll=20,30");
+  await page.getByRole("region", {name:"Interactive globe"}).focus();
+  const writes = await page.evaluate(async () => {
+    const replace = history.replaceState.bind(history);
+    let count = 0;
+    history.replaceState = (...args) => { count++; replace(...args); };
+    const canvas = document.activeElement;
+    const start = performance.now();
+    // Three seconds of key repeat. Safari allows 100 updates in ten.
+    for (let i = 0; i < 90; i++) {
+      canvas?.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", repeat:i > 0, bubbles:true, cancelable:true}));
+      await new Promise(resolve => setTimeout(resolve, 33));
+    }
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return {count, seconds:(performance.now() - start) / 1000};
+  });
+  expect(writes.count).toBeGreaterThan(0);
+  expect(writes.count / writes.seconds).toBeLessThan(5);
+  const longitude = Number(address(page).get("ll")?.split(",")[1]);
+  await expect(page.getByLabel("Lens centre")).toContainText(`${longitude.toFixed(2)}° E`);
+});
+
+test("the lights come back with the graphics context", async ({page}) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await openMap(page, "/");
+  const {x, y} = await ringCentre(page);
+  await expect.poll(() => warmPixelsAt(page, x, y)).toBeGreaterThan(2);
+  await page.locator("canvas.maplibregl-canvas").evaluate(element => {
+    const extension = (element as HTMLCanvasElement).getContext("webgl2")?.getExtension("WEBGL_lose_context");
+    if (!extension) throw new Error("missing context loss extension");
+    (window as unknown as {__context: WEBGL_lose_context}).__context = extension;
+    extension.loseContext();
+  });
+  await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "1");
+  await page.evaluate(() => (window as unknown as {__context: WEBGL_lose_context}).__context.restoreContext());
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
+  await expect.poll(() => warmPixelsAt(page, x, y)).toBeGreaterThan(2);
+  await expect(page.getByText("Fixture region, Fixture country")).toBeVisible();
+  await page.getByRole("button", {name:"Zoom in", exact:true}).click();
+  await expect.poll(() => address(page).has("ll")).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("the phone's hint waits for the first turn, clear of the readout", async ({page}, info) => {
+  test.skip(info.project.name !== "phone", "the readout and the hint share a column on phones");
+  await openMap(page, "/");
+  const hint = page.getByText("Turn the globe.", {exact:false});
+  await expect(page.locator("[data-lens-readout]")).toContainText("report");
+  await expect(hint).toBeVisible();
+  const readout = await page.locator("[data-lens-readout]").boundingBox(), box = await hint.boundingBox();
+  if (!readout || !box) throw new Error("missing readout or hint");
+  expect(box.y).toBeGreaterThanOrEqual(readout.y + readout.height);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x:170, y:310}]});
+  for (const x of [180, 200, 230]) await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x, y:310}]});
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await expect(hint).toBeHidden();
+});
+
+test("the logo returns to the first view, language and hour", async ({page}) => {
+  await openMap(page, "/");
+  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await openMap(page, "/?ll=-10,60&r=700&lang=fr&at=2026-11-29T20&span=6");
+  const language = page.getByRole("combobox", {name:"Source language"});
+  await expect(language).toHaveValue("fr");
+  await page.getByRole("link", {name:/GlobaLens/}).first().click();
+  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(language).not.toHaveValue("fr");
+  expect(new URL(page.url()).search).toBe("");
+  await expect(page.getByRole("button", {name:/Clear replay and return/})).toHaveCount(0);
+  await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached();
+  await page.goBack();
+  await expect(page.getByLabel("Lens centre")).toHaveText("10.00° S 60.00° E");
+  await expect(language).toHaveValue("fr");
+});
+
+test("replay keeps each hour's lights and headlines until the next hour is ready", async ({page}) => {
+  const root = new URL("./fixtures/lens-feed/", import.meta.url);
+  const read = (name: string) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
+  const pointer = read("now.json"), manifest = read(pointer.manifest);
+  await page.clock.setFixedTime(new Date("2026-11-30T09:10:00Z"));
+  const unit = manifest.open[0];
+  // Two hours with the same story in different files, so the second one has to be fetched.
+  const later = {...unit, stamp:"2026-11-30T07:00:00Z",
+    points:{...unit.points, key:unit.points.key.replace(/[a-f0-9]{32}/, "d".repeat(32))}};
+  expect(later.points.key).not.toBe(unit.points.key);
+  manifest.open = [{...unit, stamp:"2026-11-30T06:00:00Z"}, later];
+  pointer.streams.english = {stamp:later.stamp, listed_at:later.stamp};
+  manifest.written_at = pointer.written_at = later.stamp;
+  const body = JSON.stringify(manifest);
+  pointer.manifest = "live/dt=2026-11-30/manifest/" + createHash("sha256").update(body).digest("hex").slice(0, 32) + ".json";
+  await page.route("**/data/" + pointer.manifest, route => route.fulfill({contentType:"application/json", body}));
+  await page.route("**/data/now.json", route => route.fulfill({json:pointer}));
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let asked = false;
+  await page.route("**/data/" + later.points.key, async route => {
+    asked = true;
+    await gate;
+    await route.fulfill({contentType:"application/octet-stream", body:readFileSync(new URL(unit.points.key, root))});
+  });
+  await openMap(page, "/?ll=20,30&at=2026-11-30T06&span=1");
+  const story = page.getByRole("link", {name:"Synthetic city dispatch"});
+  await expect(story).toBeAttached();
+  const {x, y} = await ringCentre(page);
+  await expect.poll(() => warmPixelsAt(page, x, y)).toBeGreaterThan(2);
+  await page.evaluate(() => {
+    let empty = 0;
+    new MutationObserver(() => { if (!document.querySelector("#reader-headlines li a")) empty++; })
+      .observe(document.body, {childList:true, subtree:true});
+    Object.defineProperty(window, "__empty", {get:() => empty});
+  });
+  await page.getByRole("button", {name:"Timeline", exact:true}).click();
+  await page.getByRole("button", {name:"Next hour", exact:true}).click();
+  await expect(page).toHaveURL(/at=2026-11-30T07/);
+  await expect.poll(() => asked).toBe(true);
+  await page.waitForTimeout(400);
+  const ring = await ringCentre(page);
+  expect(await warmPixelsAt(page, ring.x, ring.y)).toBeGreaterThan(2);
+  await expect(story).toBeAttached();
+  release();
+  await page.waitForTimeout(1200);
+  expect(await warmPixelsAt(page, ring.x, ring.y)).toBeGreaterThan(2);
+  await expect(story).toBeAttached();
+  expect(await page.evaluate(() => (window as unknown as {__empty:number}).__empty)).toBe(0);
+});
