@@ -11,7 +11,7 @@ export const translationStrings = {
   stop: "Stop",
   failed: "The {language} pack didn’t download.",
   again: "Try again",
-  noPair: "No English line. This browser can’t translate {language}.",
+  noPair: "No English line. This browser can’t translate {language} right now.",
   noLanguage: "No English line. The language of this title isn’t confirmed.",
   noResult: "No English line. The translator gave no answer for this title.",
   ready: "English line ready",

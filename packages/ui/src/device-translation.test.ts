@@ -184,6 +184,23 @@ test("a headline that got no line can be tried again, and a finished one is left
   expect(store.line("es", "Uno")).toBe("English of Uno");
 });
 
+test("a language the browser refused is asked about again a minute later", async () => {
+  const { factory } = browser({ ar: "unavailable" });
+  let answer: "unavailable" | "available" = "unavailable";
+  const store = new DeviceTranslations(() => ({ ...factory, availability: () => Promise.resolve(answer) }), memory().storage);
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("unsupported");
+  answer = "available";
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("unsupported");
+  await vi.advanceTimersByTimeAsync(60_001);
+  store.present("ar");
+  await settle();
+  expect(store.stateOf("ar")).toBe("ready");
+});
+
 test("an idle translator is closed and opens again without a click", async () => {
   const { factory, asked, destroyed } = browser({ es: "available" });
   const store = new DeviceTranslations(() => factory, memory().storage);

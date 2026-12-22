@@ -205,7 +205,7 @@ test("a browser without a translator says so and offers nothing", async ({ page 
 test("a language the browser cannot translate is named", async ({ page }) => {
   await translator(page, { hi: "available" });
   const { row } = await open(page);
-  await expect(row("ar").getByText("No English line. This browser can’t translate Arabic.")).toBeVisible();
+  await expect(row("ar").getByText("No English line. This browser can’t translate Arabic right now.")).toBeVisible();
   await expect(row("ar").getByRole("button", { name: "Translate" })).toHaveCount(0);
 });
 

@@ -8,6 +8,8 @@ const MAX_KEPT = 3000;
 const IDLE_MS = 60_000;
 /** A headline that takes longer than this is given up, so the ones behind it get their turn. */
 export const LINE_MS = 15_000;
+/** Chrome also says "unavailable" when the disk is nearly full, so the answer is asked for again. */
+const RECHECK_MS = 60_000;
 const STORAGE_KEY = "globalens-translate";
 
 interface Pair { sourceLanguage: string; targetLanguage: string }
@@ -32,6 +34,8 @@ interface Language {
   translator?: Translator;
   opening?: AbortController | undefined;
   running: boolean;
+  /** When the browser was last asked, on the page's clock. */
+  checked: number;
   idle?: ReturnType<typeof setTimeout>;
 }
 interface Wanted { title: string; lang: string; count: number }
@@ -99,7 +103,8 @@ export class DeviceTranslations {
   /** A headline of this language is on the page. Asking what the browser can do downloads nothing. */
   present(lang: string): () => void {
     this.#onPage.set(lang, (this.#onPage.get(lang) ?? 0) + 1);
-    if (!this.#languages.has(lang)) void this.#check(lang);
+    const known = this.#languages.get(lang);
+    if (!known || (known.state === "unsupported" && performance.now() - known.checked > RECHECK_MS)) void this.#check(lang);
     else this.#changed();
     return () => {
       const left = (this.#onPage.get(lang) ?? 1) - 1;
@@ -156,7 +161,7 @@ export class DeviceTranslations {
   }
 
   async #check(lang: string) {
-    const language: Language = { state: "checking", progress: null, running: false };
+    const language: Language = { state: "checking", progress: null, running: false, checked: performance.now() };
     this.#languages.set(lang, language);
     const factory = this.#factory();
     let state: LanguageState = "unsupported";
