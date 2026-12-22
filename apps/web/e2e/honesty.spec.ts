@@ -38,7 +38,7 @@ test("a mention mapped far from the centre is not set as the lead", async ({page
   await expect(plate.getByText("Leading story")).toHaveCount(0);
   const rows = plate.locator("li:has(> a[lang])");
   await expect(rows.first()).toHaveAttribute("data-remote-mention", "true");
-  await expect(rows.first().getByRole("button", {name: /Show on map · ≈15\d km/})).toBeVisible();
+  await expect(rows.first().getByRole("button", {name: /Map mention · ≈15\d km\. Show on map/})).toBeVisible();
   expect(await fontSize(titleOf(rows.first()))).toBe(await fontSize(titleOf(rows.nth(1))));
   // It does not span the newspaper's columns either: the first row is as wide as the second.
   expect(Math.abs(await width(rows.first()) - await width(rows.nth(1)))).toBeLessThan(2);
