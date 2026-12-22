@@ -64,6 +64,11 @@ Two tracks close the wave:
 - **1J · Checks that can be trusted.** The browser suite takes about 15 minutes, and 5 of the last 26 runs on branches that never touch the web app still went red *(research)*. Tracks 1D and 1E have found the causes, and most were faults that a reader would meet. What is left is to split the suite, so that a pull request gets its answer sooner. That can follow the landing.
 - **1I · Landing.** It joins every track early, so that clashes show up while the reviews still run. When the reviews have passed, it brings in the fixes, connects 1C's restore to 1A's rebuild, regenerates the reference screenshots once, and finishes the landing pull request.
 
+Two tracks start from the landing branch, land after it, and come before the free preview. A walk through the joined site on 22 December showed why: each track had added its own box, label or wording, and together they buried the globe on a phone.
+
+- **1K · The look.** One chat owns the whole screen. The map carries one line of numbers, the ring, the zoom buttons and one button for everything else. Globe and newspaper stand side by side from 16:10 windows up. Every page shares one top bar and one set of words. This is the first half of 2C, brought forward.
+- **1L · One story, one row.** Near-identical headlines become one row, the leading story is one the visitor can read, and page titles that aren't headlines leave the list. Its merges are judged by hand on the private day. 3A's story groups replace it later.
+
 **Gate 1**
 
 - The landing pull request has merged.
@@ -79,7 +84,7 @@ This wave starts with the owner's accounts. It ends when Phase 1's definition of
 |---|---|---|
 | **2A · Go live** | Storage, map, server and site, all through CI; smoke tests; the seven-day run | P1 tasks 16, 20 |
 | **2B · Access** | Table view, freeze-frame, a shortcut sheet with an off switch, summaries for screen readers. Starts from the work saved in the 19 December backup | P2 task 7 |
-| **2C · Every screen** | Globe and newspaper side by side from 16:10 windows up; a larger globe on laptops; a phone drawer that follows the finger; a phone turned sideways | P2 task 8 |
+| **2C · Every screen** | A phone drawer that follows the finger; a phone turned sideways. The larger globe on laptops came forward as 1K | P2 task 8 |
 | **2D · The day as a film** | A timeline that stays on screen, hours that crossfade, and a settle moment on the globe that matches the lead story | P2 task 2 |
 | **2E · Links that last** | Saved views that outlive the 48-hour window, a preview image, and "See the latest" | First step of P4's Shots |
 | **2F · English, built** | What 1F recommends: the weekly publisher-policy job, the translator and its quality gate | P2 tasks 5, 6 |
@@ -117,7 +122,8 @@ On 21 December 2026 the owner asked the lead chat to take control of the project
 4. **The hazard data check comes forward from Phase 3.** Press E rests on that data, so it is better to know early whether the data holds up. It does for most listed crises, if two more sources join and each harm is shown on its own (§17, question 30).
 5. **A free preview may come before the server.** Track 1B showed on 21 December that one saved day can go up with no card and no server. It waits for the landing, and for the owner to approve what it shows (ADR-0037).
 6. **The globe draws its own lights.** Track 1D replaced deck.gl with one small MapLibre layer (ADR-0042), which makes the globe much lighter to download. Hexagons in Phase 3 can be drawn as polygons. Playing them back in Phase 6, and the arcs of Phase 7, will each need one more small layer like it. If either needs more, deck.gl can come back for that feature alone.
-7. **On hold:** scheduled monthly map rebuilds, more work on the rebuild journal, and the tunnel, which has no hostname to serve until Phase 3.
+7. **The look comes before the preview.** The first public impression should not wait for Wave 2, so tracks 1K and 1L tidy the screen and the list as soon as the tracks are joined.
+8. **On hold:** scheduled monthly map rebuilds, more work on the rebuild journal, and the tunnel, which has no hostname to serve until Phase 3.
 
 ## What only the owner can do
 
