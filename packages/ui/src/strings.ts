@@ -25,6 +25,8 @@ export const strings = {
     away: "{distance} km away",
     nearest: "Go to the nearest report",
     nearestWithoutTopic: "Clear the topic and go to the nearest report",
+    allNear: "Show all news near {place}",
+    allHere: "Show all news here",
     updating: "Updating headlines…",
     newer: "{count} new reports here.",
     newerOne: "1 new report here.",
@@ -42,7 +44,7 @@ export const strings = {
   },
   instrument: {
     name: "News inside the ring",
-    report: "report", reports: "reports",
+    report: "report in the ring", reports: "reports in the ring",
     outlet: "outlet", outlets: "outlets", language: "language", languages: "languages",
     match: "headline with this topic", matches: "headlines with this topic",
     within: "within {radius} km", topicTiming: "Clear the topic to measure this.", timing: "Speed of the numbers", toggleTiming: "How fast the numbers follow the globe",
@@ -119,6 +121,8 @@ export const strings = {
     translatedDelayed: "Other languages delayed",
     bothDelayed: "News delayed",
     updatesPaused: "Updates paused",
+    pausedShort: "Paused",
+    delayedShort: "Delayed",
     savedView: "Saved view",
     savedShort: "Saved",
     savedDay: "Saved day",
@@ -180,10 +184,10 @@ const STREAM_WORDS: Record<Stream, string> = {
   translated: "translated articles",
 };
 
-/** The stale badge: per stream, read from the stream stamps in now.json (plan §4 "States"). */
-export function staleCopy({ streams, sinceUtc }: { streams: readonly Stream[]; sinceUtc: string }): string {
+/** The stale badge: per stream, read from the stream stamps in now.json (plan §4 "States"). `{since}` is the moment, for a <time>. */
+export function staleCopy(streams: readonly Stream[]): string {
   const what = streams.length === 1 && streams[0] ? `${STREAM_WORDS[streams[0]]} ` : "";
-  return `GDELT hasn’t published ${what}since ${sinceUtc} UTC; showing the last good data`;
+  return `GDELT hasn’t published ${what}since {since}; showing the last good data`;
 }
 
 /** Who ran a story: "4 outlets", or "ran it 12 times" for one outlet with many copies (counted over the rows loaded). */

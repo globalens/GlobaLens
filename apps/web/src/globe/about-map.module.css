@@ -15,6 +15,9 @@
   transition: opacity var(--motion-sheet) var(--ease-out), translate var(--motion-sheet) var(--ease-out), visibility var(--motion-sheet);
 }
 .credit[data-folded] { opacity: 0; visibility: hidden; translate: -8px 0; }
+/* Closer views name two makers. On a phone they take two lines, clear of the zoom buttons. */
+.credit[data-detail] { white-space: normal; }
+.line { display: inline-block; white-space: nowrap; }
 .credit a { color: inherit; text-decoration: none; }
 .credit a:hover { color: var(--color-text-1); text-decoration: underline; }
 @media (pointer: coarse) { .open { width: 44px; height: 44px; } }

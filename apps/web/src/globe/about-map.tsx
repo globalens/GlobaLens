@@ -48,12 +48,12 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
     <button type="button" className={styles.open} popoverTarget={PANEL} aria-haspopup="dialog" aria-label={copy.title} title={copy.title}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 8.7v5.6M10 5.3v.6" /></svg>
     </button>
-    <p className={styles.credit} data-folded={folded || undefined}>
-      {live && <>
-        {detail && <><a href="https://openmaptiles.org/">{strings.attribution.openMapTiles}</a>{" "}</>}
-        <a href="https://www.openstreetmap.org/copyright">{strings.attribution.osmShort}</a>{" · "}
-      </>}
-      <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>{strings.attribution.gdelt}</a>
+    <p className={styles.credit} data-folded={folded || undefined} data-detail={detail || undefined}>
+      {detail && <><a href="https://openmaptiles.org/">{strings.attribution.openMapTiles}</a>{" "}</>}
+      <span className={styles.line}>
+        {live && <><a href="https://www.openstreetmap.org/copyright">{strings.attribution.osmShort}</a>{" · "}</>}
+        <a href="https://www.gdeltproject.org/" title={strings.attribution.gdeltTitle}>{strings.attribution.gdelt}</a>
+      </span>
     </p>
     <section id={PANEL} popover="auto" role="dialog" aria-labelledby="about-map-title" className={styles.panel}>
       <div className={styles.head}>

@@ -85,7 +85,10 @@
   .dialog[data-tool=timeline] header {inset-block-start:4px; inset-inline-end:8px;}
   .dialog .timeline {gap:2px 14px;}
   .chartCaption {display:none;}
-  .timeHead {grid-column:1 / -1;}
+  /* The close button stands at the end of this row. */
+  .timeHead {grid-column:1 / -1; padding-inline-end:44px; flex-wrap:nowrap;}
+  .timeHead strong {font:var(--type-caption); font-weight:600;}
+  .timeHead button {flex:none;}
   .histogram {height:18px;}
   .dialog .timeHelp {display:none;}
 }
