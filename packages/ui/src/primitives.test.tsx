@@ -8,8 +8,8 @@ const t = Date.parse("2026-11-25T14:02:09Z");
 
 describe("Panel", () => {
   test("is a labelled region", () => {
-    const out = html(<Panel label="In the Lens">body</Panel>);
-    expect(out).toMatch(/^<aside[^>]* aria-label="In the Lens"/);
+    const out = html(<Panel label="News from this area">body</Panel>);
+    expect(out).toMatch(/^<aside[^>]* aria-label="News from this area"/);
     expect(out).toContain("body");
   });
 });

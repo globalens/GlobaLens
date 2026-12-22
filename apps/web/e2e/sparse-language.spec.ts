@@ -35,13 +35,13 @@ test("an empty partial page clears the prior language and resumes into matching 
       body:titles.subarray(start,end+1)});
   });
   await page.goto("/");
-  const region = page.getByRole("region",{name:"Headlines in the Lens"});
+  const region = page.getByRole("region",{name:"Headlines from this area"});
   await expect(region.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible({timeout:15_000});
   await page.keyboard.press("2");
   await expect(region).toHaveAttribute("data-language","ar");
   await expect(region.getByRole("status")).toHaveText("No headlines found here yet.");
   await expect(region.locator("li a")).toHaveCount(0);
-  await region.getByRole("button",{name:"Load older"}).click();
+  await region.getByRole("button",{name:"Show older headlines"}).click();
   await expect(region.getByRole("link",{name:"تقرير تجريبي"})).toHaveAttribute("lang","ar");
   const title = region.getByRole("link", {name:"تقرير تجريبي"}).and(region.locator("li > a"));
   await expect(title).toHaveAttribute("dir", "rtl");
@@ -51,7 +51,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(terms).toHaveText(["arabic.example", "ثان.example"]);
   await expect(terms.nth(1).locator("bdi")).toHaveText("ثان.example");
   const firstOutlet = region.getByRole("definition").first();
-  await expect(firstOutlet).toContainText("2 matches · Earliest headline time");
+  await expect(firstOutlet).toContainText("ran it 2 times · first at");
   await expect(firstOutlet.locator("time")).toHaveAttribute("datetime", "2026-11-29T23:38:00.000Z");
   await expect(title).toHaveCount(1);
   const originals = copies.locator("..").getByRole("link",{name:"تقرير تجريبي",exact:true});
@@ -69,7 +69,7 @@ test("an empty partial page clears the prior language and resumes into matching 
 
 test("an empty ring offers the nearest mapped report and Back restores the empty place", async ({page}) => {
   await page.goto("/?ll=-35,140&r=32");
-  const nearby = page.getByRole("button", {name:/Nearest mapped report/});
+  const nearby = page.getByRole("button", {name:/Go to the nearest report/});
   await expect(nearby).toBeVisible();
   await nearby.click();
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();

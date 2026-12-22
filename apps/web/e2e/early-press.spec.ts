@@ -1,8 +1,9 @@
 // A click on the still globe and a saved place in the list both answer once the page has loaded.
 // The click is the newer wish, so it decides where the reader is.
 import {expect,test,type Page} from "@playwright/test";
+import { openList } from "./support";
 
-const rows = (page:Page) => page.getByRole("region",{name:"Headlines in the Lens"}).locator("li:has(> a)");
+const rows = (page:Page) => page.getByRole("region",{name:"Headlines from this area"}).locator("li:has(> a)");
 const savedStory = (page:Page) => page.evaluate(() =>
   (history.state as {glListPlace?:{story:string}} | null)?.glListPlace?.story ?? null);
 
@@ -11,7 +12,7 @@ async function readPartway(page:Page, isMobile:boolean) {
     route.continue({url:new URL("moving-list/first.json",route.request().url()).href}));
   await page.goto("/?ll=20,30");
   await expect(rows(page)).toHaveCount(50);
-  if (isMobile) await page.getByRole("button",{name:"Read headlines"}).tap();
+  if (isMobile) await openList(page);
   await expect(async () => {
     await rows(page).nth(25).evaluate(el => el.scrollIntoView({block:"center"}));
     await expect(rows(page).nth(25)).toBeInViewport({timeout:500});

@@ -74,7 +74,7 @@ test("location failures leave typed place search available", async ({page}) => {
   }
   await button.click();
   await reply(page,{latitude:0,longitude:0});
-  await expect(dialog.getByRole("status")).toHaveText("No nearby city in the index. Type a city to search.");
+  await expect(dialog.getByRole("status")).toHaveText("No city we know is near you. Type a city to search.");
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBe("20,30");
   await dialog.getByRole("searchbox").fill("Tokyo");
   await dialog.getByRole("button",{name:"Tokyo, Japan"}).click();

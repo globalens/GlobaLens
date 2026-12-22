@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import {visibleMap} from "./support";
+import {visibleMap, openAbout } from "./support";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
@@ -24,7 +24,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   });
   await page.goto("/");
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible({timeout: 15_000});
-  const list = page.getByRole("region",{name:"Headlines in the Lens"});
+  const list = page.getByRole("region",{name:"Headlines from this area"});
   const title = list.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(title).toHaveCount(1);
   await expect(title).toHaveAttribute("lang","en");
@@ -35,7 +35,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   await context.setOffline(true);
   if (isMobile) {
     await copies.tap();
-    await expect(page.getByRole("button", {name:"Show more of the list"})).toHaveAttribute("aria-expanded","true");
+    await expect(page.getByRole("button", {name: "More news", exact: true})).toHaveAttribute("aria-expanded","true");
   } else {
     await title.focus();
     await page.keyboard.press("Tab");
@@ -75,18 +75,17 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(opened).toBe(false);
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
-  const countScope = list.getByText(/Sampled GDELT collection times/);
+  const countScope = list.getByText(/Reports that name only a country, state or region/);
   await expect(countScope).toContainText(/30 Nov.*02:00/);
   const readCount = reads.length;
-  const key = page.getByText("Map key",{exact:true});
-  await key.click();
-  const legend = key.locator("..");
-  await expect(legend.getByText(/Reports worldwide without a mapped location/)).toBeVisible();
-  await expect(legend.getByText(/Sampled GDELT collection times/)).toHaveText(await countScope.innerText());
+  const sheet = await openAbout(page);
+  await expect(sheet.getByText(/name no place at all/)).toBeVisible();
+  const range = (await countScope.innerText()).split(/region, /)[1] ?? "missing";
+  await expect(sheet.getByText("Collected by GDELT " + range)).toBeVisible();
   expect(reads).toHaveLength(readCount);
-  await key.click();
+  await page.keyboard.press("Escape");
   const before = reads.filter(p=>p.includes("/titles/")).length;
-  await list.getByRole("button",{name:/Country-level coverage.*Fixture country/}).click();
+  await list.getByRole("button",{name:/Country.*Fixture country/}).click();
   await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();
   expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
   await title.click();
@@ -99,7 +98,7 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   await page.goto("/?ll=20,30");
   const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
   await summary.click();
-  const region = page.getByRole("region", {name:"Headlines in the Lens"});
+  const region = page.getByRole("region", {name:"Headlines from this area"});
   const details = region.locator("details[open]");
   const retained = await details.elementHandle();
   if (!retained) throw new Error("missing copy disclosure");
@@ -157,7 +156,7 @@ test("the copy count stays inside its disclosure when phone text is doubled", as
   await page.setViewportSize({width:320,height:568});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
-  const more = page.getByRole("button",{name:"Show more of the list"});
+  const more = page.getByRole("button",{name: "More news", exact: true});
   await more.press("Enter");
   const copies = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
   await expect(copies).toBeAttached();

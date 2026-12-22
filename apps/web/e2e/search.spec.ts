@@ -67,9 +67,9 @@ test("when the other spellings cannot load, English names still work and other w
 
 test("a topic with nothing in this area can be searched worldwide from the list", async ({ page }) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
-  await page.getByRole("region", { name: "Headlines in the Lens" }).getByRole("button", { name: /Search worldwide/ }).click();
+  await page.getByRole("region", { name: "Headlines from this area" }).getByRole("button", { name: /Search worldwide/ }).click();
   await expect(page.getByRole("searchbox")).toHaveValue("nothing-like-this");
-  await expect(page.getByText("No matching city headlines in this edition.")).toBeVisible();
+  await expect(page.getByText("No headlines with “nothing-like-this” anywhere in this day’s news.")).toBeVisible();
 });
 
 test("requests carry only the site's name, never the words in the address", async ({ page }) => {

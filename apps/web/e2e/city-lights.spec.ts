@@ -1,6 +1,6 @@
 // Light means attention (ADR-0041): on the finished page, a more covered place is never dimmer.
 import { expect, test, type Page } from "@playwright/test";
-import { serveEmptyDetailTiles, warmPixelsAt } from "./support";
+import { serveEmptyDetailTiles, warmPixelsAt, openAbout } from "./support";
 
 /** One of the windows written by fixtures/dense-window/generate.py. */
 async function useWindow(page: Page, name: string) {
@@ -145,7 +145,7 @@ async function equator(page: Page, radius: number) {
     },
   };
 }
-const centre = (page: Page) => page.getByLabel("Lens centre");
+const centre = (page: Page) => page.getByLabel("Middle of the ring");
 const cursor = (page: Page) => page.getByRole("region", {name:"Interactive globe"}).evaluate(canvas => (canvas as HTMLElement).style.cursor);
 
 test("a place behind the globe cannot be seen, pointed at or clicked", async ({page}) => {
@@ -199,24 +199,23 @@ test("the flat map goes on across the date line, with its lights", async ({page}
   await expect(centre(page)).toHaveText("0.00° N 179.99° E");
 });
 
-test("the map key keeps its samples in forced colours", async ({page}) => {
+test("the sheet about the map keeps its samples in forced colours", async ({page}) => {
   await page.emulateMedia({forcedColors:"active"});
   await page.goto("/?ll=20,30");
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
-  const key = page.locator("details", {has:page.getByText("Map key", {exact:true})});
-  await key.getByText("Map key", {exact:true}).click();
+  const key = await openAbout(page);
   const samples = await key.locator("p i").evaluateAll(all => all.map(sample => {
     const {backgroundColor, borderBottomWidth, borderBottomColor} = getComputedStyle(sample);
     const page = getComputedStyle(document.body).backgroundColor;
     return borderBottomWidth === "0px" ? backgroundColor !== page && backgroundColor !== "rgba(0, 0, 0, 0)" : borderBottomColor !== page;
   }));
-  // Three lights, the wide area and the reports without a place.
-  expect(samples).toEqual([true, true, true, true, true]);
+  // Three lights and the wide area.
+  expect(samples).toEqual([true, true, true, true]);
 });
 
-test("the map key explains the light", async ({page}) => {
+test("the sheet about the map explains the light", async ({page}) => {
   await page.goto("/?ll=20,30");
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
-  await page.getByText("Map key", {exact:true}).click();
-  await expect(page.getByText("more reports, brighter light", {exact:false})).toBeVisible();
+  const key = await openAbout(page);
+  await expect(key.getByText("The more reports, the brighter it is.", {exact:false})).toBeVisible();
 });

@@ -230,7 +230,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const topic = useTopic();
   const section = useRef<HTMLElement>(null);
   const reading = useReading(section);
-  const {navigationRevision, webgl, coverage, topicPage, setTopicPage} = useGlobeStage();
+  const {navigationRevision, coverage, topicPage, setTopicPage} = useGlobeStage();
   // While the next hour loads, the rows and their label still belong to the last one. The hour changes
   // together with its rows, so a reader partway down gets the hour they chose, not an offer of it.
   const selection = coverage.windowData?.selection ?? coverage.selection;

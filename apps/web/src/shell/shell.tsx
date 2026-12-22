@@ -1,6 +1,6 @@
 "use client";
 
-// The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
+// The chrome around the persistent globe: the top bar, the "News from this area" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";

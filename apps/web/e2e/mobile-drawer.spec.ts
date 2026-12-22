@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { serveEmptyDetailTiles } from "./support";
+import { serveEmptyDetailTiles, openList } from "./support";
 
 // Visibility alone accepts elements under a fixed header or outside a clipped viewport.
 async function reachable(control: Locator) {
@@ -20,20 +20,20 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await page.goto("/?ll=20,30");
     const app = page.locator("[data-detent]");
     const map = page.getByRole("region",{name:"Interactive globe"});
-    const read = page.getByRole("button",{name:"Read headlines"});
-    const halfPage = page.getByRole("button",{name:"Half page · Show more of the list",exact:true});
-    const fullPage = page.getByRole("button",{name:"Full page · Show more of the list",exact:true});
-    const collapse = page.getByRole("button",{name:"Show less of the list"});
+    const more = page.getByRole("button",{name:"More news",exact:true});
+    const collapse = page.getByRole("button",{name: "More map", exact: true});
     await expect(map).toBeVisible();
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
-    await expect.poll(() => reachable(read)).toBe(true);
-    await expect(halfPage).toHaveText("Half page ↑");
-    if (width === 320) await read.press("Enter");
-    else await read.tap();
+    await expect(page.getByLabel("Reach of the ring")).toHaveText("within 3,000 km");
+    await expect.poll(() => reachable(more)).toBe(true);
+    await expect(more).toHaveText("More news ↑");
+    if (width === 320) await more.press("Enter");
+    else await more.tap();
+    await expect(app).toHaveAttribute("data-detent","half");
+    await more.press("Enter");
     await expect(app).toHaveAttribute("data-detent","full");
     await expect(collapse).toBeFocused();
     await expect(map).toBeHidden();
-    const drawer = page.getByRole("complementary", {name: "In the Lens"});
+    const drawer = page.getByRole("complementary", {name: "News from this area"});
     await expect.poll(() => drawer.evaluate(el => {
       const masthead = document.querySelector("#data-clock-summary")?.closest("header")?.getBoundingClientRect();
       const paper = el.getBoundingClientRect();
@@ -42,12 +42,12 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect.poll(() => reachable(page.getByRole("link",{name:"Synthetic city dispatch"}))).toBe(true);
     await collapse.press("Enter");
     await expect(app).toHaveAttribute("data-detent","peek");
-    await halfPage.press("Enter");
+    await more.press("Enter");
     await expect(app).toHaveAttribute("data-detent","half");
-    await expect(fullPage).toHaveText("Full page ↑");
-    await expect(fullPage).toBeFocused();
+    await expect(more).toHaveText("More news ↑");
+    await expect(more).toBeFocused();
     await expect(map).toBeVisible();
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 3,000 km");
+    await expect(page.getByLabel("Reach of the ring")).toHaveText("within 3,000 km");
   });
 
   test(`the full reader keeps filters, credits and keyboard controls usable at ${width}px`, async ({ page }, info) => {
@@ -60,13 +60,13 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     const highZoom = width === 320;
     await page.goto("/?ll=20,30&lang=ar&z=" + (highZoom ? 8 : 2));
     const map = page.getByRole("region", { name: "Interactive globe" });
-    const key = page.locator("summary").filter({ hasText: "Map key" });
+    const key = page.getByRole("button", { name: "About this map" });
     const clock = page.locator("#data-clock-summary");
-    const expand = page.getByRole("button", { name: "Show more of the list" });
-    const collapse = page.getByRole("button", { name: "Show less of the list" });
-    const panel = page.getByRole("complementary", { name: "In the Lens" });
+    const expand = page.getByRole("button", {name: "More news", exact: true});
+    const collapse = page.getByRole("button", {name: "More map", exact: true});
+    const panel = page.getByRole("complementary", { name: "News from this area" });
     await expect(map).toBeVisible();
-    const position = await page.getByLabel("Lens centre").textContent();
+    const position = await page.getByLabel("Middle of the ring").textContent();
     const selected = page.getByRole("combobox", { name: "Source language" });
     await expect(selected).toHaveValue("ar");
     const box = await clock.boundingBox();
@@ -92,8 +92,9 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect(article).toBeVisible();
     await expect.poll(() => reachable(article)).toBe(true);
     const mapCredits = highZoom ? ["OpenFreeMap", "© OpenMapTiles"] : ["Protomaps"];
-    for (const name of ["GDELT", "Natural Earth", ...mapCredits, "© OpenStreetMap contributors", "Sources"]) {
-      const link = page.getByRole("link", { name, exact: true });
+    for (const name of ["GDELT", "Natural Earth", ...mapCredits, "© OpenStreetMap contributors", "Sources", "Stats", "Cost", "Privacy"]) {
+      const link = panel.getByRole("link", { name, exact: true });
+      await link.scrollIntoViewIfNeeded();
       await expect.poll(() => reachable(link), {message: name}).toBe(true);
     }
     const picker = page.getByRole("combobox", { name: "Source language" });
@@ -119,7 +120,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await expect(panel).toBeVisible();
     await expect(map).toBeVisible();
     await expect(key).toBeVisible();
-    await expect(page.getByLabel("Lens centre")).toHaveText(position ?? "");
+    await expect(page.getByLabel("Middle of the ring")).toHaveText(position ?? "");
     await expect(picker).toHaveValue("uk");
     await all.selectOption("");
     await expect.poll(() => reachable(article)).toBe(true);
@@ -140,9 +141,9 @@ for (const closeWith of ["button", "Escape"] as const) {
     await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
     await page.reload();
     await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent", "full");
-    const centre = page.getByLabel("Lens centre");
-    const sheet = page.getByRole("complementary", {name:"In the Lens"});
-    const body = sheet.getByRole("group", {name:"In the Lens", exact:true});
+    const centre = page.getByLabel("Middle of the ring");
+    const sheet = page.getByRole("complementary", {name:"News from this area"});
+    const body = sheet.getByRole("group", {name:"News from this area", exact:true});
     // The English original now leads. Exercise scroll restoration on a lower row.
     const source = centered ? "desk-1.example" : "desk-2.example";
     const href = "https://" + source + (centered ? "/local/1" : "/local/2");
@@ -185,7 +186,7 @@ for (const closeWith of ["button", "Escape"] as const) {
       await page.keyboard.press("Escape");
     }
     await expect(pin).toBeHidden();
-    await expect(sheet.getByRole("button", {name:"Show less of the list"})).toBeVisible();
+    await expect(sheet.getByRole("button", {name: "More map", exact: true})).toBeVisible();
     await expect(show).toBeFocused();
     await expect.poll(() => reachable(show)).toBe(true);
     await expect.poll(scroll).toBe(position);
@@ -262,14 +263,14 @@ test("while headlines load, the phone panel keeps its margins and its controls a
   // The hour's points never arrive, so the panel stays as a slow connection shows it.
   await page.route("**/data/**/*.arrow", () => {});
   await page.goto("/?ll=20,30");
-  const panel = page.getByRole("complementary",{name:"In the Lens"});
-  const next = page.getByRole("button",{name:"Half page · Show more of the list",exact:true}).getByText("Half page ↑");
+  const panel = page.getByRole("complementary",{name:"News from this area"});
+  const next = page.getByRole("button",{name:"More news",exact:true}).getByText("More news ↑");
   const language = panel.getByRole("combobox",{name:"Source language"});
   const [above, below] = [await next.boundingBox(), await language.boundingBox()];
   if (!above || !below) throw new Error("The panel's controls are missing");
   expect(above.y + above.height).toBeLessThanOrEqual(below.y);
-  await page.getByRole("button",{name:"Read headlines"}).tap();
-  const loading = panel.getByText("Finding nearby stories…");
+  await openList(page);
+  const loading = panel.getByText("Finding the news here…");
   await expect(loading).toBeVisible();
   expect(await loading.evaluate(el => {
     const text = document.createRange();
@@ -281,7 +282,7 @@ test("while headlines load, the phone panel keeps its margins and its controls a
 test("the arrow of a headline shares a line with its source on a phone", async ({page}, info) => {
   test.skip(info.project.name !== "phone", "the narrow row is the phone layout");
   await page.goto("/?ll=20,30&drawer=full");
-  const rows = page.getByRole("region",{name:"Headlines in the Lens"}).locator("li:has(> a)");
+  const rows = page.getByRole("region",{name:"Headlines from this area"}).locator("li:has(> a)");
   await expect(rows.first()).toBeVisible();
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({width,height:844});

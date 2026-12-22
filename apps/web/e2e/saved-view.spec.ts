@@ -2,7 +2,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import {expect,test,type Page} from "@playwright/test";
 
-const panel = (page:Page) => page.getByRole("complementary",{name:"In the Lens"});
+const panel = (page:Page) => page.getByRole("complementary",{name:"News from this area"});
 const headline = (page:Page) => page.getByRole("link",{name:"Synthetic city dispatch"});
 const latest = (page:Page) => page.getByRole("button",{name:"See the latest",exact:true});
 
