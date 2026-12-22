@@ -61,7 +61,7 @@ test.describe("with motion", () => {
       expect(steps[0]?.centre).toBe("20.00° N 75.00° W");
       expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
       const sizes = steps.map(step => km(step.radius));
-      expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.06);
+      expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.03);
       expect(address(page).has("ll")).toBe(false);
     });
   });
@@ -86,10 +86,18 @@ test.describe("with motion", () => {
 
   test("a touch on the globe stops a flight where it is", async ({page}) => {
     await openMap(page, "/?ll=20,30&r=2500");
+    // Touch the globe in the first frame that has moved, however slowly this machine draws.
+    await page.getByRole("region", {name:"Interactive globe"}).evaluate(canvas => {
+      const centre = () => document.querySelector('[aria-label="Lens centre"]')?.textContent;
+      const start = centre();
+      const look = () => {
+        if (centre() === start) requestAnimationFrame(look);
+        else canvas.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}));
+      };
+      look();
+    });
     await searchTokyo(page);
-    await expect(page.locator('[data-camera="moving"]')).toBeAttached();
-    await page.waitForTimeout(500);
-    await page.getByRole("region", {name:"Interactive globe"}).dispatchEvent("pointerdown");
+    await expect(page.getByLabel("Lens centre")).not.toHaveText("20.00° N 30.00° E");
     await still(page);
     const stopped = await page.getByLabel("Lens centre").innerText();
     expect(stopped).not.toMatch(/139\./);
@@ -199,7 +207,7 @@ test("a held arrow key stays under Safari's limit on address updates", async ({p
     const canvas = document.activeElement;
     const start = performance.now();
     // Three seconds of key repeat. Safari allows 100 updates in ten.
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; performance.now() - start < 3000; i++) {
       canvas?.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", repeat:i > 0, bubbles:true, cancelable:true}));
       await new Promise(resolve => setTimeout(resolve, 33));
     }

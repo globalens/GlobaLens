@@ -7,7 +7,7 @@ import { createLensCap } from "@globalens/lens/cap";
 import { createCamera, type CameraSample } from "./camera";
 import { addGraticule } from "./graticule";
 import { mapKeys } from "./keyboard";
-import { easeFlight, easeNudge, flightDuration } from "./flight";
+import { easeFlight, easeNudge, flightCurve, flightDuration } from "./flight";
 import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
@@ -270,6 +270,8 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       adjusting = false;
       moved = record || !announce;
       settle();
+      // A chosen destination belongs in the address at once. Only a held key has to wait its turn.
+      if (record) flushCamera();
       return;
     }
     const {camera, floor} = solve(place);
@@ -281,7 +283,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
       onDestination(camera);
       onAreas([]);
       onPlace(nearbyCity(camera.longitude, camera.latitude)?.name ?? null);
-      if (record) saveCamera(camera);
+      if (record) { saveCamera(camera); flushCamera(); }
     }
     if (wait) return;
     const here = map.getCenter();
@@ -289,8 +291,9 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     const path = {center:[camera.longitude, camera.latitude] as [number, number], zoom:camera.zoom,
       duration:flightDuration(from, camera)};
     // Rise over a long distance, but never so far that the globe looks smaller than it did at first.
-    if (announce) map.flyTo({...path, minZoom:floor, easing:easeFlight});
-    else map.easeTo({...path, easing:easeNudge});
+    const curve = announce ? flightCurve(from, camera, {zoom:floor, latitude:camera.latitude}, Math.max(width, height)) : 0;
+    if (curve > 0) map.flyTo({...path, curve, easing:easeFlight});
+    else map.easeTo({...path, easing:announce ? easeFlight : easeNudge});
   }
 
   /** A key or a button moves on from where the last one was heading, so repeated presses add up. */
