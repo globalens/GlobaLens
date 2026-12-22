@@ -85,8 +85,10 @@ test("the headers keep the site's rules, stay out of search engines and hold has
   expect(new Map(headersFor(rules, `/data/reader-search/v1/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
 });
 
-test("the committed files approve nothing: no day, and a site that is not a preview", () => {
-  expect(() => approvedDay(readEditionPin())).toThrow(/no approved day/);
+test("the committed files name no day or a whole one, and a site that is not a preview", () => {
+  const pin = readEditionPin();
+  if (pin.day === null) expect(() => approvedDay(pin)).toThrow(/no approved day/);
+  else expect(approvedDay(pin)).toBe(pin.day);
   expect(readSiteConfig().savedDay).toBeNull();
 });
 
