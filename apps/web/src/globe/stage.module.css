@@ -111,19 +111,24 @@
   border-radius: 50%;
   visibility: hidden;
 }
-/* The map measures .ring, so only its line moves: a little wider on the way, closing as the globe
-   comes to rest. */
-.ring::before {
+/* The map measures .ring, so only what it draws moves: a little wider on the way, closing as the
+   globe comes to rest. ::after is the line, exactly on the circle that is counted; ::before is the
+   ticks, just outside it. */
+.ring::before, .ring::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border: 1px solid var(--color-lens-500);
   border-radius: 50%;
   transition: scale 420ms var(--ease-out), opacity 420ms var(--ease-out);
 }
-.viewport[data-camera="moving"] .ring::before { scale: 1.03; opacity: .8; transition-duration: 200ms; }
+.ring::after { inset: 0; border: 1px solid var(--color-lens-500); }
+.ring::before {
+  inset: -7px;
+  background: repeating-conic-gradient(from 0deg, var(--color-lens-700) 0deg .32deg, transparent .32deg 5deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 5px));
+}
+.viewport[data-camera="moving"] .ring::before, .viewport[data-camera="moving"] .ring::after { scale: 1.03; opacity: .8; transition-duration: 200ms; }
 @media (prefers-reduced-motion: reduce) {
-  .viewport .ring::before { scale: none; opacity: 1; transition: none; }
+  .viewport .ring::before, .viewport .ring::after { scale: none; opacity: 1; transition: none; }
 }
 .app[data-webgl="ready"] .ring { visibility: visible; }
 .hud, .coords, .notice {
@@ -160,16 +165,6 @@
 .corner .notice { position: static; }
 @media (max-width:767px), (max-height:500px) {
   .corner { inset-block-start: 6px; inset-inline: 8px 96px; }
-}
-
-
-.ring::before {
-  content: "";
-  position: absolute;
-  inset: -7px;
-  border-radius: 50%;
-  background: repeating-conic-gradient(from 0deg, var(--color-lens-700) 0deg .32deg, transparent .32deg 5deg);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 5px));
 }
 
 .mapControls {
