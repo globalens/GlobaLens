@@ -7,3 +7,4 @@
 # Local Cloudflare development runtime and bindings
 /.wrangler/
 /.dev.vars*
+free-preview/.wrangler/

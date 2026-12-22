@@ -104,9 +104,7 @@ cd infra/live/bootstrap
 4. **Finish.** Delete the bootstrap API token in the dashboard and close the terminal, which
    takes the variables with it.
 
-CI's protected `production` environment (task 16) then needs: the account ID, the passphrase,
-read-only tokens for plans (Cloudflare "Workers R2 Storage: Read" and R2 "Object Read" on the
-state bucket), and the tokens its apply job uses.
+Then give CI its keys and switch it on: `docs/runbooks/infrastructure.md`, from step 3.
 
 ## Rotating the passphrase
 

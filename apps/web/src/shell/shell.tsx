@@ -14,6 +14,7 @@ const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) =>
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
+import { SAVED_DAY } from "../data/hosts";
 import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
@@ -144,6 +145,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
+    savedDay: SAVED_DAY !== null,
   });
 
   // Keep the first original in view when the phone drawer is peeking.
@@ -163,7 +165,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
 
   return (
     <>
-      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+      <TopBar ref={topBarRef} savedDay={SAVED_DAY} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
       </TopBar>
       <Panel

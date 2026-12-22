@@ -29,9 +29,11 @@ export interface PanelInput {
   webgl: WebGLState;
   /** Set by the Lens (task 14) when the ring holds no located coverage. */
   lensEmpty?: boolean;
+  /** The whole site is one saved day (the free preview). The top bar says so, and it is never late or paused. */
+  savedDay?: boolean;
 }
 
-export function panelBlocks({ data, nowMs, webgl, lensEmpty = false }: PanelInput): PanelBlock[] {
+export function panelBlocks({ data, nowMs, webgl, lensEmpty = false, savedDay = false }: PanelInput): PanelBlock[] {
   const blocks: PanelBlock[] = [];
   if (data.phase === "loading") {
     if (nowMs - data.since >= LOADING_QUIET_MS) blocks.push({ kind: "loading" });
@@ -40,9 +42,10 @@ export function panelBlocks({ data, nowMs, webgl, lensEmpty = false }: PanelInpu
   } else if (data.phase === "failed") {
     blocks.push({ kind: "failed", lastDataAt: data.lastGood ? lastDataTime(data.lastGood) : null });
   } else {
-    // A shared link shows one published edition. Its age says nothing about the live feeds.
-    if (data.now.frozen) blocks.push({ kind: "saved", at: lastDataTime(data.now) });
-    const state = data.now.frozen ? {kind: "fresh"} as const : staleness(data.now, nowMs);
+    // A shared link shows one published edition. Its age says nothing about the live feeds. On a saved
+    // day there is no live edition to go to, so the link needs no notice of its own.
+    if (data.now.frozen && !savedDay) blocks.push({ kind: "saved", at: lastDataTime(data.now) });
+    const state = savedDay || data.now.frozen ? {kind: "fresh"} as const : staleness(data.now, nowMs);
     if (state.kind === "gdelt") {
       const {english, translated} = data.now.streams;
       if (state.streams.length === 2 && english && translated && english.stamp !== translated.stamp) {

@@ -1,6 +1,7 @@
 import {readerStrings as copy} from "@globalens/ui";
 import {useEffect, useState} from "react";
 import type {useGlobeStage} from "../globe/provider";
+import {SAVED_DAY} from "../data/hosts";
 import {lastDataTime} from "../data/now";
 import {collectionRange, HOUR, type WindowSpan} from "./edition";
 import styles from "./tools.module.css";
@@ -56,7 +57,7 @@ export function Timeline({playback, onPlay}: {playback:ReturnType<typeof useDayP
     <div className={styles.timeHead}><div><small>{copy.collected}</small><strong>{formatted}</strong></div>
       <button type="button" disabled={selection.at === null && selection.span === 24} onClick={() => {
         setPlaying(false); selectEdition({at:null,span:24});
-      }}>{copy.latest}</button></div>
+      }}>{SAVED_DAY ? copy.day : copy.latest}</button></div>
     <div className={styles.chartCaption}>{copy.reportsPerHour}
       {index >= 0 && <span>{(hourlyCounts[index] ?? 0).toLocaleString()} {copy.selectedHour}</span>}
     </div>

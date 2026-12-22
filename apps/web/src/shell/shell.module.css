@@ -31,7 +31,8 @@
 .clocks summary [data-tone="warning"] { border-color: #b2aa8c; color: #5e471d; }
 .clocks summary [data-tone="warning"] > span:first-child { background: #87691e; }
 .clocks summary [data-tone="neutral"] > span:first-child { background: #466d42; }
-.clockWarning { color: inherit; font-weight: 550; }
+.clockWarning, .saved { color: inherit; font-weight: 550; }
+.saved::after { content: " · "; }
 .clockWarning::after { content: " · "; }
 .clockDetail {
   position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 7px);

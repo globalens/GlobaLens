@@ -32,6 +32,17 @@ def rows(table: Any) -> Iterator[Title | None]:
         yield title_of(row["lang"], row["title"], row["outlet"], row["url"])
 
 
+def only_rows(table: Any, kept: list[bool]) -> Any:
+    """The kept rows in one batch, with dictionaries rebuilt: a filtered Arrow table otherwise
+    still carries every value its dropped rows used."""
+    table = table.filter(pa.array(kept)).combine_chunks()
+    for index, field in enumerate(table.schema):
+        if pa.types.is_dictionary(field.type):
+            values = table.column(index).cast(field.type.value_type).combine_chunks()
+            table = table.set_column(index, field, values.dictionary_encode())
+    return table
+
+
 class Replay:
     """Follow the head pointer, never an obsolete interval or arbitrary filesystem path."""
 
@@ -69,8 +80,18 @@ class Replay:
                         if row
                     )
 
-    def publish(self, destination: Path, lookup: Callable[[Title], Gloss | None]) -> int:
-        """Populate a new CDN root and install its pointer last. Never mutate a source object."""
+    def publish(
+        self,
+        destination: Path,
+        lookup: Callable[[Title], Gloss | None],
+        keep: Callable[[str, str | None], bool] | None = None,
+    ) -> int:
+        """Populate a new CDN root and install its pointer last. Never mutate a source object.
+
+        `keep`, given a row's outlet and link, leaves a headline out when it answers False. The
+        row, and the outlet's name in the shard's dictionary, are gone from the new object; the
+        point stays on the map, where it carries no text.
+        """
         destination = destination.resolve()
         if (
             destination == self.source
@@ -104,6 +125,16 @@ class Replay:
             table = pa.ipc.open_stream(data).read_all()
             if table.num_rows != ref.rows or len(data) != ref.bytes:
                 raise ValueError("title reference disagrees with its shard")
+            if keep is not None:
+                kept = [
+                    keep(r["outlet"], r["url"]) for r in table.select(["outlet", "url"]).to_pylist()
+                ]
+                if not all(kept):
+                    table = only_rows(table, kept)
+                    if not table.num_rows:
+                        return replace(ref, key="", bytes=0, rows=0)
+                    ref = replace(ref, rows=table.num_rows)
+                    data = enrich(table, [None] * table.num_rows)
             values = [lookup(title) if title else None for title in rows(table)]
             rendered = sum(g is not None for g in values)
             count += rendered
@@ -112,9 +143,12 @@ class Replay:
             return replace(ref, key=put(ref.key, data), bytes=len(data))
 
         def translate_index(index: manifest.TitleIndex) -> manifest.TitleIndex:
+            # A shard with no rows left is not written, so nothing may name it.
+            cells = {cell: title_ref(ref) for cell, ref in index.cells.items()}
+            country = title_ref(index.country) if index.country else None
             return manifest.TitleIndex(
-                {cell: title_ref(ref) for cell, ref in index.cells.items()},
-                title_ref(index.country) if index.country else None,
+                {cell: ref for cell, ref in cells.items() if ref.rows},
+                country if country and country.rows else None,
             )
 
         units: list[manifest.Unit] = []

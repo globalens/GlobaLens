@@ -28,14 +28,19 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 EXPECTED_WORKFLOWS = {
+    "basemap-publish.yml",
     "basemap.yml",
     "ci.yml",
     "claude-review.yml",
     "codeql.yml",
+    "free-preview.yml",
     "images.yml",
+    "infrastructure.yml",
     "rebuild.yml",
     "rehearsal.yml",
     "release-please.yml",
+    "site-preview.yml",
+    "site.yml",
 }
 
 # GitHub's permission scopes for GITHUB_TOKEN, and the only write access any job may hold.
@@ -57,6 +62,7 @@ SCOPES = {
     "statuses",
 }
 WRITE_ALLOWED = {
+    ("basemap-publish.yml", "propose"): {"contents", "pull-requests"},
     ("codeql.yml", "analyze"): {"security-events"},
     ("release-please.yml", "release-please"): {"contents", "issues", "pull-requests"},
     ("claude-review.yml", "review"): {"pull-requests"},
@@ -428,3 +434,121 @@ def test_basemap_build_can_fetch_pinned_docker_hub_blobs() -> None:
     host = "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443"
     build = by_name("basemap.yml").jobs()["build"]
     assert host in endpoints(steps(build, "build")[0])
+
+
+def test_the_free_preview_needs_a_person_the_switch_and_a_protected_environment() -> None:
+    workflow = by_name("free-preview.yml")
+    assert set(workflow.triggers()) == {"workflow_dispatch"}
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "publish", "remove"}
+    # The first job holds no key and names no environment, so a run without the setup is a notice
+    # and does not make GitHub create the environment unprotected.
+    assert "environment" not in jobs["ready"] and "secrets." not in str(jobs["ready"])
+    assert "environment" not in jobs["build"] and "secrets." not in str(jobs["build"])
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "FREE_PREVIEW" in look and "::notice" in look and "refs/heads/main" in look
+    for name, output in (("publish", "publish"), ("remove", "remove")):
+        assert mapping(jobs[name]["environment"], name)["name"] == "free-preview"
+        assert expression(jobs[name]["if"]) == f"needs.ready.outputs.{output} == 'true'"
+    names = [str(step.get("name")) for step in steps(jobs["publish"], "publish")]
+    order = ["Fetch the approved day and check its hash", "Publish", "Check it from outside"]
+    assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
+    # The day is third-party text: it goes to Cloudflare, never into a public build artifact.
+    uploads = [
+        mapping(step["with"], "upload with")
+        for _, step in uses_steps(workflow)
+        if str(step["uses"]).startswith("actions/upload-artifact@")
+    ]
+    assert [str(upload["path"]).split() for upload in uploads] == [
+        ["apps/web/out", "apps/web/site.config.json"]
+    ]
+
+
+def test_infrastructure_changes_only_from_main_and_one_stack_at_a_time() -> None:
+    workflow = by_name("infrastructure.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "plan", "apply"}
+    # Without the setup, and for a fork, the run is a notice: this job holds no key and names no
+    # environment, which GitHub would otherwise create unprotected.
+    assert "environment" not in jobs["ready"] and "secrets." not in str(jobs["ready"])
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "INFRASTRUCTURE" in look and "HEAD_REPO" in look and "::notice" in look
+    assert "environments/infrastructure-plan" in look and "required_reviewers" in look
+    assert expression(jobs["plan"]["if"]) == "needs.ready.outputs.go == 'true'"
+    # A pull request never meets the production keys.
+    environment = expression(mapping(jobs["plan"]["environment"], "plan")["name"])
+    assert environment == (
+        "github.event_name == 'pull_request' && 'infrastructure-plan' || 'production'"
+    )
+    assert "stacks.py plan" in str(steps(jobs["plan"], "plan")[-1]["run"])
+    apply = jobs["apply"]
+    condition = expression(apply["if"])
+    assert "github.event_name != 'pull_request'" in condition
+    assert "github.ref == 'refs/heads/main'" in condition
+    assert mapping(apply["environment"], "apply")["name"] == "production"
+    strategy = mapping(apply["strategy"], "strategy")
+    assert strategy["max-parallel"] == 1 and strategy["fail-fast"] is True
+    # A run that is changing something is never cancelled half way.
+    concurrency = mapping(workflow.doc["concurrency"], "concurrency")
+    assert "github.event_name == 'pull_request'" in str(concurrency["cancel-in-progress"])
+
+
+def test_the_site_is_built_from_the_lock_checked_and_put_back_when_it_fails() -> None:
+    workflow = by_name("site.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "deploy"}
+    push = mapping(workflow.triggers()["push"], "push")
+    assert push["branches"] == ["main"] and "deploy/prod.lock" in cast(list[str], push["paths"])
+    for name in ("ready", "build"):
+        assert "environment" not in jobs[name] and "secrets." not in str(jobs[name])
+    assert mapping(jobs["deploy"]["environment"], "deploy")["name"] == "production"
+    # The page, the checks and the tools all come from the commit the lock approves.
+    for name in ("build", "deploy"):
+        checkout = next(s for s in steps(jobs[name], name) if "checkout" in str(s.get("uses")))
+        ref = expression(mapping(checkout["with"], "checkout with")["ref"])
+        assert ref == "needs.ready.outputs.source"
+    listed = steps(jobs["deploy"], "deploy")
+    names = [str(step.get("name")) for step in listed]
+    order = [
+        "Note the version that is live now",
+        "Put the release up",
+        "Check it from outside",
+        "Go back to the version before, when a check failed",
+    ]
+    assert names[-4:] == order
+    assert expression(listed[-1]["if"]) == "failure() && steps.deploy.outcome != 'skipped'"
+
+
+def test_a_pull_requests_code_never_runs_beside_the_preview_key() -> None:
+    workflow = by_name("site-preview.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "publish", "remove"}
+    assert set(workflow.triggers()) == {"pull_request"}
+    for name, job in jobs.items():
+        checkout = next(s for s in steps(job, name) if "checkout" in str(s.get("uses")))
+        ref = mapping(checkout["with"], "checkout with").get("ref")
+        holds_key = "secrets." in str(job)
+        assert holds_key == ("environment" in job) == (name in {"publish", "remove"})
+        # Only the job without a key checks out what the pull request brings.
+        assert ref == (None if name == "build" else "main")
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "HEAD_REPO" in look and "AUTHOR" in look and "SENDER" in look
+    # A branch can change this workflow, so the owner's approval has to stand outside it.
+    assert "environments/site-preview" in look and "required_reviewers" in look
+    # Everything after the first job waits for its word.
+    assert "needs.ready.outputs.host != ''" in expression(jobs["build"]["if"])
+    assert "needs.ready.outputs.host != ''" in expression(jobs["remove"]["if"])
+    assert jobs["publish"]["needs"] == ["ready", "build"] and "if" not in jobs["publish"]
+
+
+def test_a_new_map_is_in_storage_before_a_pull_request_names_it() -> None:
+    workflow = by_name("basemap-publish.yml")
+    jobs = workflow.jobs()
+    # A person starts it: the monthly schedule is on hold.
+    assert set(workflow.triggers()) == {"workflow_dispatch"}
+    assert set(jobs) == {"ready", "build", "publish", "propose"}
+    assert jobs["propose"]["needs"] == "publish" and "if" not in jobs["propose"]
+    # The job that can write to the repository has no key to storage, and the other way round.
+    assert [name for name, job in jobs.items() if "secrets." in str(job)] == ["publish"]
+    assert mapping(jobs["publish"]["environment"], "publish")["name"] == "production"
+    assert "refs/heads/main" in str(steps(jobs["ready"], "ready")[-1]["run"])
