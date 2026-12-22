@@ -4,7 +4,7 @@ export const costCopy = {
   intro: "GlobaLens is free to use. This is what it costs to run, against a fixed budget for each month.",
   statsIntro: "How much of the world’s news arrives here, and how fast.",
   waiting: "Loading the figures…", failed: "There are no cost figures to show at the moment. Please look again later.",
-  saved: "This preview shows one saved day of news, so nothing is running that could cost money. The figures start with the live site.",
+  saved: "This preview shows one saved day of news, so it has no running costs to show. The figures start with the live site.",
   noScript: "The figures need JavaScript.",
   subtotal: "Spent so far, as far as known", total: "Spent this month", budget: "Budget for a month",
   stale: "These figures are more than a day old.",
