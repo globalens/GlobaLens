@@ -1,5 +1,6 @@
-/* Panel: the 360 px "In the Lens" surface (frame 1 .panel). Where it sits is the app's choice. */
-.panel {
+/* Panel: the 360 px "In the Lens" surface (frame 1 .panel). Where it sits is the app's choice.
+   :where() lets the app's own class win whichever stylesheet the build puts first. */
+:where(.panel) {
   display: flex;
   flex-direction: column;
   min-height: 0;
