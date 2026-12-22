@@ -6,10 +6,10 @@
 
 import hashlib
 import json
-import re
 import subprocess
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pyarrow as pa
@@ -454,6 +454,24 @@ def test_an_approved_language_needs_every_judgment_under_the_name_the_code_reads
     assert withheld(tmp_path, {"assessments": study(model), "judgments": no})
 
 
+class Scripts(HTMLParser):
+    """The text of each script element of a page."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.found: list[str] = []
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self.found.append("")
+
+    def handle_data(self, data: str) -> None:
+        if self.cdata_elem == "script":
+            self.found[-1] += data
+
+
 def test_what_the_worksheet_saves_is_what_the_publisher_reads(tmp_path: Path):
     """Runs the page's own script on a stand-in for its document, and rejects the first line."""
     from apps.jobs.translation.review import report
@@ -464,8 +482,7 @@ def test_what_the_worksheet_saves_is_what_the_publisher_reads(tmp_path: Path):
     sheet = tmp_path / "sheet.jsonl"
     sheet.write_text(json.dumps(item | {"valid": True}))
     report([sheet], tmp_path / "review.html", 1)
-    page = (tmp_path / "review.html").read_text()
-    data, script = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
+    data, script = Scripts((tmp_path / "review.html").read_text()).found
     stand_in = """
       const made = {};
       const grades = ["adequate", "misleading", "unsure"].map((grade) => element({ grade }));
