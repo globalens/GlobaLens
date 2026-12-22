@@ -21,7 +21,7 @@ server is gone. The site says how old its data is.
    [the server's page](server.md#if-no-backup-opens) says what to do.
 2. **Do not touch the buckets.** The recovery needs `now.json` and `journal/` in `globalens-cdn` and
    `ledger/` in `globalens-exports`.
-3. **Wait for the run to end**, at most 80 minutes; without a rebuild, 15 minutes after the server is up.
+3. **Wait for the run to end**, at most an hour; without a rebuild, 15 minutes after the server is up.
    The database is created empty, the publisher's start-up check sees that it is behind and rebuilds
    it. After a rebuild, nothing else starts before that has worked. Otherwise the poller and the
    workers refuse until then and are started again by Docker, at most a minute later.

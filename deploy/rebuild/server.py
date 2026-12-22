@@ -92,12 +92,12 @@ INSTALLED = "server/installed"
 QUIET = timedelta(minutes=30)  # a server that publishes does so each quarter hour
 # How long everything before the request to OVH may take. Most of it is the journal, and with a
 # backup that is a day's worth.
-CHECK_SECONDS = 1200.0
+CHECK_SECONDS = 300.0
 TASK_SECONDS = 1500.0
 # From the request to the first new pass: OVH's work, the first boot, the ledger's return and the
 # publisher's first pass, which alone may take 25 minutes (FIRST_PASS in deploy/deployer/deploy.py).
-# The workflow's job must have time for this and CHECK_SECONDS.
-WHOLE_SECONDS = 3120.0
+# The job must have time for this and CHECK_SECONDS, and no job here may take more than an hour.
+WHOLE_SECONDS = 3000.0
 UNFINISHED = ("todo", "doing", "paused", "blocked", "waitingAck")
 
 

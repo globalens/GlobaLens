@@ -83,7 +83,7 @@ jobs:
     # The attempt again: "Re-run failed jobs" keeps the answer of `ready`.
     if: needs.ready.outputs.go == 'true' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 80 # 20 for the checks, 52 for the server, and the steps around them
+    timeout-minutes: 60 # 5 for the checks, 50 for the server, and the steps around them
     environment:
       name: server
     permissions:

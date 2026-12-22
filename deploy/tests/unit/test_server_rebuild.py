@@ -541,7 +541,7 @@ def test_the_newest_main_is_asked_of_the_repository_itself(tmp_path: Path) -> No
         rebuild.commits(tmp_path / "run")
 
 
-@pytest.mark.parametrize("seconds", [700, 400])  # noticed in the journal, and after it
+@pytest.mark.parametrize("seconds", [200, 100])  # noticed in the journal, and after it
 def test_checks_that_take_too_long_end_the_run_before_the_server_is_touched(
     past: Published, capsys: pytest.CaptureFixture[str], seconds: int
 ) -> None:
@@ -552,10 +552,10 @@ def test_checks_that_take_too_long_end_the_run_before_the_server_is_touched(
         return get(Bucket, Key)
 
     past.world.public.get_object = slow
-    with pytest.raises(Stop, match="more than 20 minutes"):
+    with pytest.raises(Stop, match="more than 5 minutes"):
         past.world.server.rebuild()
     assert past.world.posts == [] and set(past.world.store.objects) == {"p1/x"}
-    assert ("pass 7 is public" in capsys.readouterr().out) is (seconds == 400)
+    assert ("pass 7 is public" in capsys.readouterr().out) is (seconds == 100)
 
 
 def test_the_job_has_time_for_the_checks_and_the_server() -> None:
