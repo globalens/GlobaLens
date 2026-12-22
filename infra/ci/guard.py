@@ -16,7 +16,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import Any
+from typing import Any, cast
 
 # docs/runbooks/README.md, step 1, makes these.
 RULES = {
@@ -47,8 +47,9 @@ def main_rule() -> list[str]:
     rules = ask("rules/branches/main?per_page=100")
     if not isinstance(rules, list):
         return [f"GitHub did not say how main is protected ({RULE_STEP})"]
-    found = {rule["type"] for rule in rules}
-    checks = {
+    rules = cast("list[dict[str, Any]]", rules)
+    found: set[str] = {rule["type"] for rule in rules}
+    checks: set[str] = {
         check["context"]
         for rule in rules
         if rule["type"] == "required_status_checks"
@@ -61,20 +62,20 @@ def main_rule() -> list[str]:
 
 
 def only_main(name: str) -> list[str]:
-    environment = ask(f"environments/{name}")
-    policy = (environment or {}).get("deployment_branch_policy") or {}
+    environment: dict[str, Any] = ask(f"environments/{name}") or {}
+    policy: dict[str, Any] = environment.get("deployment_branch_policy") or {}
     if policy.get("custom_branch_policies"):
-        listed = (ask(f"environments/{name}/deployment-branch-policies") or {}).get(
-            "branch_policies", []
-        )
+        answer: dict[str, Any] = ask(f"environments/{name}/deployment-branch-policies") or {}
+        listed: list[dict[str, str]] = answer.get("branch_policies", [])
         if [(item["name"], item.get("type", "branch")) for item in listed] == [("main", "branch")]:
             return []
     return [f"make the environment {name}, for the branch main only"]
 
 
 def asks_first(name: str) -> list[str]:
-    environment = ask(f"environments/{name}")
-    for rule in (environment or {}).get("protection_rules", []):
+    environment: dict[str, Any] = ask(f"environments/{name}") or {}
+    rules: list[dict[str, Any]] = environment.get("protection_rules", [])
+    for rule in rules:
         if rule["type"] == "required_reviewers" and rule.get("reviewers"):
             return []
     return [f"make the environment {name}, with the owner as a required reviewer"]

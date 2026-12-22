@@ -72,7 +72,8 @@ def test_an_environment_another_branch_can_reach_is_refused(
 
 
 def test_an_environment_that_asks_nobody_is_refused(tmp_path: Path) -> None:
-    for answer in (environment(reviewers=0), {"protection_rules": []}):
+    none: dict[str, Any] = {"protection_rules": []}
+    for answer in (environment(reviewers=0), none):
         (line,) = ask(tmp_path, GOOD | {"environments/e": answer}, "asks:e")
         assert "required reviewer" in line
 
