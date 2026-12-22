@@ -15,6 +15,7 @@ import pytest
 from gdelt import Stream, parse_gkg
 from worker import dataplane, lake, manifest, shards
 from worker.dataplane import Interval, Plan, Put
+from worker.ledger.keys import display_key as keys_display
 from worker.ledger.keys import lake_keys
 from worker.stamps import format_stamp
 from worker.store import MemoryStore
@@ -495,3 +496,69 @@ def test_a_pass_that_died_gives_the_next_one_only_what_was_not_stored() -> None:
         again = [p.key for p in plane.plan(seq=2, now=at, ready=ready, published=[]).puts]
         assert set(whole[died_at:-1]) <= set(again)
         assert not set(whole[:died_at]) & set(again)
+
+
+# --- A damaged lake file ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("harm", ["facts gone", "display gone", "cut short", "another file's"])
+def test_an_interval_whose_lake_files_cannot_be_used_is_named(harm: str) -> None:
+    ledger = Ledger()
+    stamp = HOUR - Q
+    ready = both(ledger, stamp)
+    facts, display = ready[1].parquet_key, keys_display(ready[1].parquet_key)
+    objects = ledger.store.objects
+    if harm == "facts gone":
+        del objects[facts]
+    elif harm == "display gone":
+        del objects[display]
+    elif harm == "cut short":
+        objects[facts] = objects[facts][:-20]
+    else:  # it opens and it parses: only its name says that it is wrong
+        objects[display] = objects[keys_display(ready[0].parquet_key)]
+    with pytest.raises(dataplane.Damaged) as found:
+        plane_for(ledger).plan(seq=1, now=HOUR, ready=ready, published=[])
+    assert found.value.interval == ready[1]
+    assert found.value.reason in {
+        "a lake file is missing",
+        "the lake files are not the bytes that were written",
+    }
+
+
+def test_lake_files_this_release_cannot_read_are_named_too() -> None:
+    ledger = Ledger()
+    good = ledger.load(Stream.ENGLISH, HOUR - Q)
+    facts, display = b"not parquet", b"nor this"
+    facts_key, display_key = lake_keys(good.stream, good.stamp, facts, display)
+    ledger.store.objects.update({facts_key: facts, display_key: display})
+    odd = Interval(good.stream, good.stamp, facts_key, good.listed_at)
+    with pytest.raises(dataplane.Damaged, match="cannot be read: ArrowInvalid") as found:
+        plane_for(ledger).plan(seq=1, now=HOUR, ready=[odd], published=[])
+    assert found.value.interval == odd
+
+
+@pytest.mark.parametrize("error", [OSError("out of reach"), MemoryError()])
+def test_trouble_that_is_not_the_files_is_not_blamed_on_it(error: Exception) -> None:
+    ledger = Ledger()
+    ready = both(ledger, HOUR - Q)
+
+    def read(_: str) -> tuple[bytes, bytes]:
+        raise error
+
+    with pytest.raises(type(error)):
+        dataplane.DataPlane(read).plan(seq=1, now=HOUR, ready=ready, published=[])
+
+
+def test_a_pass_is_due_when_an_interval_comes_back() -> None:
+    ledger = Ledger()
+    plane = plane_for(ledger)
+    now = HOUR + timedelta(minutes=20)
+    run(ledger, plane, [*both(ledger, HOUR), *both(ledger, HOUR + Q)], 1, now)
+    whole = ledger.published()
+    assert not plane.due(now, [], whole)
+    assert not plane.due(now, [], whole[1:]), "one that goes aside is left out by the next pass"
+    plan = plane.plan(seq=2, now=now, ready=[], published=whole[1:])
+    write(ledger.store, plan)
+    plane.committed(plan)
+    assert not plane.due(now, [], whole[1:])
+    assert plane.due(now, [], whole)

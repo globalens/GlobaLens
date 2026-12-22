@@ -769,6 +769,47 @@ def test_a_publisher_whose_passes_all_fail_still_reports_the_stopped_streams(
     assert "stuck on this node" in failure and "translated" in failure
 
 
+@pytest.mark.parametrize("damage", ["missing", "cut short"])
+def test_one_damaged_file_does_not_stop_the_process_from_publishing_the_rest(
+    connect: Callable[[], Connection], world: World, row: ReadRow, damage: str
+) -> None:
+    """It used to raise in every pass, each 30 seconds after the last, and publish nothing."""
+    stamp = newest_stamp()
+    for n in range(3):
+        for stream in Stream:
+            world.load(stream, stamp - n * Q, at=stamp)
+    bad = row(TR, stamp - Q)["parquet_key"]
+    if damage == "missing":
+        del world.store.objects[bad]
+    else:
+        world.store.objects[bad] = world.store.objects[bad][:-20]
+    pings = serve_until_idle(connect(), world)
+    states = {(s, n): row(s, stamp - n * Q)["state"] for s in Stream for n in range(3)}
+    assert states.pop((TR, 1)) == "loaded"
+    assert set(states.values()) == {"published"}
+    assert len(dataplane.cold_start(world.store.get).intervals) == 5
+    assert pings == [("https://hc.test/x", None)]
+
+
+def test_a_file_whose_repair_keeps_failing_is_reported_once_and_the_check_stays_green(
+    connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(freshness, "SETTLE", 0.0)
+    stamp = newest_stamp()
+    for n in range(2):
+        for stream in Stream:
+            world.load(stream, stamp - n * Q, at=stamp)
+    world.admin.execute(
+        "update ingest.interval set aside_at = now() - interval '61 minutes',"
+        " aside_reason = 'the zip cannot be opened'"
+        " where (stream, stamp) = ('english', %s)",
+        (stamp - Q,),
+    )
+    ((_, failure),) = serve_until_idle(connect(), world)
+    assert failure is not None and "english" in failure
+    assert "the zip cannot be opened" in failure and "everything else is published" in failure
+
+
 def test_the_process_stops_when_another_publisher_overtakes_it(
     connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

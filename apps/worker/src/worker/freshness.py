@@ -12,6 +12,11 @@ or stopped). A publisher that has died, or that cannot reach its database, sends
 the check's own timer raises the alarm. docs/runbooks/ingest-stalled.md has the check's settings
 and what to do.
 
+It also reports a damaged file that is still set aside after ASIDE_OVERDUE, because then the
+automatic repair is not working (docs/adr/0040-damaged-files-are-set-aside.md). It says so once
+per file, as one failure followed by the usual successes. A check that stayed red for one missing
+quarter hour would hide a stream that stops.
+
 Age is measured from the file's stamp, not from when it was published: after an outage the
 publisher works through old files, and those are not news.
 """
@@ -21,7 +26,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, LiteralString
 
@@ -30,11 +35,14 @@ from gdelt import Stream
 from worker.ledger.fence import Connection
 
 __all__ = [
+    "ASIDE_OVERDUE",
     "PING_EVERY",
     "SETTLE",
     "STALE_AFTER",
     "Freshness",
+    "Overdue",
     "Watch",
+    "overdue",
     "ping",
     "read",
 ]
@@ -56,6 +64,10 @@ SETTLE = 600.0
 catching up. It stays silent instead, and a process that keeps restarting is silent for good,
 which the check's own timer notices."""
 
+ASIDE_OVERDUE = timedelta(hours=1)
+"""How long a file may be set aside before a person is told. By then the repair has been tried
+about seven times."""
+
 PING_SECONDS = 10.0
 
 Opener = Callable[..., Any]
@@ -66,7 +78,7 @@ _NEWEST: LiteralString = """
 select s.stream,
        now(),
        (select i.stamp from ingest.interval i
-         where i.stream = s.stream and i.state = 'published'
+         where i.stream = s.stream and i.state = 'published' and i.aside_at is null
          order by i.stamp desc limit 1),
        (select i.stamp from ingest.interval i
          where i.stream = s.stream
@@ -74,6 +86,28 @@ select s.stream,
   from unnest(enum_range(null::ingest.stream)) as s(stream)
  order by s.stream
 """
+
+# Only files a visitor would still miss: older ones have left the public window.
+_OVERDUE: LiteralString = """
+select stream, stamp, aside_reason from ingest.interval
+ where aside_at <= now() - %s and stamp >= now() - interval '1 day'
+ order by stamp, stream
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Overdue:
+    """A file that is still set aside after ASIDE_OVERDUE."""
+
+    stream: Stream
+    stamp: datetime
+    reason: str = field(compare=False)  # it can change from one try to the next
+
+    def describe(self) -> str:
+        return (
+            f"{self.stream.value}: the file of {_utc(self.stamp)} is damaged and its repair"
+            f" fails: {self.reason}; everything else is published"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +153,12 @@ def read(conn: Connection) -> list[Freshness]:
     ]
 
 
+def overdue(conn: Connection) -> list[Overdue]:
+    """The files whose repair is taking too long."""
+    rows = conn.execute(_OVERDUE, (ASIDE_OVERDUE,)).fetchall()
+    return [Overdue(Stream(row[0]), row[1], row[2]) for row in rows]
+
+
 def ping(url: str | None, failure: str | None = None, *, opener: Opener | None = None) -> bool:
     """Tell the check that all is well, or, with `failure`, that it is not. Does nothing without
     a URL. Never raises: a failed ping must not stop publishing, and the next turn tries again.
@@ -157,23 +197,26 @@ class Watch:
         # Which streams were stale in the last report that got through, and when that was.
         self._sent: tuple[frozenset[Stream], float] | None = None
         self._logged: frozenset[Stream] = frozenset()
+        self._told: frozenset[Overdue] = frozenset()  # already reported, and still overdue
 
     def check(self, conn: Connection) -> None:
         """Read the ledger and report. An error in the read is logged; it never stops a pass."""
         try:
-            streams = read(conn)
+            streams, aside = read(conn), overdue(conn)
         except Exception:
             if conn.broken:
                 raise
             log.exception("could not read the streams' freshness")
             return
-        self.report(streams)
+        self.report(streams, aside)
 
-    def report(self, streams: Sequence[Freshness]) -> None:
+    def report(self, streams: Sequence[Freshness], aside: Sequence[Overdue] = ()) -> None:
         now = self._clock()
         late = [s for s in streams if s.stale]
         state = frozenset(s.stream for s in late)
-        if state and now - self._started < SETTLE:
+        self._told &= {*aside}
+        news = [file for file in aside if file not in self._told]
+        if (state or news) and now - self._started < SETTLE:
             return
         if state != self._logged:
             if state:
@@ -181,7 +224,8 @@ class Watch:
             else:
                 log.info("both streams are fresh again")
             self._logged = state
-        if self._sent and self._sent[0] == state and now - self._sent[1] < PING_EVERY:
+        if not news and self._sent and self._sent[0] == state and now - self._sent[1] < PING_EVERY:
             return
-        if self._pinger(self._url, "\n".join(s.describe() for s in late) or None):
+        if self._pinger(self._url, "\n".join(s.describe() for s in [*late, *news]) or None):
             self._sent = (state, now)
+            self._told |= {*news}

@@ -31,6 +31,7 @@ The last test removes the pass-number fence from the commit and runs the same hi
 must find a violation: a property test that cannot fail proves nothing.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -57,7 +58,9 @@ from hypothesis.stateful import (
 from psycopg.rows import dict_row
 from worker import dataplane, lake, manifest
 from worker.dataplane import NOW_KEY, DataPlane
-from worker.ledger import keys, publish
+from worker.feed import FetchError
+from worker.ledger import aside, keys, publish
+from worker.ledger.aside import Mended, Step
 from worker.ledger.publish import At, Outcome, Point, Result
 from worker.store import ConditionalWrite, MemoryStore
 
@@ -109,7 +112,7 @@ class Store(MemoryStore):
     def put(self, key: str, data: bytes) -> None:
         if self.refuse:
             raise OSError("the store is out of reach")
-        if key != NOW_KEY:
+        if key.startswith("cdn/") and key != NOW_KEY:
             if not dataplane.is_content_key(key, data):
                 raise Violation(f"{key} is not the hash of its bytes")
             if key in self.objects and self.objects[key] != data:
@@ -130,21 +133,45 @@ class Publisher:
     at: At | None = None
 
 
+@dataclass(frozen=True)
+class File:
+    """One GDELT file, and the lake files it gives."""
+
+    url: str
+    zip: bytes
+    facts_key: str
+    facts: bytes
+    display_key: str
+    display: bytes
+
+
 @dataclass
 class Env:
     admin: Connection
     connect: Callable[[], Connection]
     gkg_file: Build
-    lake_files: dict[Key, tuple[str, bytes, str, bytes]] = field(default_factory=dict[Any, Any])
+    zipped: Build
+    mender: Connection  # the worker that repairs; each of its statements is a transaction
+    files: dict[Key, File] = field(default_factory=dict[Key, File])
     tally: Counter[str] = field(default_factory=Counter[str])
 
-    def lake(self, stream: Stream, stamp: datetime) -> tuple[str, bytes, str, bytes]:
-        if (stream, stamp) not in self.lake_files:
-            parsed = parse_gkg(self.gkg_file(stream, stamp, 3))
+    def file(self, stream: Stream, stamp: datetime) -> File:
+        if (stream, stamp) not in self.files:
+            text = self.gkg_file(stream, stamp, 3)
+            parsed = parse_gkg(text)
             facts, display = lake.build(parsed.rows, parsed.stats)
             facts_key, display_key = keys.lake_keys(stream, stamp, facts, display)
-            self.lake_files[(stream, stamp)] = (facts_key, facts, display_key, display)
-        return self.lake_files[(stream, stamp)]
+            url = f"https://gdelt.test/{stream.value}/{stamp:%H%M}"
+            self.files[(stream, stamp)] = File(
+                url, self.zipped(text), facts_key, facts, display_key, display
+            )
+        return self.files[(stream, stamp)]
+
+    def fetch(self, url: str) -> bytes:
+        for file in self.files.values():
+            if file.url == url:
+                return file.zip
+        raise FetchError("HTTP 404")
 
 
 class Histories(RuleBasedStateMachine):
@@ -165,6 +192,11 @@ class Histories(RuleBasedStateMachine):
         ] = {}  # what the successful commits published, and with what seq
         self.highest_now = 0
         self.failed = False
+        self.harmed = False  # a lake file was damaged in this history
+        # What need not be reachable, although it is published: rows set aside, and rows repaired
+        # and not yet shown again. The value is the newest pass when the repair landed.
+        self.absent: dict[Key, int | None] = {}
+        self.repair: Generator[Step, None, Mended] | None = None
 
     # --- helpers --------------------------------------------------------------------------
 
@@ -236,14 +268,30 @@ class Histories(RuleBasedStateMachine):
             return
         except StopIteration as done:
             result: Result = done.value
+        except publish.TooManyAside:
+            publisher.steps = None
+            publisher.at = None
+            self.env.tally["passes past the limit"] += 1
+            return
         except Violation:
             self.failed = True
             raise
         publisher.steps = None
         publisher.at = None
         self.env.tally[f"passes {result.outcome}"] += 1
+        if result.outcome is Outcome.SET_ASIDE:
+            self.check(
+                result.seq == self.newest_pass(),
+                f"pass {result.seq} set a file aside: it was not the newest",
+            )
+            self.note_aside()
         if committing:
             self.judge(result, before)
+
+    def note_aside(self) -> None:
+        for key, row in self.rows().items():
+            if row["aside_at"] is not None:
+                self.absent[key] = None
 
     @precondition(lambda self: any(p is not None for p in self.slots))
     @rule(slot=SOME_SLOT)
@@ -272,8 +320,10 @@ class Histories(RuleBasedStateMachine):
         hourly = sum(count for kind, count in counts.items() if kind.startswith("hour-"))
         if not result.published:
             hourly += counts.get("manifest", 0) + counts.get("now", 0)
-        self.check(counts.get("hour-index", 0) <= 1, "a cut rebuilt two source hours")
-        self.check(hourly <= 65, "the hourly allocation exceeded 65 writes")
+        # An hour that loses or regains a damaged file is rebuilt, whatever the cut.
+        if not self.harmed:
+            self.check(counts.get("hour-index", 0) <= 1, "a cut rebuilt two source hours")
+            self.check(hourly <= 65, "the hourly allocation exceeded 65 writes")
         # 5c: a commit lands only from the newest pass.
         newest = self.newest_pass()
         self.check(
@@ -284,6 +334,10 @@ class Histories(RuleBasedStateMachine):
             key = (interval.stream, interval.stamp)
             self.check(key not in self.committed, f"{key} was published twice")
             self.committed[key] = result.seq
+        # A pass reads the ledger after it takes its number, so it shows every earlier repair.
+        for key, repaired in [*self.absent.items()]:
+            if repaired is not None and repaired < result.seq:
+                del self.absent[key]
         self.env.tally["commits"] += 1
         self.env.tally["intervals published"] += len(result.published)
 
@@ -308,16 +362,25 @@ class Histories(RuleBasedStateMachine):
         key = (stream, STAMPS[index])
         if key in self.loaded or key in self.finished:
             return
-        facts_key, facts, display_key, display = self.env.lake(*key)
-        self.store.objects[facts_key] = facts
-        self.store.objects[display_key] = display
+        file = self.env.file(*key)
+        self.store.objects[file.facts_key] = file.facts
+        self.store.objects[file.display_key] = file.display
         self.env.admin.execute(
             """
             insert into ingest.interval
               (stream, stamp, url, size, md5, state, listed_at, loaded_at, parquet_key, rows)
-            values (%s::ingest.stream, %s, 'https://gdelt.test/x', 1, 'x', 'loaded', %s, %s, %s, 3)
+            values (%s::ingest.stream, %s, %s, %s, %s, 'loaded', %s, %s, %s, 3)
             """,
-            (stream.value, key[1], key[1] - timedelta(minutes=9), self.now, facts_key),
+            (
+                stream.value,
+                key[1],
+                file.url,
+                len(file.zip),
+                hashlib.md5(file.zip, usedforsecurity=False).hexdigest(),
+                key[1] - timedelta(minutes=9),
+                self.now,
+                file.facts_key,
+            ),
         )
         self.loaded.add(key)
 
@@ -444,6 +507,55 @@ class Histories(RuleBasedStateMachine):
         finally:
             self.store.refuse = False
 
+    @precondition(lambda self: bool(self.loaded))
+    @rule(pick=st.integers(0, 11), how=st.sampled_from(["facts", "display", "short"]))
+    def damage(self, pick: int, how: str) -> None:
+        """The store loses or damages a lake file, of a new interval or of a published one."""
+        key = sorted(self.loaded)[pick % len(self.loaded)]
+        file = self.env.file(*key)
+        if how == "short":
+            self.store.objects[file.facts_key] = file.facts[:-9]
+        else:
+            self.store.objects.pop(file.facts_key if how == "facts" else file.display_key, None)
+        self.harmed = True
+        self.env.tally["files damaged"] += 1
+
+    def mend_one_step(self) -> Mended | None:
+        if self.repair is None:
+            self.repair = aside.mend(self.env.mender, self.store, self.env.fetch, clock=self.clock)
+        try:
+            next(self.repair)
+            return None
+        except StopIteration as done:
+            outcome: Mended = done.value
+        self.repair = None
+        self.env.tally[f"repairs {outcome}"] += 1
+        if outcome is Mended.RESTORED:
+            newest = self.newest_pass()
+            for key, row in self.rows().items():
+                if row["aside_at"] is None and self.absent.get(key, 0) is None:
+                    self.absent[key] = newest
+        return outcome
+
+    @precondition(lambda self: self.harmed)
+    @rule()
+    def mend(self) -> None:
+        """A worker takes the next step of a repair, or starts one."""
+        self.mend_one_step()
+
+    @precondition(lambda self: self.harmed)
+    @rule()
+    def mend_to_the_end(self) -> None:
+        while self.mend_one_step() is None:
+            pass
+
+    @precondition(lambda self: self.repair is not None)
+    @rule()
+    def abandon_a_repair(self) -> None:
+        """The worker dies in the middle of it. Its lease runs out."""
+        self.repair = None
+        self.env.tally["repairs abandoned"] += 1
+
     # --- after every step -----------------------------------------------------------------
 
     @invariant()
@@ -482,7 +594,7 @@ class Histories(RuleBasedStateMachine):
             self.check(False, f"now.json reaches a missing object: {missing}")
             return
         start = dataplane.window_start(cold.now.written_at)
-        shown = {k for k in self.committed if k[1] >= start}
+        shown = {k for k in self.committed if k[1] >= start} - set(self.absent)
         self.check(
             shown <= cold.intervals,
             f"published and not reachable: {sorted(shown - cold.intervals)}",
@@ -495,7 +607,7 @@ class Histories(RuleBasedStateMachine):
     # --- at the end -----------------------------------------------------------------------
 
     def finish_cleanly(self, publisher: Publisher) -> None:
-        for _ in range(12):
+        for _ in range(40):
             publisher.steps = None
             publisher.at = None
             self.advance(0)
@@ -504,7 +616,11 @@ class Histories(RuleBasedStateMachine):
             self.now_json_never_goes_back()
             self.published_stays_published()
             self.now_json_reaches_what_is_published()
-            if not publish.ready(publisher.conn, now=self.now):
+            mended = 0
+            while self.harmed and self.mend_one_step() is not Mended.IDLE:
+                mended += 1
+            aside_now = any(r["aside_at"] is not None for r in self.rows().values())
+            if not mended and not aside_now and not publish.ready(publisher.conn, now=self.now):
                 break
             self.now += timedelta(minutes=1)
         loaded = {k for k, r in self.rows().items() if r["state"] == "loaded"}
@@ -512,6 +628,7 @@ class Histories(RuleBasedStateMachine):
         self.check(
             set(self.committed) == self.loaded, "not every loaded interval was published once"
         )
+        self.check(not self.absent, f"repaired and not shown again: {sorted(self.absent)}")
 
         # The data plane is a function of the ledger: from the final ledger, a fresh publisher
         # writes the same pass manifest and the same now.json, byte for byte.
@@ -558,8 +675,10 @@ def quiet() -> Iterator[None]:
 
 
 @pytest.fixture
-def env(admin: Connection, connect: Callable[[], Connection], gkg_file: Build) -> Env:
-    return Env(admin=admin, connect=connect, gkg_file=gkg_file)
+def env(
+    admin: Connection, connect: Callable[[], Connection], gkg_file: Build, zipped: Build
+) -> Env:
+    return Env(admin=admin, connect=connect, gkg_file=gkg_file, zipped=zipped, mender=connect())
 
 
 def _is_invariant(line: str) -> bool:
@@ -598,6 +717,9 @@ def test_the_histories_keep_every_invariant(env: Env, capsys: pytest.CaptureFixt
     assert tally["second publishers refused"] > 0
     assert tally["rogue publishers"] > 0
     assert tally["cuts passed"] > 0
+    assert tally["passes set aside"] > 0
+    assert tally["repairs restored"] > 0
+    assert tally["repairs abandoned"] > 0
 
 
 def test_without_the_fence_the_same_histories_find_a_violation(

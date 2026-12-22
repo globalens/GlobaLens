@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 from gdelt import Stream
 
 from worker import shards
-from worker.ledger.keys import display_key
+from worker.ledger.keys import display_key, holds
 from worker.manifest import (
     Hour,
     HourManifest,
@@ -57,10 +57,12 @@ __all__ = [
     "NOW_KEY",
     "WINDOW",
     "ColdStart",
+    "Damaged",
     "DataPlane",
     "Interval",
     "Plan",
     "Put",
+    "Unusable",
     "cold_start",
     "cut_of",
     "floor_hour",
@@ -132,14 +134,21 @@ def _public(key: str) -> str:
     return key.removeprefix("cdn/")
 
 
+class Unusable(Exception):
+    """Lake files that are missing, or are not the bytes their key was made from."""
+
+
 def lake_reader(get: Callable[[str], bytes | None]) -> ReadLake:
-    """Reads an interval's two lake files from an object store."""
+    """Reads an interval's two lake files from an object store. A store that cannot be reached
+    raises its own error: that says nothing about the file."""
 
     def read(parquet_key: str) -> tuple[bytes, bytes]:
         facts = get(parquet_key)
         display = get(display_key(parquet_key))
         if facts is None or display is None:
-            raise LookupError(f"the lake files of {parquet_key} are not in the store")
+            raise Unusable("a lake file is missing")
+        if not holds(parquet_key, facts, display):
+            raise Unusable("the lake files are not the bytes that were written")
         return facts, display
 
     return read
@@ -160,6 +169,16 @@ class Interval:
     compacted: bool = True
 
 
+class Damaged(Exception):
+    """One interval's lake files cannot be used, so no pass can include it. `reason` holds no
+    text from the file."""
+
+    def __init__(self, interval: Interval, reason: str) -> None:
+        super().__init__(f"{interval.stream.value} {interval.stamp:%Y-%m-%d %H:%M}: {reason}")
+        self.interval = interval
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class Put:
     """One object to write: its key (with the bucket), its bytes, and its class in the write
@@ -168,6 +187,10 @@ class Put:
     key: str
     data: bytes
     kind: str
+
+
+Shown = tuple[Stream, datetime, str]
+"""An interval in the window and the lake files it was built from."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +204,7 @@ class Plan:
     cut: datetime
     open: tuple[Unit, ...]
     hours: tuple[Hour, ...]
+    shown: frozenset[Shown] = frozenset()  # every interval in the window
     puts: tuple[Put, ...] = ()  # from `DataPlane.plan` only: a pass never holds them all
 
 
@@ -259,6 +283,7 @@ class DataPlane:
         self._built: dict[tuple[object, ...], _Built] = {}
         self._written: set[str] = set()
         self._last_cut: datetime | None = None
+        self._shown: frozenset[Shown] = frozenset()
         self._legacy: _LegacySnapshot | None = None
 
         self._translations = Catalogue()
@@ -281,19 +306,22 @@ class DataPlane:
             self._legacy = _LegacySnapshot(*record, get, since)
 
     def due(self, now: datetime, ready: Sequence[Interval], published: Sequence[Interval]) -> bool:
-        """True when a pass has something to write: intervals are ready, or a cut has passed
-        since the last pass and the window holds something."""
+        """True when a pass has something to write: intervals are ready, or the window holds
+        something and a cut has passed since the last pass, or holds an interval that pass did
+        not show, because it was set aside then and is repaired now."""
         if ready:
             return True
         start = window_start(now)
-        return (self._translations_changed or cut_of(now) != self._last_cut) and any(
-            i.stamp >= start for i in published
+        window = {(i.stream, i.stamp, i.parquet_key) for i in published if i.stamp >= start}
+        return bool(window) and (
+            self._translations_changed or cut_of(now) != self._last_cut or not window <= self._shown
         )
 
     def committed(self, plan: Plan) -> None:
         """The pass that wrote `plan` has committed: everything it names exists."""
         self._written = set(plan.named)
         self._last_cut = plan.cut
+        self._shown = plan.shown
         self._translations_changed = False
 
     def plan(
@@ -330,7 +358,8 @@ class DataPlane:
         published: Sequence[Interval],
     ) -> Generator[Put, None, Plan]:
         """The objects of pass `seq` at time `now`, one at a time, and then its `now.json`. The
-        caller must have stored an object before it takes the next."""
+        caller must have stored an object before it takes the next. Raises Damaged for the first
+        interval whose lake files cannot be used."""
         cut = cut_of(now)
         top = floor_hour(cut)
         start = top - WINDOW
@@ -433,13 +462,25 @@ class DataPlane:
             cut=cut,
             open=unit_entries,
             hours=hours,
+            shown=frozenset(
+                (i.stream, i.stamp, i.parquet_key) for i in [*published, *ready] if i.stamp >= start
+            ),
         )
 
     def _articles(self, intervals: Iterable[Interval]) -> list[shards.Article]:
         articles: list[shards.Article] = []
         for interval in sorted(intervals, key=lambda i: (i.stamp, _STREAMS.index(i.stream))):
-            facts, display = self.read_lake(interval.parquet_key)
-            articles += shards.read_articles(interval.stream, interval.stamp, facts, display)
+            try:
+                facts, display = self.read_lake(interval.parquet_key)
+            except Unusable as error:
+                raise Damaged(interval, str(error)) from None
+            try:
+                articles += shards.read_articles(interval.stream, interval.stamp, facts, display)
+            except MemoryError:
+                raise  # that is this process, not the file
+            except Exception as error:
+                reason = f"the lake files cannot be read: {type(error).__name__}"
+                raise Damaged(interval, reason) from error
         return articles
 
     def _objects(

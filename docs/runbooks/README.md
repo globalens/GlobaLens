@@ -9,3 +9,4 @@ a pull request that CI deploys, reboot it in the provider's control panel, or re
 | Alarm or symptom | Page |
 |---|---|
 | Healthchecks.io says the **feed** check is down | [Ingest stalled](ingest-stalled.md) |
+| The **feed** check says that a file is damaged and its repair fails, or `/stats` counts damaged files | [Damaged file](damaged-file.md) |

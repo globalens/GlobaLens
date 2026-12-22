@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from gdelt import Stream
 from worker import freshness
-from worker.freshness import PING_EVERY, SETTLE, Freshness, Watch
+from worker.freshness import PING_EVERY, SETTLE, Freshness, Overdue, Watch
 
 SECRET = "https://hc-ping.test/0f1e2d3c-secret-uuid"
 
@@ -224,3 +224,49 @@ def test_the_state_is_logged_once_even_without_an_address(
         for ages in ({"english": 51}, {"english": 52}, {}, {}):
             watch.report(fresh(START, **ages))
     assert [r.levelname for r in caplog.records] == ["ERROR", "INFO"]
+
+
+# --- A damaged file that cannot be repaired --------------------------------------------------
+
+
+def test_a_file_that_stays_aside_is_told_once_and_does_not_hold_the_check_down() -> None:
+    sent = Sent()
+    watch = sent.watch()
+    stuck = Overdue(EN, START, "the zip cannot be opened")
+    for tick in range(120):  # an hour of turns
+        sent.now = SETTLE + tick * 30.0
+        # The reason may change from one try to the next: it is still the same file.
+        watch.report(fresh(START), [Overdue(EN, START, f"try {tick}")] if tick else [stuck])
+    told = [(at, text) for at, text in sent.sent if text]
+    assert [at for at, _ in told] == [SETTLE]
+    assert told[0][1] is not None and "the zip cannot be opened" in told[0][1]
+    assert sent.sent[1] == (SETTLE + PING_EVERY, None), "green again at the next report"
+    # A second file is news.
+    watch.report(fresh(START), [stuck, Overdue(TR, START, "HTTP 404")])
+    assert sent.sent[-1][1] is not None
+    assert "translated" in sent.sent[-1][1] and "english" not in sent.sent[-1][1]
+
+
+def test_a_stuck_file_is_told_again_when_the_report_did_not_get_through() -> None:
+    sent = Sent()
+    watch = sent.watch()
+    stuck = [Overdue(EN, START, "HTTP 404")]
+    watch.report(fresh(START), stuck)
+    assert sent.sent == [], "a publisher that has just started may only be catching up"
+    sent.now, sent.up = SETTLE, False
+    watch.report(fresh(START), stuck)
+    sent.now, sent.up = SETTLE + 30, True
+    watch.report(fresh(START), stuck)
+    watch.report(fresh(START), stuck)
+    assert [at for at, text in sent.sent if text] == [SETTLE, SETTLE + 30]
+
+
+def test_a_stream_that_stops_is_reported_even_while_a_file_is_stuck() -> None:
+    sent = Sent()
+    watch = sent.watch()
+    stuck = [Overdue(TR, START, "HTTP 404")]
+    sent.now = SETTLE
+    watch.report(fresh(START), stuck)
+    sent.now += 30
+    watch.report(fresh(START, english=55), stuck)
+    assert sent.sent[-1][1] is not None and "english: the newest" in sent.sent[-1][1]

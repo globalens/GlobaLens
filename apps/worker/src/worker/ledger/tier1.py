@@ -22,6 +22,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from gdelt import ParseStats, parse_gkg
 
@@ -39,6 +40,7 @@ __all__ = [
     "Outcome",
     "Point",
     "Unreadable",
+    "as_listed",
     "run_one",
     "too_broken",
     "unzip",
@@ -117,7 +119,16 @@ def _database_time() -> datetime | None:
     return None
 
 
-def _as_listed(held: Lease, data: bytes) -> bool:
+class Listed(Protocol):
+    """What the listing said of a file, as a lease carries it."""
+
+    @property
+    def size(self) -> int | None: ...
+    @property
+    def md5(self) -> str | None: ...
+
+
+def as_listed(held: Listed, data: bytes) -> bool:
     """True when `data` has the size and the MD5 that the listing gave for the file."""
     return (
         held.size is not None
@@ -196,7 +207,7 @@ def walk(
         except FetchError as error:
             return (yield from _put_off(conn, held, f"download failed: {error}", clock))
         yield At(Point.DOWNLOADED, held)
-        if held.overdue and not _as_listed(held, data):
+        if held.overdue and not as_listed(held, data):
             # The last try of a file that has failed for 7 days: do not store it again.
             return (yield from _put_off(conn, held, _MISMATCH, clock))
         raw_key = keys.raw_key(held.stream, held.stamp, data)
@@ -209,7 +220,7 @@ def walk(
     if state is State.FETCHED:
         if data is None and raw_key is not None:
             data = store.get(raw_key)  # a walk that died after its commit left it there
-        if data is None or not _as_listed(held, data):
+        if data is None or not as_listed(held, data):
             yield At(Point.COMMIT, held, State.FETCHED, State.LISTED)
             wait = backoff.delay(held.attempts)
             if not fence.release(conn, held, State.FETCHED, _MISMATCH, wait, now=clock()):

@@ -163,6 +163,15 @@ def test_stats_projection_rejects_unknown_data_and_invalid_counts_without_affect
     body["streams"]["english"]["observed_lag_n"] = 12
     with pytest.raises(ValueError, match="inconsistent"):
         delivery.Candidate.parse("stats", envelope)
+    body["streams"]["english"]["observed_lag_n"] = 2
+    body["set_aside"]["reason"] = "synthetic"
+    with pytest.raises(ValueError, match="unexpected"):
+        delivery.Candidate.parse("stats", envelope)
+    body["set_aside"] = {"now": -1, "repaired_7d": 0}
+    with pytest.raises(ValueError, match="invalid count"):
+        delivery.Candidate.parse("stats", envelope)
+    del body["set_aside"]  # a report from before damaged files were set aside
+    delivery.Candidate.parse("stats", envelope)
     assert client.objects == before
 
 

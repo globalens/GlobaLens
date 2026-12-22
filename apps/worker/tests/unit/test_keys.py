@@ -28,6 +28,13 @@ def test_the_two_lake_files_share_one_name_under_two_prefixes() -> None:
     assert re.fullmatch(r"dt=2026-11-20/translated-20261120013000-[0-9a-f]{32}\.parquet", name)
 
 
+def test_a_name_holds_only_the_two_files_it_was_made_from() -> None:
+    facts_key, _ = keys.lake_keys(Stream.ENGLISH, STAMP, b"F", b"D")
+    assert keys.holds(facts_key, b"F", b"D")
+    assert not keys.holds(facts_key, b"F", b"")
+    assert not keys.holds(facts_key, b"D", b"F")
+
+
 def test_the_name_is_a_hash_of_both_files() -> None:
     inner = hashlib.sha256(
         b"facts" + hashlib.sha256(b"F").digest() + b"display" + hashlib.sha256(b"D").digest()

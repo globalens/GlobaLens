@@ -25,7 +25,8 @@ Two mechanisms carry it:
 | `keys.py` | Object keys derived from content |
 | `backoff.py` | How long a failed file waits |
 | `tier1.py` | `walk`: one lease taking one file through fetch, verify and load |
-| `publish.py` | The publisher: its lock, its pass number, the ready rule, `run_pass`, and the commit that names the pass |
+| `publish.py` | The publisher: its lock, its pass number, the ready rule, `run_pass`, the commit that names the pass, and `set_aside` |
+| `aside.py` | `mend`: one lease rebuilding the lake files of one file that was set aside |
 
 Outside this folder, and not part of the kernel: `worker/poller.py` (enqueues files),
 `worker/feed.py` (GDELT's listings, HTTP), `worker/lake.py` (the Parquet bytes),
@@ -54,6 +55,10 @@ stateDiagram-v2
 `loaded`, `gap` and `dead` end tier 1: the lease statement never picks them. `loaded →
 published` is the publisher's (`publish.py`, below), and nothing moves a row out of
 `published`.
+
+A `loaded` or `published` row can also be **set aside** (`aside_at` is not null; a check constraint
+allows it in those two states only). That is a mark beside the state, not a state: the row goes on
+from where it was when the mark is cleared.
 
 | Transition | Done first, outside the database | Written by the commit |
 |---|---|---|
@@ -143,6 +148,9 @@ of such rows; nothing merges them, because that would be a write that depends on
   files (32 hex characters of it). So a change to either file renames both.
 - **One column names two objects.** `parquet_key` stores the facts key. `keys.display_key` turns
   it into the display key. No schema change was needed.
+- **The name also proves the content.** `keys.holds` computes the hash again from the bytes that
+  were read. A file that was cut short, swapped or emptied is caught by its name, before Parquet
+  gets to misread it.
 
 ## `backoff.py`
 
@@ -289,13 +297,11 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
   of an existing v1 pointer, manifest references and SQL rows needs no migration. Reverting
   reopens the delayed-write risk.
 
-- **One unreadable lake file stops publishing.** The plan is built after the pass has taken its
-  number, from the lake files of every ready interval. If one is missing, damaged or of another
-  schema version, the pass raises, the process logs it and tries again 30 seconds later, and
-  every try burns a number. Nothing is published until someone looks; the dead-man ping stops
-  with the commits, so Healthchecks.io pages after its 60-minute grace. A per-interval way to set
-  one file aside, as tier 1's `dead` does, is not built. No row the parser kept can do this:
-  `worker/shards.py`'s `read_articles` turns every such row into an article.
+- **A file that no source has any more stays out.** A damaged file is set aside and rebuilt
+  (`aside.py`, below). If its stored zip is damaged too and GDELT no longer serves it, the repair is
+  tried every 6 hours for ever and the interval stays out of the site.
+- **More than eight damaged files stop publishing**, on purpose (`ASIDE_LIMIT`): that many at once
+  is a broken store or a broken release.
 - **Repeated failures can exhaust a write allowance.** A planned stamp costs at most 70
   healthy PUTs including raw and lake, and a scheduled compaction costs at most 63. These
   leave room for two additional attempts under the plan's 72 and 65. A lost response,
@@ -378,6 +384,10 @@ sets the stricter level on the connection and shows the fence still refusing.
    restarted publisher, which has the whole window to rebuild: one hour's rows and bytes are held
    at a time, never the day's. It also decides what a pass that dies here leaves in the planner:
    a key is remembered as written, and an hour as built, only after the store took the object.
+   If the lake files of an interval are missing, are not the bytes their name was made from, or
+   cannot be read, `passing` raises `Damaged` with that interval. The pass yields `DAMAGED`, calls
+   `set_aside` and ends as `SET_ASIDE`; its number is burned. The process starts the next pass at
+   once, and that one leaves the interval out. An error from the store itself is not caught here.
    Each object names only objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
    does not is refused before anything is written. An object already in the store is not PUT
    again: `exists` is a HEAD, a PUT is a Class A write.
@@ -396,6 +406,16 @@ has finished one way or another (`loaded`, `published`, `gap` or `dead`), or whe
 `READY_WAIT`, 15 minutes, since it loaded. Two loaded streams of one stamp are ready together and
 published as one unit; a late stream is published on its own in a later pass.
 
+**`set_aside`** marks one row, in a transaction shaped like the commit: READ COMMITTED, `SERIAL`,
+then one `update` that ends in `PUBLISH_WHERE`. So a pass that has been overtaken marks nothing. The
+statement also names the `parquet_key` the pass read, so a mark cannot land on lake files that have
+been replaced since. Then the order of numbers does the rest. A pass reads the ledger after it takes
+its number, and the mark is only made while no later number exists, so every later pass sees it.
+
+`ready` and `published` skip marked rows. `DataPlane.due` compares the window with what the last
+committed pass showed, so an interval that comes back makes a pass due, even with nothing newly
+loaded.
+
 **What a crash leaves**, at each place a pass can die:
 
 | Dies | `now.json` names | The intervals | The next pass |
@@ -408,6 +428,34 @@ published as one unit; a late stream is published on its own in a later pass.
 Everything a pass writes except `now.json` is stored under the hash of its bytes, and the same
 ledger gives the same bytes (`worker/dataplane.py`). So a repeated pass writes the same objects
 to the same keys, and a crashed pass's objects are garbage, not corruption.
+
+## `aside.py`
+
+`mend` is `walk`'s shape for one job: lease, effects, one fenced commit.
+
+1. **Lease.** The same statement as tier 1's, over rows with `aside_at` set. Tier 1 leases only
+   `listed`, `fetched` and `verified` rows and the mark is only allowed on `loaded` and `published`
+   ones, so no row can be under both leases.
+2. **The zip.** The stored one if it still has the listed size and MD5, otherwise a new download,
+   held to the same check.
+3. **Rebuild and PUT**, display first. Parsing and Parquet are deterministic, so the same release
+   writes the same bytes to the same key: the damaged object is replaced by what it should have
+   been. That is the one time an object under `lake/` is written over with other bytes. A newer
+   release may write other bytes, which go to a new key, and the commit stores that key.
+4. **Read back**, with the same check and the same reader as the publisher's. Without this step a
+   file that no release can read would go aside and come back for ever, and each round would cost a
+   pass.
+5. **Commit.** `restore` clears the mark; `put_off` stores the reason and the next try. Both end in
+   `REPAIR_WHERE`: the row, the token, and that it is still aside.
+
+A repair never touches `state`, `seq` or `published_at`. A published interval that was away for a
+while is still published once, under its first number.
+
+| Dies | What is left | Next |
+|---|---|---|
+| Before a PUT | the mark and a lease | after 5 minutes another worker starts again |
+| Between the PUTs, or before the commit | good objects, the mark and a lease | the same; the PUTs repeat with the same bytes |
+| After the commit | nothing | the next pass shows the interval |
 
 ## The questions of §7.8
 
@@ -490,6 +538,7 @@ the next pass.
 | `tests/pg/test_poller.py` | The poller against the database, with GDELT as a dict |
 | `tests/pg/test_histories.py` | The property test, below |
 | `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
+| `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.
@@ -518,7 +567,9 @@ It also checks that every lease went to the newest row that was ready.
 loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
 the hourly cut, starts publishers, steps their passes, holds a request after the newest-pass check or before SQL commit,
 kills publishers anywhere, between `now.json` and the commit included, and lets a PUT fail in a
-process that then goes on with what it remembers. Proper publishers take
+process that then goes on with what it remembers. It also loses and damages lake files, of new and
+of published intervals, and runs repairs step by step beside the publishers, some abandoned half
+way. Proper publishers take
 the lock, and a second one must be refused while the first lives. Rogue publishers skip the
 lock, as a bug or a second process with another key would: the pass number has to make them
 harmless. After every step it checks invariant 5 of the design note and what follows from it:
@@ -526,14 +577,15 @@ harmless. After every step it checks invariant 5 of the design note and what fol
 - 5a. `now.json`'s `seq` never goes down.
 - 5b. A published interval stays published, under the `seq` its commit gave it.
 - 5c. A commit succeeds only while its pass is the newest, and a commit that fails changes
-  nothing.
+  nothing. The same holds for setting a file aside.
 - 5d. Everything `now.json` reaches is in the store; every object was written after everything
   it names; every key is the hash of its bytes, and no key is given other bytes.
 - 5e. Every published interval in the window is reachable from `now.json` through two
-  manifests, and nothing that was never loaded is.
+  manifests, and nothing that was never loaded is. The exceptions are rows that are set aside, and
+  rows repaired so recently that no pass has committed since.
 - 5f. Every published interval names a pass that finished.
 
-At the end one clean publisher publishes everything, every loaded interval must be published
+At the end one clean publisher and one clean repairer finish everything: nothing is aside, every loaded interval must be published
 exactly once, and a fresh publisher given the final ledger must write the same pass manifest and
 the same `now.json`, byte for byte: the data plane is a function of the ledger.
 

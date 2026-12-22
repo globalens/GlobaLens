@@ -7,6 +7,7 @@ expand/contract: additive in the release that needs them, destructive one releas
 |---|---|
 | `migrations/0001_ingest.sql` | The ingest ledger (`ingest.interval`, `ingest.known_gap`, `ingest.publish_pass`) and `prov.source`: Phase 1's data model (`docs/design/p1.md` §5) |
 | `migrations/0002_provenance_review.sql` | Records the November source review on existing and fresh databases |
+| `migrations/0003_set_aside.sql` | Lets the publisher leave a damaged file out until it is rebuilt ([ADR-0040](../docs/adr/0040-damaged-files-are-set-aside.md)) |
 | `roles.sql` | Creates the roles `migrator`, `worker` and `readonly`. Not a migration: see below |
 | `Dockerfile` | The node's PostgreSQL 18 image (`server`) and the migration step's image (`migrate`), for `linux/amd64` and `linux/arm64` ([ADR-0014](../docs/adr/0014-node-images-and-stack.md)) |
 | `postgresql.conf` | The server's configuration, sized for the paid node's 1.2 GB memory line |
