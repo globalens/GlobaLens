@@ -1,7 +1,7 @@
 """The whole server path, once, in the order it happens: a bare Debian 13 machine is given the
 script that the provider runs after an installation, and from then on nobody touches it. It
 follows a lock on main: a first release, a second one, a third that is broken, a planned stop, a
-reboot, and the loss of its role.
+reboot, and the loss of its role. At last its disk is lost, and a new machine takes over.
 
 The machine is a container with systemd as its first process and its own Docker engine. Everything
 it runs is the real thing: firstboot.py, Docker's packages from Docker's own repository, the
@@ -195,9 +195,49 @@ def build_releases(folder: Path, main: Main, tag: str) -> None:
 
 @dataclass
 class Server:
-    name: str
-    world: str
+    tag: str
     main: Main
+    before: list[str] = field(default_factory=list[str])  # the ledger of the machine that is lost
+
+    def __post_init__(self) -> None:
+        self.name, self.world = f"{self.tag}-node", f"{self.tag}-world"
+
+    def create(self) -> None:
+        """A bare machine. /var/lib is a volume: Docker's layers and a swap file need a real file
+        system."""
+        run(
+            *("docker", "run", "--detach", "--name", self.name, "--network", self.tag),
+            *("--privileged", "--cgroupns", "private", "--tmpfs", "/run", "--tmpfs", "/tmp"),
+            *("--volume", f"{self.tag}:/var/lib", f"rehearsal/node:{self.tag}"),
+        )
+        wait_for("systemd is up", self.boot_finished, 120)
+        trusted = "/usr/local/share/ca-certificates/rehearsal.crt"
+        run("docker", "cp", str(self.main.folder / "cert.pem"), f"{self.name}:{trusted}")
+        self.sh("update-ca-certificates")
+
+    def destroy(self) -> None:
+        # The kernel is shared: swap that stays on would outlive the container and hold its file.
+        self.sh("swapoff", SWAP, check=False)
+        run("docker", "rm", "--force", "--volumes", self.name, check=False)
+        run("docker", "volume", "rm", self.tag, check=False)
+
+    def install(self, number: int) -> subprocess.CompletedProcess[str]:
+        """Run the script that rebuild.yml sends for this release, as OVH does."""
+        template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
+        program = (ROOT / "deploy/firstboot/firstboot.py").read_bytes()
+        firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
+        bundle = (self.main.folder / "bundle.json").read_bytes()
+        where = {"url": "https://public.test/bundle.json", "sha256": digest(bundle)}
+        token = b"glboot1." + base64.urlsafe_b64encode(json.dumps(where).encode())
+        source = self.main.sources[number]
+        pins = SourcePins(source, digest(template), digest(program), digest(firewall))
+        script = render_request(
+            "debian-13", ["debian-13"], pins, template, program, firewall, token, digest(token)
+        ).body()["postInstallScript"]
+        self.sh("sh", "-c", "umask 077; cat > /root/post-install", stdin=script)
+        done = self.sh("bash", "/root/post-install", timeout=1500)
+        assert token.decode() not in done.stdout + done.stderr
+        return done
 
     def sh(
         self, *command: str, stdin: str | None = None, check: bool = True, timeout: float = 900
@@ -272,8 +312,43 @@ class Server:
             run("docker", "exec", self.world, "python", "-c", program, url).stdout
         )
 
-    def offline(self, on: bool) -> None:
-        run("docker", "exec", self.world, *(("touch",) if on else ("rm",)), "/run/offline")
+    def switch(self, name: str, on: bool) -> None:
+        run("docker", "exec", self.world, *(("touch",) if on else ("rm",)), f"/run/{name}")
+
+    def objects(self) -> dict[str, str]:
+        """Everything in the buckets, with its hash."""
+        return json.loads(self.get("every-object"))
+
+    def files(self) -> list[str]:
+        """What the ledger says of every published file."""
+        return self.psql(
+            "select stream, stamp, seq, size, md5, rows, raw_key, parquet_key, listed_at,"
+            " loaded_at, published_at from ingest.interval where state = 'published'"
+            " order by stamp, stream"
+        ).splitlines()
+
+    def passes(self) -> list[str]:
+        """Every finished pass and what it made public."""
+        return self.psql(
+            "select seq, manifest_key from ingest.publish_pass where finished_at is not null"
+            " order by seq"
+        ).splitlines()
+
+    def may_be_erased(self) -> subprocess.CompletedProcess[str]:
+        """What rebuild.yml asks before it erases a server that has published."""
+        program = (
+            "import json\n"
+            "from deploy.rebuild.server import POINTER, from_environment\n"
+            "bundle = json.load(open('/fixture/bundle.json'))\n"
+            "names = ('OVH_APPLICATION_KEY', 'OVH_APPLICATION_SECRET', 'OVH_CONSUMER_KEY',"
+            " 'OVH_SERVICE', 'BUNDLE_KEY_ID', 'BUNDLE_KEY_SECRET')\n"
+            "env = dict.fromkeys(names, 'x') | bundle['settings']\n"
+            "env |= {f'NODE_{k.upper()}': v for k, v in bundle['secrets'].items()}\n"
+            "server = from_environment(env)\n"
+            "server.restorable(server.stored(POINTER))\n"
+        )
+        trust = ("--env", "AWS_CA_BUNDLE=/fixture/cert.pem")
+        return run("docker", "exec", *trust, self.world, "python", "-c", program, check=False)
 
     def boot_finished(self) -> bool:
         said = self.sh("systemctl", "is-system-running", check=False).stdout.strip()
@@ -299,7 +374,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     build_releases(folder, main, tag)
     run("docker", "build", "--quiet", "--tag", f"rehearsal/node:{tag}", "-",
         stdin=(HERE / "node.Dockerfile").read_text())  # fmt: skip
-    made = Server(f"{tag}-node", f"{tag}-world", main)
+    made = Server(tag, main)
     try:
         # A fixed range, so that the server's own engine cannot choose the same one for the stack.
         run("docker", "network", "create", "--subnet", "10.77.0.0/24", tag)
@@ -310,25 +385,14 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
             *("--volume", f"{ROOT / 'packages/gdelt/tests/golden'}:/golden:ro"),
             f"rehearsal/world:{tag}",
         )
-        # /var/lib is a volume: Docker's layers and a swap file need a real file system.
-        run(
-            *("docker", "run", "--detach", "--name", made.name, "--network", tag, "--privileged"),
-            *("--cgroupns", "private", "--tmpfs", "/run", "--tmpfs", "/tmp"),
-            *("--volume", f"{tag}:/var/lib", f"rehearsal/node:{tag}"),
-        )
-        wait_for("systemd is up", made.boot_finished, 120)
-        trusted = "/usr/local/share/ca-certificates/rehearsal.crt"
-        run("docker", "cp", str(folder / "cert.pem"), f"{made.name}:{trusted}")
-        made.sh("update-ca-certificates")
+        made.create()
         yield made
     finally:
         for unit in ("globalens-deploy", "globalens-reports", "globalens-firewall-check", "docker"):
             log = made.sh("journalctl", "--no-pager", "-n", "300", "-u", unit, check=False)
             print(f"--- {unit}\n{log.stdout}")
-        # The kernel is shared: swap that stays on would outlive the container and hold its file.
-        made.sh("swapoff", SWAP, check=False)
-        run("docker", "rm", "--force", "--volumes", made.name, made.world, check=False)
-        run("docker", "volume", "rm", tag, check=False)
+        made.destroy()
+        run("docker", "rm", "--force", "--volumes", made.world, check=False)
         run("docker", "network", "rm", tag, check=False)
         shutil.rmtree(folder / "registry", ignore_errors=True)
 
@@ -338,20 +402,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
 
 def test_the_first_boot_needs_nothing_but_the_script(server: Server) -> None:
     server.main.release(1)
-    template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
-    program = (ROOT / "deploy/firstboot/firstboot.py").read_bytes()
-    firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
-    bundle = server.main.folder / "bundle.json"
-    where = {"url": "https://public.test/bundle.json", "sha256": digest(bundle.read_bytes())}
-    token = b"glboot1." + base64.urlsafe_b64encode(json.dumps(where).encode())
-    pins = SourcePins(server.main.sources[1], digest(template), digest(program), digest(firewall))
-    script = render_request(
-        "debian-13", ["debian-13"], pins, template, program, firewall, token, digest(token)
-    ).body()["postInstallScript"]
-    server.sh("sh", "-c", "umask 077; cat > /root/post-install", stdin=script)
-    done = server.sh("bash", "/root/post-install", timeout=1500)
-
-    for private in (token.decode(), "cdn-private", "monitor.test"):
+    done = server.install(1)
+    for private in ("cdn-private", "monitor.test"):
         assert private not in done.stdout + done.stderr
     assert "the deployer is installed" in done.stdout
     assert SWAP in server.out("swapon", "--show=NAME", "--noheadings")
@@ -406,7 +458,7 @@ def test_a_release_during_an_outage_waits_and_changes_nothing(server: Server) ->
     main.edit("deploy/systemd/globalens-rehearsal.service", unit)
     main.edit("deploy/systemd/globalens-rehearsal.timer", timer)
     main.edit("deploy/deployer/deploy.py", main.read("deploy/deployer/deploy.py") + "# release 2\n")
-    server.offline(True)
+    server.switch("offline", True)
     main.release(2)
     assert server.follow() == 0
     assert server.told()[-1] == ("/log", f"later: main could not be fetched; {main.short(1)} runs")
@@ -421,7 +473,7 @@ def test_the_second_release_replaces_the_first_and_a_second_pass_stays_out(serve
     main = server.main
     database, passes = server.containers()["postgres"]["Id"], server.sequence()
     first_deployer = server.out("readlink", "/var/lib/globalens/deployer/current")
-    server.offline(False)
+    server.switch("offline", False)
     server.sh("systemctl", "start", "--no-block", "globalens-deploy.service")
     wait_for("the roll-out has begun", lambda: bool(server.state().get("trying")), 300)
     second = server.out("python3", "-I", "-B", DEPLOYER, "run")
@@ -511,3 +563,63 @@ def test_a_server_that_is_not_primary_runs_only_its_database(server: Server) -> 
     main.lock(2)
     assert server.follow() == 0
     assert server.running() == SERVICES
+
+
+def test_a_new_server_that_can_read_no_backup_and_no_journal_changes_nothing(
+    server: Server,
+) -> None:
+    """The machine and its disk are gone. All there is: last night's backup, and what the publisher
+    left beside the public files."""
+    server.sh("systemctl", "stop", "globalens-deploy.timer")  # it would start `publish` again
+    server.one_pass()
+    server.sh("systemctl", "start", "globalens-backup.service")
+    backed_up = server.sequence()
+    # At least one pass after the backup: a publisher that starts makes one.
+    server.compose("restart", "publish")
+    wait_for("a pass after the backup", lambda: server.sequence() > backed_up, 180)
+    server.compose("stop", "publish")
+    server.before = [*server.files(), *server.passes()]
+    pointer = json.loads(server.get("now.json"))
+    assert pointer["seq"] == server.sequence()
+
+    asked = server.may_be_erased()
+    assert asked.returncode == 0, asked.stderr
+    assert f"a backup up to pass {backed_up}, " in asked.stdout
+    server.switch("lost", True)
+    refused = server.may_be_erased()
+    assert refused.returncode and "R2 does not say whether journal/" in refused.stderr
+
+    server.destroy()
+    held = server.objects()
+    server.create()
+    server.install(2)
+    waits = ("/log", "later: the role guard refuses to start here")
+    wait_for("the new server refuses", lambda: server.told()[-1] == waits, 900)
+    assert server.follow() == 0 and server.told()[-1] == waits  # and it goes on refusing
+    assert server.running() == {"postgres"}
+    rows = "(select count(*) from ingest.interval) + (select count(*) from ingest.publish_pass)"
+    assert server.psql(f"select {rows}") == "0"
+    assert server.objects() == held and json.loads(server.get("now.json")) == pointer
+
+
+def test_a_new_server_brings_the_ledger_back_and_goes_on_with_a_higher_number(
+    server: Server,
+) -> None:
+    pointer, held = json.loads(server.get("now.json")), server.objects()
+    server.switch("lost", False)
+    # Nobody helps: the timer asks again, and the role guard does the rest.
+    wait_for("release 2 is the good one", lambda: server.good() == server.main.sources[2], 900)
+    assert server.running() == SERVICES
+    log = server.out("journalctl", "--no-pager", "-u", "globalens-deploy.service")
+    assert f"rebuilt up to pass {pointer['seq']} from the backup of" in log
+
+    wait_for("a new pass", lambda: server.sequence() > pointer["seq"], 180)
+    after = json.loads(server.get("now.json"))
+    assert after["seq"] > pointer["seq"] and after["written_at"] > pointer["written_at"]
+    # Every file and every pass has its old number, and no file was published a second time.
+    files, passes = server.files(), server.passes()
+    assert server.before == [*files, *passes][: len(server.before)]
+    # Of what was public, only the pointer was replaced.
+    still = server.objects()
+    changed = {name for name, data in held.items() if still.get(name) != data}
+    assert changed == {"/globalens-cdn/now.json"}

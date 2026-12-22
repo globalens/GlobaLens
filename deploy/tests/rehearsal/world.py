@@ -4,7 +4,8 @@ whose network aliases are those hosts' names.
 
 GDELT, R2 and the public files are the ones of the stack's own test (deploy/tests/docker). New
 here: a read-only Git server and a read-only registry over files that the test wrote, the check of
-the reports' credential, and an `offline` switch that takes GitHub and the registry away.
+the reports' credential, an `offline` switch that takes GitHub and the registry away, and a `lost`
+switch that takes away what a ledger is rebuilt from: the backups and the journal.
 """
 
 import base64
@@ -24,6 +25,7 @@ from deploy.tests.docker import node_fixture, report_fixture
 
 FOLDER = Path("/fixture")
 OFFLINE = Path("/run/offline")
+LOST = Path("/run/lost")
 
 
 def valid_session(token: str) -> bool:
@@ -57,6 +59,10 @@ def valid_session(token: str) -> bool:
 
 class World(node_fixture.Fixture):
     def handle_object(self) -> None:
+        sources = ("/globalens-exports", "/globalens-cdn/journal/")
+        if self.command == "GET" and LOST.exists() and self.path.startswith(sources):
+            self.reply(403, b"<Error><Code>AccessDenied</Code></Error>")
+            return
         token = self.headers.get("X-Amz-Security-Token")
         if token is None:
             super().handle_object()
@@ -140,6 +146,10 @@ class World(node_fixture.Fixture):
     def do_GET(self) -> None:
         if self.headers.get("Host") == "public.test" and self.path == "/bundle.json":
             self.reply(200, (FOLDER / "bundle.json").read_bytes())
+        elif self.headers.get("Host") == "public.test" and self.path == "/every-object":
+            with node_fixture.lock:
+                held = {k: hashlib.sha256(v).hexdigest() for k, v in node_fixture.objects.items()}
+            self.reply(200, json.dumps(held).encode())
         elif not self.ours():
             super().do_GET()
 

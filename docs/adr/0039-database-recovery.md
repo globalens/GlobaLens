@@ -65,6 +65,8 @@ detect tampering.
   every published interval back with the same number and columns.
 - `deploy/tests/docker/test_stack.py` deletes the database volume of the running stack and starts it
   again.
+- `deploy/tests/rehearsal` loses the whole machine after it has published. The new one first cannot
+  read the backups and the journal, and changes nothing. Then it can, and goes on with a higher number.
 
 ## Consequences
 - Nothing published is lost or published twice. What is lost: attempts and errors of files that never

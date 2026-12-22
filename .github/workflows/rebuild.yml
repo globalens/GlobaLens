@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read # to see how the environment is protected
+      contents: read
     outputs:
       go: ${{ steps.look.outputs.go }}
     steps:
@@ -46,6 +47,11 @@ jobs:
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Look for the switch, the branch, the words and the reviewer
         id: look
@@ -59,9 +65,8 @@ jobs:
           [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
           [ "${CONFIRM}" = "erase the server" ] || missing+=("the words to confirm are not right")
           [ "${GITHUB_RUN_ATTEMPT}" = "1" ] || missing+=("start a new run, an old one cannot be run again")
-          reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/server" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
-          [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment server with the owner as a required reviewer")
+          open=$(python3 -I infra/ci/guard.py main only-main:server asks:server)
+          while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
           for item in "${missing[@]}"; do
             echo "::notice title=rebuild::Skipped: ${item} (docs/runbooks/server.md)."
           done
@@ -105,11 +110,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install mise and uv
+      - name: Install mise, uv and age
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: uv
+          install_args: uv age
           cache: false
 
       - name: Install the Python dependencies exactly as locked

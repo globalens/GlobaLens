@@ -6,11 +6,13 @@ import hashlib
 import http.client
 import io
 import json
-import os
 import re
+import shutil
 import subprocess
 import urllib.error
 import urllib.request
+import zipfile
+from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 from typing import Any, cast
@@ -18,6 +20,8 @@ from typing import Any, cast
 import pytest
 import yaml
 from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
+from worker import backup
+from worker.backup import FolderBackups
 from worker.prodlock import IMAGE_PREFIX, IMAGES, Release
 
 from deploy.firstboot.firstboot import BUNDLE_SECRETS, BUNDLE_SETTINGS, parse_bundle, parse_token
@@ -65,7 +69,7 @@ class Public:
         code = self.refuses or ("" if Key in self.objects else "NoSuchKey")
         if code:
             raise ClientError({"Error": {"Code": code, "Message": "private"}}, "GetObject")
-        return {"Body": self.objects[Key]}
+        return {"Body": io.BytesIO(self.objects[Key])}
 
     def put_object(self, Bucket: str, Key: str, Body: bytes) -> None:
         assert Bucket == "globalens-cdn" and Key != "now.json"
@@ -102,6 +106,7 @@ class World:
         self.lock.write_text(proposal('primary = "paid"\n', Release("a" * 40, images)))
         self.server = Server(
             SERVICE, SETTINGS, SECRETS, self.call, self.store, self.public,
+            FolderBackups(tmp_path / "exports"),
             published=self.published,
             pullable=lambda reference: reference not in self.closed,
             sleep=self.sleep, clock=lambda: self.now, root=tmp_path,
@@ -175,7 +180,7 @@ def _busy(world: World) -> None:
     world.busy = [3]
 
 
-def _published(world: World) -> None:
+def _another_pointer(world: World) -> None:
     world.public.objects["now.json"] = b"{}"
 
 
@@ -233,8 +238,8 @@ def _no_secret(world: World) -> None:
     ("change", "why"),
     [
         (_busy, "still working"),
-        (_published, "published before"),
-        (_still_public, "published before"),
+        (_another_pointer, "not one that this release can read"),
+        (_still_public, "still sees a now.json"),
         (_wrong_path, "not the public address"),
         (_wrong_name, "does not end in /now.json"),
         (_another_bucket, "not the public address"),
@@ -255,6 +260,146 @@ def test_it_erases_nothing_when_something_is_not_ready(world: World, change: Any
     assert world.posts == [] and world.store.uploaded == []
     assert set(world.store.objects) == {"p1/x"}  # not even what a killed run left
     assert set(world.public.objects) <= {"now.json"}
+
+
+# --- a server that has published ---------------------------------------------------------------
+
+
+class Published:
+    """Seven passes in the public bucket, each with its journal, and the backups of two nights."""
+
+    def __init__(self, world: World, folder: Path) -> None:
+        self.world, self.objects = world, world.public.objects
+        self.names: list[str] = []
+        for seq in range(1, 8):
+            previous = self.names[-1] if self.names else None
+            record = {"v": 1, "seq": seq, "after": seq - 1, "previous": previous}
+            data = json.dumps(record).encode()
+            name = f"journal/dt=2026-12-21/{hashlib.sha256(data).hexdigest()[:32]}.json"
+            self.objects[name] = data
+            self.names.append(name)
+        clock = {"stamp": "2026-12-21T10:00:00Z", "listed_at": "2026-12-21T10:05:00Z"}
+        pointer = {
+            "v": 1,
+            "seq": 7,
+            "written_at": "2026-12-21T10:06:00Z",
+            "manifest": f"live/dt=2026-12-21/manifest/{'a' * 32}.json",
+            "streams": {"english": clock, "translated": clock},
+            "journal": self.names[-1],
+        }
+        self.objects["now.json"] = json.dumps(pointer).encode()
+        # What the public sees: before, just after the installation, and then the new server's.
+        world.pointers = [{"seq": 9}, {"seq": 9}, {"seq": 10}]
+
+        self.key, self.kept = folder / "key", FolderBackups(folder / "exports")
+        made = ["age-keygen", "-o", str(self.key)]
+        subprocess.run(made, check=True, capture_output=True, timeout=30)
+        world.server.secrets = SECRETS | {"backup_key": self.key.read_text().splitlines()[-1]}
+        for day, seq in ((20, 2), (21, 5)):
+            name = backup.name_at(datetime(2026, 12, day, 2, 40, tzinfo=UTC))
+            self.kept.put(name, backup.seal(a_backup(seq), self.key))
+
+
+def a_backup(seq: int) -> bytes:
+    out = io.BytesIO()
+    empty: dict[str, Any] = {"columns": [], "rows": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+    header: dict[str, Any] = {
+        "v": 1,
+        "taken_at": "-",
+        "last_seq": seq,
+        "tables": dict.fromkeys(backup.TABLES, empty),
+    }
+    with zipfile.ZipFile(out, "w") as archive:
+        for name in backup.TABLES:
+            archive.writestr(f"{name}.csv", b"")
+        archive.writestr("header.json", json.dumps(header))
+    return out.getvalue()
+
+
+@pytest.fixture
+def past(world: World, tmp_path: Path) -> Published:
+    return Published(world, tmp_path)
+
+
+def test_a_server_that_has_published_is_installed_again_and_must_go_further(
+    past: Published, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = dict(past.objects)
+    past.world.server.rebuild()
+    assert len(past.world.posts) == 1 and past.objects == before
+    said = capsys.readouterr().out
+    assert "pass 7 is public; a backup up to pass 5, and the journal has the other 2" in said
+
+
+def test_the_old_servers_last_pass_is_not_taken_for_the_new_servers(past: Published) -> None:
+    past.world.pointers = [{"seq": 9}]
+    with pytest.raises(Stop, match="published nothing"):
+        past.world.server.rebuild()
+
+
+def _damage_newest(past: Published) -> None:
+    (past.world.server.root / "exports" / past.kept.names()[0]).write_bytes(b"x")
+
+
+def _lose_backups(past: Published) -> None:
+    shutil.rmtree(past.world.server.root / "exports")
+
+
+def _another_key(past: Published) -> None:
+    past.key.unlink()
+    made = ["age-keygen", "-o", str(past.key)]
+    subprocess.run(made, check=True, capture_output=True, timeout=30)
+    past.world.server.secrets["backup_key"] = past.key.read_text().splitlines()[-1]
+
+
+def _drop(*passes: int) -> Any:
+    def change(past: Published) -> None:
+        for seq in passes:
+            del past.objects[past.names[seq - 1]]
+
+    return change
+
+
+def _damage(past: Published) -> None:
+    past.objects[past.names[5]] += b" "
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        ((_drop(1, 2, 3, 4),), "a backup up to pass 5, and the journal has the other 2"),
+        ((_damage_newest,), "a backup up to pass 2, and the journal has the other 5"),
+        ((_lose_backups,), "no backup opens, and the journal has the other 7"),
+        ((_another_key,), "no backup opens, and the journal has the other 7"),
+    ],
+)
+def test_either_source_may_be_worse_than_it_should_be(
+    past: Published, capsys: pytest.CaptureFixture[str], changes: Any, said: str
+) -> None:
+    for change in changes:
+        change(past)
+    past.world.server.rebuild()
+    assert said in capsys.readouterr().out and len(past.world.posts) == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        (_drop(6),),  # a gap that no backup covers
+        (_drop(7),),
+        (_damage,),
+        (_lose_backups, _drop(1)),  # neither goes back far enough
+        (_another_key, _drop(3)),
+    ],
+)
+def test_a_ledger_that_could_not_come_back_is_never_erased(past: Published, changes: Any) -> None:
+    for change in changes:
+        change(past)
+    before = dict(past.objects)
+    with pytest.raises(Stop, match="could not be restored, so it is not erased"):
+        past.world.server.rebuild()
+    assert past.world.posts == [] and past.world.store.uploaded == []
+    assert past.objects == before
 
 
 def test_a_lost_answer_is_never_sent_again(world: World) -> None:
@@ -417,49 +562,3 @@ def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> 
     assert json.dumps(job["steps"][:-2]).count("secrets.") == 0
     assert tidy["if"] == "always()" and "server clear" in tidy["run"]
     assert set(tidy["env"]) == {"BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET", "GL_R2_ACCOUNT_ID"}
-
-
-GOOD = {
-    "SWITCH": "on",
-    "CONFIRM": "erase the server",
-    "GITHUB_REF": "refs/heads/main",
-    "GITHUB_REPOSITORY": "globalens/GlobaLens",
-    "GITHUB_RUN_ATTEMPT": "1",
-    "REVIEWERS": "1",
-}
-
-
-@pytest.mark.parametrize(
-    ("wrong", "why"),
-    [
-        ({}, ""),
-        ({"SWITCH": ""}, "SERVER to on"),
-        ({"CONFIRM": "yes"}, "the words"),
-        ({"GITHUB_REF": "refs/heads/other"}, "main branch"),
-        ({"GITHUB_RUN_ATTEMPT": "2"}, "start a new run"),
-        ({"REVIEWERS": "0"}, "required reviewer"),
-        ({"REVIEWERS": ""}, "required reviewer"),  # no such environment, or no answer
-    ],
-)
-def test_a_rebuild_starts_only_once_from_main_and_behind_a_reviewer(
-    tmp_path: Path, wrong: dict[str, str], why: str
-) -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())["jobs"]
-    (tmp_path / "gh").write_text(
-        '#!/bin/sh\n[ "$2" = repos/globalens/GlobaLens/environments/server ] || exit 9\n'
-        '[ -n "$REVIEWERS" ] || exit 1\necho "$REVIEWERS"\n'
-    )
-    (tmp_path / "gh").chmod(0o755)
-    output = tmp_path / "output"
-    output.touch()
-    done = subprocess.run(
-        ["bash", "-e", "-c", jobs["ready"]["steps"][-1]["run"]],
-        env=GOOD | wrong | {"GITHUB_OUTPUT": str(output), "PATH": f"{tmp_path}:{os.defpath}"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert output.read_text() == ("" if why else "go=true\n")
-    assert why in done.stdout
-    # "Re-run failed jobs" does not ask `ready` again.
-    assert "github.run_attempt == 1" in jobs["rebuild"]["if"]

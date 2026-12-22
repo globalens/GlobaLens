@@ -1180,6 +1180,19 @@ def test_a_rebuilt_node_the_guard_refuses_starts_no_service(main: Main, machine:
     assert machine.running() == {"postgres", *WRITERS}
 
 
+def test_a_long_recovery_is_waited_for_and_never_held_against_the_release(
+    main: Main, machine: Machine
+) -> None:
+    main.release("one")
+    machine.guard = deploy.NO_ANSWER
+    assert machine.one_pass() == 0
+    assert machine.pings[-1] == (MONITOR + "/log", "later: the role guard is not finished")
+    assert machine.running() == {"postgres"} and machine.state()["failed"] == ""
+    machine.guard = 0
+    assert machine.one_pass() == 0
+    assert machine.running() == {"postgres", *WRITERS}
+
+
 def test_the_tunnel_starts_only_with_its_token(main: Main, machine: Machine, running: str) -> None:
     node = machine.node()
     lock = deploy.parse_lock('primary = "paid"\n')

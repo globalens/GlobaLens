@@ -192,7 +192,7 @@ Proposed. `rebuild.yml` installs the server, or starts it again from nothing. It
 
 **It does not use the durable journal** (`journal.py`, `receipts.py`, `cutover.py`, `guest.py`). The journal lets a second runner take over a rebuild that has to lose no data. Here a person starts one run, GitHub allows one at a time, and a run that loses OVH's answer stops and says so. Those files stay as they are, on hold with the drill they were written for.
 
-**It refuses a server that has published before.** Restoring the ledger onto a new server is not connected yet, and without it the role guard would refuse to publish anyway.
+**A server that has published is erased only if its ledger can come back** (ADR-0039). The run follows the journal from `now.json` to a backup that opens, or to the first pass, with the keys the new server will use (`deploy/rebuild/history.py`). If there is a gap, it stops before OVH is asked. The new server then restores by itself: the deployer asks the role guard before it starts anything, and the guard rebuilds the ledger. The run is green only when the public pointer has a higher number than the old server left. `deploy/tests/rehearsal` does this on a bare machine.
 
 **The order is made by hand, and imported.** `infra/live/node-paid` uses the provider `ovh/ovh` 2.27.0 (MPL-2.0), pinned with its checksums. That provider can place an order, cancel it on a destroy, and reinstall on a new `image_id`. So the stack holds one imported server with `prevent_destroy` and `ignore_changes = all`, and `infra/policy` refuses the stack without both. The alternatives were to let OpenTofu place the order, which needs a key that can spend money, and to reinstall through `image_id`, which cannot pass a first-boot script.
 

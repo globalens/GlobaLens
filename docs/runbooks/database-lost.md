@@ -15,21 +15,23 @@ server is gone. The site says how old its data is.
 ## What to do
 
 1. **Is the server running?** Look in the provider's control panel. If it is off, start it. If it does
-   not start or its disk is gone, rebuild the server with the rebuild workflow. The rebuild must be
-   given the **same** `backup_key` as before; a new key cannot read the old backups.
+   not start or its disk is gone, start the `rebuild` workflow ([server.md](server.md), step 9). It
+   first makes sure that the ledger can be restored, and erases nothing if it cannot. `NODE_BACKUP_KEY`
+   must still be the **same** key as before; a new key cannot read the old backups.
 2. **Do not touch the buckets.** The recovery needs `now.json` and `journal/` in `globalens-cdn` and
    `ledger/` in `globalens-exports`.
-3. **Wait 15 minutes** after the server is up. The database is created empty, the publisher's start-up
-   check sees that it is behind, rebuilds it and starts. The poller and the workers refuse until then
-   and are started again by Docker, at most a minute later.
+3. **Wait for the run to end**, at most an hour; without a rebuild, 15 minutes after the server is up.
+   The database is created empty, the publisher's start-up check sees that it is behind and rebuilds
+   it. After a rebuild, nothing else starts before that has worked. Otherwise the poller and the
+   workers refuse until then and are started again by Docker, at most a minute later.
 4. **Check that it worked.** The feed check is green again. `now.json` has a higher `seq` than before
    and a new `written_at`. Quarter hours missed while the server was down fill in over the next hour.
 5. **The next morning**, check that the **backup** check is green.
 
 ## If the feed check stays down
 
-The start-up check refuses to publish rather than guess. It then starts again every minute, so a cause
-that goes away needs nothing more.
+The start-up check refuses to publish rather than guess. It is asked again every minute or two, so a
+cause that goes away needs nothing more.
 
 | Cause | Do |
 |---|---|

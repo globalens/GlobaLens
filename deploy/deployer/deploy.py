@@ -74,6 +74,7 @@ GIT = [
 CARRIED = ("deploy/deployer/deploy.py", "apps/worker/src/worker/prodlock.py")
 
 GUARD_REFUSED = 75  # worker.guard.EXIT_REFUSED: not now, ask again
+NO_ANSWER = -1  # a command that could not run, or was still running when its time was up
 ROOM = 3 * 1024**3  # what four new images may need, with some to spare
 TRIES = 3  # a release that was cut off this often (power, a hung engine) counts as failed
 STEADY = 60.0  # seconds a service must stay up
@@ -82,6 +83,9 @@ LOOK_AGAIN = 120.0  # seconds between two looks at the lock while a release is w
 # A publisher that restarts asks R2 about every object of its 24 hours, thousands of them, before
 # its first pass is finished.
 FIRST_PASS = 1500.0
+# On a server that lost its database, the role guard first rebuilds the ledger from the backup and
+# the journal: one request for each pass since that backup, or since the first pass without one.
+RECOVERY = 2400.0
 # It finishes at least one pass each quarter hour. A node whose last one is younger than two of
 # them was publishing.
 PUBLISHING = 1800.0
@@ -124,7 +128,7 @@ def run_command(
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        raise CommandFailed(command, -1) from None
+        raise CommandFailed(command, NO_ANSWER) from None
     if done.returncode:
         raise CommandFailed(command, done.returncode)
     return done.stdout
@@ -350,17 +354,21 @@ class Node:
             self.look_again(lock)
 
     def ask_guard(self, release: Release) -> None:
-        """The new image's own role guard, on this node's database and the published now.json."""
+        """The new image's own role guard, on this node's database and the published now.json. If
+        the database was lost, this is also what brings the ledger back (worker.recovery)."""
         guard = ["python", "-m", "worker.guard", "publish", "--", "true"]
         try:
             self.compose(
                 *("run", "--rm", "--no-deps", "-T", "--entrypoint", "globalens-entrypoint"),
                 *("publish", *guard),
                 env={"GL_WORKER_IMAGE": release.images["worker"]},
+                timeout=RECOVERY,
             )
         except CommandFailed as error:
             if error.status == GUARD_REFUSED:
                 raise Later("the role guard refuses to start here") from None
+            if error.status == NO_ANSWER:  # a long recovery; a release is not at fault
+                raise Later("the role guard is not finished") from None
             raise Broken("its role guard cannot run") from None
 
     # --- 5. switching ------------------------------------------------------------------------

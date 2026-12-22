@@ -7,11 +7,11 @@ It erases the server, so it first checks everything that can be checked from out
 
 1. The lock names this node primary, stops nothing on it and has a release, and its images can be
    pulled without signing in.
-2. Nothing has been published yet. The database lives on the server, and restoring a backup onto
-   a fresh one is not connected yet: a rebuilt server would hold an older ledger than the public
-   pointer, and its role guard would rightly refuse to publish. The bucket itself is asked, with
-   the server's own key, because an address typed wrongly also answers "not found". Then a small
-   file is written there and read back at the public address, so that both are the same place.
+2. If anything has been published, the new server can rebuild its ledger: the backups and the
+   journal are read with the server's own keys, all the way (history.py). The database lives on
+   the server, so without them this would erase the only ledger. The bucket itself is asked for
+   the pointer, because an address typed wrongly also answers "not found". Then a small file is
+   written there and read back at the public address, so that both are the same place.
 3. OVH offers the system this repository expects, and no other operation is running.
 
 Then:
@@ -20,9 +20,10 @@ Then:
    minutes. The first boot's script holds that address and the file's digest, not the secrets.
 5. OVH installs the system and runs that script (deploy/firstboot). This request is sent once. If
    the answer is lost, the run fails and says so, and never sends it again.
-6. The run waits for the public pointer, which only a server that took its secrets, rolled out the
-   release and passed the role guard can write. The file is deleted, whatever happened: here, by
-   the workflow's last step if this program was killed, and by the bucket itself after a day.
+6. The run waits for the next public pointer, which only a server that took its secrets, rolled out
+   the release, rebuilt its ledger and passed the role guard can write. The file is deleted,
+   whatever happened: here, by the workflow's last step if this program was killed, and by the
+   bucket itself after a day.
 
 Settings come from the protected environment. The service name, the script and the address are
 never printed: this repository's logs are public.
@@ -37,6 +38,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -47,6 +49,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
+from worker.backup import Backups, R2Backups
 from worker.prodlock import LockError, read_lock
 from worker.r2 import bucket_client
 
@@ -57,6 +60,7 @@ from deploy.firstboot.firstboot import (
     BootError,
     parse_bundle,
 )
+from deploy.rebuild import history
 from deploy.rebuild.contract import SourcePins, render_request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +75,10 @@ PUBLIC_BUCKET = "globalens-cdn"
 POINTER = "now.json"
 ADDRESS_SECONDS = 1800
 TASK_SECONDS = 1500.0
-PUBLISH_SECONDS = 1500.0
+# From the request to the first new pass: OVH's work, the first boot, the ledger's return and the
+# publisher's first pass, which alone may take 25 minutes (FIRST_PASS in deploy/deployer/deploy.py).
+# The workflow's job ends after an hour.
+WHOLE_SECONDS = 3120.0
 UNFINISHED = ("todo", "doing", "paused", "blocked", "waitingAck")
 
 
@@ -164,6 +171,7 @@ class Server:
     call: Call = field(repr=False)
     store: Any = field(repr=False)
     public: Any = field(repr=False)  # the public bucket, with the server's own key
+    backups: Backups = field(repr=False)  # and the ledger's backups
     published: Callable[[str], dict[str, Any] | None] = published
     pullable: Callable[[str], bool] = pullable
     sleep: Callable[[float], None] = time.sleep
@@ -196,7 +204,9 @@ class Server:
         closed = [n for n, reference in lock.release.images.items() if not self.pullable(reference)]
         if closed:
             raise Stop(f"not public in GitHub's registry: {', '.join(closed)}")
-        self.never_published()
+        pointer = self.pointer()
+        if pointer is not None:
+            self.restorable(pointer)
         if any(self.vps("GET", f"/tasks?state={state}") for state in UNFINISHED):
             raise Stop("OVH is still working on this server")
         systems = {
@@ -208,20 +218,23 @@ class Server:
             raise Stop(f"OVH offers {sorted(systems.values())}, and {SYSTEM} is needed once")
         return lock.release.source, found[0]
 
-    def never_published(self) -> None:
-        """Stop unless R2 itself says that there is no pointer, in the bucket the public sees."""
-        before = Stop("this server has published before, and its ledger cannot be restored yet")
+    def stored(self, key: str) -> bytes | None:
+        """An object of the public bucket, or None only if R2 itself says that it is not there."""
+        try:
+            return cast(
+                "bytes", self.public.get_object(Bucket=PUBLIC_BUCKET, Key=key)["Body"].read()
+            )
+        except ClientError as error:
+            if refusal(error) != "NoSuchKey":
+                raise Stop(f"R2 does not say whether {key} exists: {refusal(error)}") from None
+            return None
+
+    def pointer(self) -> bytes | None:
+        """The pointer in the bucket, once that is known to be the bucket the public sees."""
         address = self.settings["GL_NOW_JSON"]
         if not address.endswith(f"/{POINTER}"):
             raise Stop(f"GL_NOW_JSON does not end in /{POINTER}")
-        try:
-            self.public.get_object(Bucket=PUBLIC_BUCKET, Key=POINTER)
-        except ClientError as error:
-            if refusal(error) != "NoSuchKey":
-                raise Stop(f"R2 does not say whether {POINTER} exists: {refusal(error)}") from None
-        else:
-            raise before
-
+        found = self.stored(POINTER)
         name = f"rebuild-{uuid.uuid4().hex}.json"
         said = {"rebuild": uuid.uuid4().hex}
         self.public.put_object(Bucket=PUBLIC_BUCKET, Key=name, Body=json.dumps(said).encode())
@@ -230,8 +243,23 @@ class Server:
                 raise Stop(f"GL_NOW_JSON is not the public address of {PUBLIC_BUCKET}")
         finally:
             self.public.delete_object(Bucket=PUBLIC_BUCKET, Key=name)
-        if self.published(address) is not None:
-            raise before
+        if found is None and self.published(address) is not None:
+            raise Stop(f"the public still sees a {POINTER} that is not in {PUBLIC_BUCKET}")
+        return found
+
+    def restorable(self, pointer: bytes) -> None:
+        """Stop unless a new server could go on from this pointer."""
+        with tempfile.NamedTemporaryFile("w", encoding="ascii") as key:  # age reads it from a file
+            key.write(self.secrets["backup_key"] + "\n")
+            key.flush()
+            try:
+                found = history.find(pointer, self.stored, self.backups, Path(key.name))
+            except history.Lost as error:
+                raise Stop(
+                    f"the ledger could not be restored, so it is not erased: {error}"
+                ) from None
+        start = "no backup opens" if found.backup is None else f"a backup up to pass {found.backup}"
+        say(f"pass {found.seq} is public; {start}, and the journal has the other {found.passes}")
 
     # --- 4: the secrets ----------------------------------------------------------------------
 
@@ -290,6 +318,19 @@ class Server:
             raise Stop(f"OVH's reinstallation is in the state {state!r}")
         return state == "done"
 
+    def newer(self) -> Callable[[], bool]:
+        """Whether the pointer has moved since the first look. That look comes after the
+        installation: the old server may have published until it was erased."""
+        first: list[int] = []
+
+        def moved() -> bool:
+            seq = int((self.published(self.settings["GL_NOW_JSON"]) or {"seq": 0})["seq"])
+            if not first:
+                first.append(seq)
+            return seq > first[0]
+
+        return moved
+
     def rebuild(self) -> None:
         self.clear()  # first, so that even a run that is refused tidies up after a killed one
         release, image = self.check()
@@ -298,15 +339,15 @@ class Server:
             body = self.script(release, image, bundle)
             size = len(body["postInstallScript"])
             say(f"installing {SYSTEM}; the first boot's script is {size} characters")
+            began = self.clock()
             task = int(self.vps("POST", "/rebuild", body)["id"])
             late = (
                 "OVH has not finished: look in its control panel, and do not start this again yet"
             )
             self.wait(TASK_SECONDS, lambda: self.installed(task), late)
             say("the system is installed; waiting for the server to publish")
-            url = self.settings["GL_NOW_JSON"]
             late = "the server published nothing: the runbook says where to look"
-            self.wait(PUBLISH_SECONDS, lambda: self.published(url) is not None, late)
+            self.wait(began + WHOLE_SECONDS - self.clock(), self.newer(), late)
             say("the server publishes")
         finally:
             self.clear()
@@ -343,6 +384,13 @@ def from_environment(environ: Mapping[str, str]) -> Server:
             settings["GL_R2_ACCOUNT_ID"],
             secrets["r2_cdn_access_key_id"],
             secrets["r2_cdn_secret_access_key"],
+        ),
+        backups=R2Backups(
+            bucket_client(
+                settings["GL_R2_ACCOUNT_ID"],
+                secrets["r2_exports_read_access_key_id"],
+                secrets["r2_exports_read_secret_access_key"],
+            )
         ),
     )
 
