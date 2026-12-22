@@ -171,6 +171,29 @@ resource "cloudflare_r2_bucket" "exports" {
 resource "cloudflare_r2_bucket_lifecycle" "exports" {
   account_id  = var.cloudflare_account_id
   bucket_name = cloudflare_r2_bucket.exports.name
+  rules       = [local.abort_incomplete_uploads]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The first boot's secrets, for as long as a rebuild runs (deploy/rebuild/server.py). A bucket of its
+# own, because the server keeps keys to `exports`: none of its keys may open the file with all of them.
+resource "cloudflare_r2_bucket" "boot" {
+  account_id    = var.cloudflare_account_id
+  name          = "globalens-boot"
+  location      = local.location
+  storage_class = "Standard"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_r2_bucket_lifecycle" "boot" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.boot.name
   rules = [
     local.abort_incomplete_uploads,
     {

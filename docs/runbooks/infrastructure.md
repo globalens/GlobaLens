@@ -31,7 +31,7 @@ After this, a merged change under `infra/` is applied by GitHub Actions. How and
 
 5. **Set two repository variables.** Settings, Secrets and variables, Actions, Variables: `CLOUDFLARE_ACCOUNT_ID` (Workers & Pages, right-hand column) and `INFRASTRUCTURE` = `on`. The account ID is not a secret, and it will show in the public logs.
 
-6. **Make the buckets.** Actions, `infrastructure`, Run workflow, branch `main`. The first run creates the five buckets of [infra/live/storage](../../infra/live/storage/README.md) and switches on the public address of `globalens-cdn`. **Nothing asks again after you press Run.** Read what it did in the run's summary, and note `cdn_r2_dev_domain`: the site needs it.
+6. **Make the buckets.** Actions, `infrastructure`, Run workflow, branch `main`. The first run creates the six buckets of [infra/live/storage](../../infra/live/storage/README.md) and switches on the public address of `globalens-cdn`. **Nothing asks again after you press Run.** Read what it did in the run's summary, and note `cdn_r2_dev_domain`: the site needs it.
 
 ## Every change after that
 

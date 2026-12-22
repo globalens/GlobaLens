@@ -59,7 +59,9 @@ ROOT = Path(__file__).resolve().parents[2]
 NODE = "paid"
 SYSTEM = "Debian 13"
 API = "https://api.us.ovhcloud.com/1.0"
-BUCKET = "globalens-exports"
+# A bucket of its own: the server keeps keys to the backups in globalens-exports, and none of its
+# keys may open the file that holds all of them.
+BUCKET = "globalens-boot"
 FOLDER = "server/"
 ADDRESS_SECONDS = 1800
 TASK_SECONDS = 1500.0

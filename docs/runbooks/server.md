@@ -57,7 +57,7 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
    | cdn | `globalens-cdn` | Object Read & Write |
    | backups, writing | `globalens-exports` | Object Read & Write |
    | backups, reading | `globalens-exports` | Object Read only |
-   | bundle | `globalens-exports` | Object Read & Write |
+   | bundle | `globalens-boot` | Object Read & Write |
 
    The backup key is made on your computer: run `age-keygen` (`mise exec -- age-keygen` in the repository) and put the one line that starts with `AGE-SECRET-KEY-` in your password manager. **It must outlive the server:** a rebuilt server needs the same key to read the old backups.
 

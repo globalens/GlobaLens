@@ -40,7 +40,7 @@ class Store:
         del self.objects[Key]
 
     def put_object(self, Bucket: str, Key: str, Body: bytes) -> None:
-        assert Bucket == "globalens-exports" and Key.startswith("server/")
+        assert Bucket == "globalens-boot" and Key.startswith("server/")
         self.objects[Key] = Body
         self.uploaded.append(Body)
 
@@ -254,6 +254,17 @@ def test_requests_to_ovh_are_signed_as_its_client_does(monkeypatch: pytest.Monke
     text = "as+ck+GET+https://api.us.ovhcloud.com/1.0/vps/x/tasks++1797904092"
     assert sent[0].get_header("X-ovh-signature") == "$1$" + hashlib.sha1(text.encode()).hexdigest()
     assert sent[0].data is None
+
+
+def test_no_key_on_the_server_opens_the_bucket_that_holds_all_of_them() -> None:
+    # Each r2_<bucket>[_read|_write] pair in the bundle is a standing key to one bucket.
+    kept = {
+        name.removeprefix("r2_").split("_")[0] for name in BUNDLE_SECRETS if "access_key" in name
+    }
+    assert kept == {"raw", "lake", "cdn", "exports"}
+    assert rebuild.BUCKET not in {f"globalens-{bucket}" for bucket in kept}
+    storage = (ROOT / "infra/live/storage/main.tf").read_text()
+    assert f'"{rebuild.BUCKET}"' in storage
 
 
 def test_the_settings_come_from_the_protected_environment_and_missing_ones_are_named() -> None:
