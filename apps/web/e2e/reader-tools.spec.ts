@@ -61,7 +61,8 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   await expect(results.getByRole("link",{name:"Synthetic city dispatch"})).toHaveAttribute("href",/^https:\/\/.*\.example\//);
   const selected = results.getByRole("listitem").filter({hasText:"Synthetic city dispatch"});
   const explore = selected.getByRole("button",{name:/Show on the map/});
-  await expect(explore.locator("time")).toContainText(/UTC/);
+  // On the reader's clock, day first, like every other moment on the page.
+  await expect(explore.locator("time")).toContainText(/30 Nov \d\d:\d\d/);
   await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
   const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
   await explore.scrollIntoViewIfNeeded();
@@ -337,7 +338,7 @@ test("phone playback advances after revealing the globe and pauses from the mast
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(drawer).toHaveAttribute("data-detent","peek");
   await expect(page).toHaveURL(/at=2026-11-30T01/, {timeout:12_000});
-  await expect(page.locator("#data-clock-summary").getByText("Archive",{exact:false})).toBeVisible();
+  await expect(page.locator("#data-clock-summary").getByText(/^Paused/)).toBeVisible();
   const pause = page.getByRole("button",{name:"Pause replay",exact:true});
   await expect(pause).toHaveText("Pause",{useInnerText:true});
   await expect(pause).toBeInViewport({ratio:1});

@@ -1,4 +1,5 @@
 import {LANGS} from "./lang";
+import {readerStrings} from "./reader-strings";
 
 const reportedScripts = new Map(LANGS.map(({tag,script}) => [tag, script]));
 const patterns = new Map<string, RegExp>();
@@ -48,6 +49,8 @@ export function headlineLanguage(title: string, reported: string): string {
 
 export function headlineLanguageLabel(tag: string) {
   if (!tag.startsWith("und-")) return tag;
+  // Any reader sees that the letters are Latin. That the language is open is the news.
+  if (tag === "und-Latn") return readerStrings.unconfirmed;
   scriptNames ??= new Intl.DisplayNames(["en"], {type:"script"});
   return scriptNames.of(tag.slice(4)) + " script";
 }

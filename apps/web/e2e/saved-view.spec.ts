@@ -111,6 +111,6 @@ test.describe("west of Greenwich", () => {
     if (isMobile) link.searchParams.set("drawer","half");
     await page.goto(link.href);
     await expect(panel(page).getByText(/^Saved view from .*29.*\./)).toBeVisible();
-    await expect(page.locator("#data-clock-summary")).toContainText("Nov 29");
+    await expect(page.locator("#data-clock-summary")).toContainText("29 Nov");
   });
 });

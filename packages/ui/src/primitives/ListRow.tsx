@@ -79,7 +79,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           <bdi>{outlet}</bdi>
           <bdi><Time at={at} now={now} timeZone={timeZone} /></bdi>
           {place && <bdi>{readerStrings.mentions.replace("{place}", place)}</bdi>}
-          {language && <span title={lang.startsWith("und-") ? readerStrings.scriptOnly : undefined}>{language}</span>}
+          {language && <span title={lang.startsWith("und-") && language !== readerStrings.unconfirmed ? readerStrings.scriptOnly : undefined}>{language}</span>}
           {copies && (copies.byOutlet ? <button type="button" className={styles.copies} aria-expanded={open} aria-controls={breakdown}
             onClick={() => { setOpen(!open); if (!open) onCopiesOpen?.(); }}>{label}</button> : <span>{label}</span>)}
         </p>

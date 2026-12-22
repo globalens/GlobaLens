@@ -183,11 +183,14 @@
 .end a:hover { color: var(--color-text-1); text-decoration-color: currentColor; }
 
 @media (max-width:767px) {
-  .clocks[data-archive] .clockWarning {
+  .clocks[data-archive] :is(.clockWarning, .cached) {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
   }
-  .clocks[data-archive] summary > span { white-space:nowrap; }
+  .clocks[data-archive] summary > span { padding-inline:0; white-space:nowrap; }
+  .hour { display:none; }
 }
+/* "Paused · 11 Nov" is longer than an age. The ornament makes room, so the bar keeps to one line. */
+@media (max-width:389px) { .topBar:has(> .clocks[data-archive]) > a > [aria-hidden] { display:none; } }
 .shortAge {display:none;}
 @media (max-width:767px) {
   .shortAge {display:inline;}
@@ -208,7 +211,7 @@
   .grab {display:none;}
 }
 .archive { display:none; }
-/* Where even the brand is small, the date alone says how old the news is, and the bar keeps to one line. */
+/* The smallest phones have room for the day alone. It says how old the news is. */
 @media (min-width:360px) and (max-width:767px) { .archive {display:inline;} }
 
 /* The place name sits above the headlines here and changes with every move of the map. It always
