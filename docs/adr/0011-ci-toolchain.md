@@ -217,7 +217,7 @@ The architecture test runners build the pinned PostgreSQL, Python, cloudflared a
 **Web release checks.** Every x64 job that builds the site runs `mise run web:check` on its build. Playwright opens that checked export in the runner’s installed Chrome, with one worker per machine. This catches changes to headers, scripts, fonts, size budgets, accessibility, globe interaction and the linked headlines before the queue accepts the change. The private fixture week and reference Android measurements run separately. [Ubuntu runner browser inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers) · [Playwright CI guidance](https://playwright.dev/docs/ci#workers)
 
 **The browser suite runs in parts** (2026-12-22). One job did everything in turn and took 21 to 34
-minutes, against a limit of 35; the browser suite was 19 to 33 of them. Now four x64 machines each
+minutes, against a limit of 35; the browser suite was 19 to 33 of them *(research)*. Now four x64 machines each
 run a part with one worker (the globe is drawn in software there), beside the job that lints,
 tests and checks the export.
 
@@ -230,10 +230,10 @@ tests and checks the export.
   `gh run view <run-id> --log | node apps/web/scripts/part-times.ts`.
 - *Rejected: Playwright's own `--shard`.* It deals by count of tests, and these differ from 0.1 s
   to 30 s. On the times of a run of 2026-12-22 (1,378 s of tests), its slowest of four parts
-  would take 458 s and its fastest 242 s; dealt by time, each takes 344 to 345 s. With
+  would take 458 s and its fastest 242 s; dealt by time, each takes 344 to 345 s *(research)*. With
   `fullyParallel` it would also cut files in two.
 - *Rejected: build once and pass the site on as an artifact.* The build and its checks take about
-  20 s. A job that others wait for adds about a minute before the first test: a machine, a
+  20 s *(research)*. A job that others wait for adds about a minute before the first test: a machine, a
   checkout, an install and an upload, then a download in each part. So each part builds for
   itself and runs `web:check` on what it built. The cost: the builds of one run are not the same
   bytes (the first split run of 2026-12-22 gave two digests across five jobs), so the parts test
@@ -243,10 +243,15 @@ tests and checks the export.
 - *Rejected: larger runners* (paid), *more workers on one machine* (software drawing has no core
   to spare), *a job that merges the parts' reports* (one more job to wait for; each part already
   names its failures on the run's summary page and keeps its own pictures).
-- *Four parts.* GitHub's free plan runs 20 jobs at once for an account
-  ([limits](https://docs.github.com/en/actions/reference/limits)), and a pull request here
-  already takes about ten. More parts would mostly wait for each other. The suites on arm64 take
-  up to 12 minutes, so shorter parts would not bring the answer sooner.
+- *Four parts.* GitHub's free plan runs 20 jobs at once
+  ([limits](https://docs.github.com/en/actions/reference/limits)). A push now starts nine jobs
+  here, seven of them for longer than a minute, and CodeQL's three, so a few pull requests
+  pushed together already wait for machines. More parts would add to that. The `test` jobs take
+  7 to 12 minutes *(research)*, so shorter parts would seldom bring the answer sooner.
+- *Measured.* Three runs of one commit of this split answered in 9.5, 11.2 and 11.8 minutes; the
+  slowest part took 9 to 10 minutes, and runners differ: one part's tests took 342 s on one and
+  493 s on another *(research)*. A run uses 48 to 56 machine-minutes, against 43 to 58 before
+  *(research)*.
 
 **Rollback.** Delete a workflow file to remove it; delete `.github/renovate.json` or uninstall
 the app to stop Renovate. Nothing outside `.github/` depends on them, except the root package's
