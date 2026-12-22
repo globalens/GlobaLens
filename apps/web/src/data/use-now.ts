@@ -8,7 +8,7 @@ import {editionKey, sharedPass, frozenView} from "../reader/share";
 import type { DataState } from "../shell/state";
 import { dataPlaneBase } from "./base";
 import { SITE_HOSTS } from "./hosts";
-import { FIRST_LOAD_BYTES, UPDATE_BYTES, readNowResponse } from "./point-window-http";
+import { FIRST_LOAD_BYTES, ObjectGone, UPDATE_BYTES, readNowResponse } from "./point-window-http";
 import { newer, type NowDoc } from "./now";
 
 /** How often a visible page asks for now.json again. The publisher writes it every pass. */
@@ -50,8 +50,9 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
       const frozen = frozenView(url);
       lastGood.current = newer(lastGood.current, frozen ? {...doc, frozen} : doc);
       setData({ phase: "ready", now: lastGood.current });
-    } catch {
-      if (inFlight.current === request) setData({ phase: "failed", lastGood: lastGood.current });
+    } catch (error) {
+      if (inFlight.current === request) setData({ phase: "failed", lastGood: lastGood.current,
+        ...(selectedEdition.current && {saved: error instanceof ObjectGone ? "gone" as const : "unreachable" as const}) });
     } finally {
       window.clearTimeout(timeout);
       if (inFlight.current === request) inFlight.current = null;

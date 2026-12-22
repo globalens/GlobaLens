@@ -8,7 +8,8 @@ export const LOADING_QUIET_MS = 1000;
 export type DataState =
   | { phase: "loading"; since: number }
   | { phase: "ready"; now: NowDoc }
-  | { phase: "failed"; lastGood: NowDoc | null };
+  /** `saved` is set when the view asked for is a shared link's, not the live one. */
+  | { phase: "failed"; lastGood: NowDoc | null; saved?: "gone" | "unreachable" };
 
 export type WebGLState = "unknown" | "available" | "unavailable";
 
@@ -17,6 +18,8 @@ export type PanelBlock =
   | { kind: "failed"; lastDataAt: number | null }
   | { kind: "stale"; streams: StreamName[]; since: number }
   | { kind: "paused"; since: number }
+  | { kind: "saved"; at: number }
+  | { kind: "saved-failed"; gone: boolean }
   | { kind: "empty" }
   | { kind: "no-webgl" };
 
@@ -32,10 +35,14 @@ export function panelBlocks({ data, nowMs, webgl, lensEmpty = false }: PanelInpu
   const blocks: PanelBlock[] = [];
   if (data.phase === "loading") {
     if (nowMs - data.since >= LOADING_QUIET_MS) blocks.push({ kind: "loading" });
+  } else if (data.phase === "failed" && data.saved) {
+    blocks.push({ kind: "saved-failed", gone: data.saved === "gone" });
   } else if (data.phase === "failed") {
     blocks.push({ kind: "failed", lastDataAt: data.lastGood ? lastDataTime(data.lastGood) : null });
   } else {
-    const state = staleness(data.now, nowMs);
+    // A shared link shows one published edition. Its age says nothing about the live feeds.
+    if (data.now.frozen) blocks.push({ kind: "saved", at: lastDataTime(data.now) });
+    const state = data.now.frozen ? {kind: "fresh"} as const : staleness(data.now, nowMs);
     if (state.kind === "gdelt") {
       const {english, translated} = data.now.streams;
       if (state.streams.length === 2 && english && translated && english.stamp !== translated.stamp) {

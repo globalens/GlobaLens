@@ -53,6 +53,23 @@ describe("panelBlocks: the plain P1 states of frame 2, column C", () => {
     ]);
   });
 
+  test("a shared link is a saved view from its own time, however old, and never paused or delayed", () => {
+    const saved: DataState = { phase: "ready", now: { ...NOW, frozen: "a".repeat(32) } };
+    for (const nowMs of [at("2026-11-14T14:20:00Z"), at("2026-11-14T14:50:00Z"), at("2026-11-16T15:00:00Z")]) {
+      expect(panelBlocks({ data: saved, nowMs, webgl: "available" })).toEqual([
+        { kind: "saved", at: at("2026-11-14T14:00:00Z") },
+      ]);
+    }
+  });
+
+  test("a saved view that does not load says whether its data is gone", () => {
+    for (const saved of ["gone", "unreachable"] as const) {
+      expect(panelBlocks({ data: { phase: "failed", lastGood: null, saved }, nowMs: 0, webgl: "available" })).toEqual([
+        { kind: "saved-failed", gone: saved === "gone" },
+      ]);
+    }
+  });
+
   test("empty comes from the Lens (task 14), and only once data is ready", () => {
     const nowMs = at("2026-11-14T14:20:00Z");
     expect(kinds(panelBlocks({ data: ready, nowMs, webgl: "available", lensEmpty: true }))).toEqual(["empty"]);

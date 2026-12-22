@@ -32,15 +32,18 @@ export interface ListRowProps {
   languages?: readonly string[] | undefined;
   gloss?: Gloss | undefined;
   onHighlight?: ((active:boolean) => void) | undefined;
+  /** The map is still starting. Its button takes its space now, so the row does not grow later. */
+  mapPending?: boolean;
   onMap?: ((button: HTMLButtonElement) => void) | undefined;
   onCopiesOpen?: (() => void) | undefined;
   copies?: { copies: number; outlets: number; byOutlet?: readonly OutletCopies[] | undefined } | undefined;
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, languages, gloss, onHighlight, onMap }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
   const dir = directionOf(lang);
   const distance = distanceKm === undefined ? undefined : distanceKm === 0 ? "<1 km" : "≈" + distanceKm.toLocaleString() + " km";
+  const mapLabel = <><span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}</>;
   const link = publisherUrl(href)?.href;
   const label = copies && copiesLabel(copies.copies, copies.outlets, copies.byOutlet?.some(source => !source.outlet));
   const original = dir === "auto" || lang.startsWith("und-") ? <bdi>{title}</bdi> : title;
@@ -68,9 +71,9 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
         <bdi>
           <Time at={at} now={now} timeZone={timeZone} />
         </bdi>
-        {onMap && <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
-          <span aria-hidden="true">◎ </span>{distance ? readerStrings.map + " · " + distance : readerStrings.onMap}
-        </button>}
+        {onMap ? <button className={styles.locate} type="button" onClick={event => onMap(event.currentTarget)} title={readerStrings.mappedDistance} aria-label={[readerStrings.onMap,distance].filter(Boolean).join(" · ")}>
+          {mapLabel}
+        </button> : mapPending && <button className={styles.locate} type="button" disabled data-pending>{mapLabel}</button>}
         {link && (
           <span className={styles.out} aria-hidden="true">
             ↗

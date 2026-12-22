@@ -133,6 +133,7 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .lead {display:block; font:var(--type-caption); letter-spacing:.06em; margin-block-end:5px;}
 .locate {align-self:flex-start; justify-self:start; background:transparent; color:inherit; cursor:pointer;
   border:0; padding:4px 0; font:var(--type-caption); text-align:start; text-decoration:underline; text-underline-offset:3px;}
+.locate[data-pending] { visibility: hidden; }
 .row[data-map-selected] {box-shadow:inset 3px 0 currentColor;}
 @media (min-width: 768px) {
   .row { padding: 14px 22px; }

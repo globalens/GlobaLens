@@ -14,11 +14,12 @@ const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) =>
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
+import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
 import { CoverageWarning, StateBlocks } from "./states";
 import styles from "./shell.module.css";
-import { LanguageControls, TopBar } from "./top-bar";
+import { isFeedWarning, LanguageControls, TopBar } from "./top-bar";
 
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
@@ -137,8 +138,10 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
   const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
+  // A link's index can outlive the headlines it points to. Without them there is nothing to show.
+  const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !windowData;
   const blocks = panelBlocks({
-    data,
+    data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
   });
@@ -146,15 +149,21 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek || (displayed && now - displayed.writtenAt > 86_400_000)
-    ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
-    : [];
+  const archived = !!displayed && now - displayed.writtenAt > 86_400_000;
+  const clockBlocks = blocks.filter(block => (populatedPeek && block.kind === "saved") ||
+    ((populatedPeek || archived) && (block.kind === "stale" || block.kind === "paused" || block.kind === "failed")))
+    .filter(isFeedWarning);
+  function seeLatest() {
+    openLatest(detent);
+    // The control that was pressed goes away with the saved view.
+    document.getElementById("data-clock-summary")?.focus({preventScroll: true});
+  }
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
   const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
 
   return (
     <>
-      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+      <TopBar ref={topBarRef} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
       </TopBar>
       <Panel
@@ -216,10 +225,10 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         }
         footer={reading ? <Attribution /> : undefined}
       >
-        <StateBlocks blocks={panelStatus} onRetry={retry} />
+        <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={seeLatest} />
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
-        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
+        {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
           <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}

@@ -168,6 +168,7 @@
   transition: border-color var(--motion-press) var(--ease-out);
 }
 
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .button:hover {
   border-color: var(--color-lens-300);
 }

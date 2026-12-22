@@ -4,19 +4,24 @@ import { Badge, formatUtcClock, interpolate, staleCopy, strings, Time } from "@g
 import type { PanelBlock } from "./state";
 import styles from "./shell.module.css";
 
-export function StateBlocks({ blocks, onRetry, announce = true }: { blocks: PanelBlock[]; onRetry: () => void; announce?: boolean }) {
+const savedAt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+
+export function StateBlocks({ blocks, onRetry, onLatest, announce = true }: {
+  blocks: PanelBlock[]; onRetry: () => void; onLatest: () => void; announce?: boolean;
+}) {
   return (
     <div className={styles.states} role={announce ? "status" : undefined}>
       {blocks.map((block) => (
         <div key={block.kind === "stale" ? block.streams.join("-") : block.kind} className={styles.state} data-state={block.kind}>
-          <Block block={block} onRetry={onRetry} />
+          <Block block={block} onRetry={onRetry} onLatest={onLatest} />
         </div>
       ))}
     </div>
   );
 }
 
-function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
+function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () => void; onLatest: () => void }) {
+  const latest = <button type="button" className={styles.button} onClick={onLatest}>{strings.states.seeLatest}</button>;
   switch (block.kind) {
     case "loading":
       return (
@@ -42,6 +47,29 @@ function Block({ block, onRetry }: { block: PanelBlock; onRetry: () => void }) {
           <button type="button" className={styles.button} onClick={onRetry}>
             {strings.states.retry}
           </button>
+        </>
+      );
+    case "saved":
+      return (
+        <>
+          <p className={styles.copy}>
+            <b>{interpolate(strings.states.saved, { time: <time key="time" dateTime={new Date(block.at).toISOString()}>{savedAt.format(block.at)}</time> })}</b>
+            {" "}{strings.states.savedHelp}
+          </p>
+          {latest}
+        </>
+      );
+    case "saved-failed":
+      return (
+        <>
+          <p className={styles.copy}>
+            <b>{block.gone ? strings.states.savedGone : strings.states.savedFailed}</b>
+            {block.gone && <> {strings.states.savedGoneHelp}</>}
+          </p>
+          <div className={styles.choices}>
+            {!block.gone && <button type="button" className={styles.button} onClick={onRetry}>{strings.states.retry}</button>}
+            {latest}
+          </div>
         </>
       );
     case "stale":
