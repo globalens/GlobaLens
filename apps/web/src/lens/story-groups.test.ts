@@ -474,7 +474,7 @@ test("a date, a column's name or a paper's name makes no event in Japanese", () 
   const ja = LANGS.findIndex(lang => lang.tag === "ja");
   const stories = ["渡し船が値上げ", "灯台の塔を公開", "合唱団に北の賞", "小麦粉が不足", "路面電車が港へ", "雨で決勝を延期", "図書館が望遠鏡を貸す", "将棋教室が水車小屋に移転",
     "養蜂家が豊作を喜ぶ"];
-  for (const added of ["2026年11月14日 ", "週末の話題 ", "東西新聞デジタル 北浜のニュースサイト ", "Web東西北浜 ", "北浜合同新聞プレミアム "]) {
+  for (const added of ["2026年11月14日 ", "週末の話題 ", "東西新聞デジタル 北浜のニュースサイト ", "Web東西北浜 ", "北浜合同新聞プレミアムオンライン "]) {
     const titles = stories.map((title,i) => i < 5 ? added + title : title);
     expect(listed(titles,ja).ranked(undefined,["ja"]).map(row => row.title)).toEqual(titles);
   }
