@@ -393,12 +393,12 @@ class Node:
             self.look_again(lock)
 
     def remove_guard(self) -> None:
-        """Ending the command that started the guard does not end its container."""
+        """Ending the command that started the guard does not end its container. Docker reports no
+        error if there is none, so an error means that it is still there, and in the way."""
         try:
             self.run(["docker", "rm", "--force", GUARD])
-        except CommandFailed as error:  # there is none
-            if error.status == NO_ANSWER:
-                raise Silent from None
+        except CommandFailed:
+            raise Silent from None
 
     def restoring(self) -> bool:
         """Whether the guard has said since the last look that a restore goes on."""
@@ -413,8 +413,17 @@ class Node:
         the database was lost, this is also what brings the ledger back (worker.recovery). That
         takes long, so the lock is read again meanwhile, and once more whatever the answer is:
         both going on and going back would start services by the roles from before."""
+        try:
+            self.remove_guard()  # one that a pass left behind when it was cut off
+            try:
+                self.run_guard(release, lock, state)
+            finally:
+                self.remove_guard()
+        finally:
+            self.look_again(lock)
+
+    def run_guard(self, release: Release, lock: Lock, state: State) -> None:
         guard = ["python", "-m", "worker.guard", "publish", "--", "true"]
-        self.remove_guard()  # one that a pass left behind when it was cut off
         began = heard = self.clock()
 
         def meanwhile() -> None:
@@ -442,9 +451,6 @@ class Node:
             if error.status == NO_ANSWER:
                 raise Silent from None
             raise Broken("its role guard cannot run") from None
-        finally:
-            self.remove_guard()
-            self.look_again(lock)
 
     # --- 5. switching ------------------------------------------------------------------------
 

@@ -68,6 +68,9 @@ class Machine:
         self.guard_takes = 0.0  # seconds until it answers
         self.guard_left = False  # whether its container still runs
         self.guards_lock = ""  # what it reads
+        self.unremovable = 0  # what `docker rm` ends with
+        self.removals = 0
+        self.while_removing: Callable[[int], None] = lambda nth: None
         self.restores = False  # whether the guard says that it restores
         self.while_guarding: Callable[[int], None] = lambda nth: None  # two minutes into each
         self.absent: set[str] = set()  # services that get no container
@@ -148,9 +151,11 @@ class Machine:
             }
             return "\n".join(c["Id"] for c in self.containers.values())
         elif words == ["rm", "--force", deploy.GUARD]:
-            if not self.guard_left:
-                raise deploy.CommandFailed(command, 1)
-            self.guard_left = False
+            self.removals += 1
+            self.while_removing(self.removals)
+            if self.unremovable:
+                raise deploy.CommandFailed(command, self.unremovable)
+            self.guard_left = False  # no error if there is none
         elif words[0] == "stop":
             for item in self.containers.values():
                 if item["Id"] in words:
@@ -1459,6 +1464,48 @@ def test_a_guard_that_was_left_behind_is_removed_first(
     machine.guard_left = True
     assert machine.one_pass() == 0
     assert machine.release() == {"two"}
+
+
+@pytest.mark.parametrize("status", [1, deploy.NO_ANSWER])
+def test_a_guard_that_cannot_be_removed_counts_as_a_silent_one(
+    main: Main, machine: Machine, running: str, status: int
+) -> None:
+    """The release is not at fault, and the next guard could not have its name."""
+    commit = main.release("two")[:7]
+    machine.guard_left, machine.unremovable = True, status
+    for nth in (1, 2):
+        assert machine.one_pass() == 0
+        assert machine.pings[-1][1].endswith(f"guard of {commit} gave no answer, {nth} of 3 times")
+    assert machine.release() == {"one"} and "publish" in machine.running()
+    machine.unremovable = 0
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
+
+
+@pytest.mark.parametrize("nth", [1, 2, 3, 4])  # before and after the guard, both times
+@pytest.mark.parametrize("status", [1, deploy.NO_ANSWER])
+def test_a_stop_is_seen_even_if_the_guard_cannot_be_removed(
+    main: Main, machine: Machine, running: str, nth: int, status: int
+) -> None:
+    main.release("two")
+    started: list[str] = []
+    ordinary = machine.up
+
+    def merge(removal: int) -> None:
+        if removal == nth:
+            main.roles(DRILL.format(node="paid", services='"publish"'))
+            machine.unremovable = status
+            machine.up = up  # type: ignore[method-assign]
+
+    def up(names: list[str], images: dict[str, str]) -> None:
+        started.extend(names)
+        ordinary(names, images)
+
+    machine.removals = 0
+    machine.while_removing = merge
+    machine.one_pass()
+    assert machine.unremovable and "publish" not in started
+    assert "publish" not in machine.running() and machine.state()["failed"] == ""
 
 
 def test_the_guards_signs_of_life_begin_as_the_deployer_expects() -> None:
