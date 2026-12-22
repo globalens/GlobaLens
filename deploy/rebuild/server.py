@@ -83,7 +83,10 @@ Call = Callable[..., Any]
 
 
 def ovh(keys: Mapping[str, str]) -> Call:
-    """OVH's API, signed as its own client does it: https://github.com/ovh/python-ovh"""
+    """OVH's API, signed as its own client does it: https://github.com/ovh/python-ovh
+
+    OVH defines the signature with SHA-1, so a scanner's "weak hash" cannot be fixed here. The
+    secret is long and random, and everything travels over TLS."""
 
     def call(method: str, route: str, body: dict[str, Any] | None = None) -> Any:
         url = API + route
