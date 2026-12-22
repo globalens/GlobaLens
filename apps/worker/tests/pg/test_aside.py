@@ -327,6 +327,27 @@ def test_a_repair_that_died_between_its_two_writes_is_finished_under_the_same_na
     assert set(world.store.objects) - before == {row(TR, HOUR)["parquet_key"]}
 
 
+def test_a_file_damaged_while_it_is_repaired_is_repaired_after_the_lease(
+    world: World, row: ReadRow
+) -> None:
+    """Found by the property test: the damage comes after the repair chose the name."""
+    world.load((EN, HOUR), (TR, HOUR))
+    damage_and_set_aside(world, row, (TR, HOUR))
+    name = row(TR, HOUR)["parquet_key"]
+    first = aside.mend(world.conn, world.store, world.fetch, clock=world.clock)
+    while next(first) is not Step.STORED:
+        pass
+    world.store.objects[name] = b"short"
+    with pytest.raises(ValueError, match="different bytes"):
+        next(first)
+    assert world.mend() is Mended.IDLE, "its lease still holds the row"
+    world.now += 6 * MINUTE
+    assert world.mend() is Mended.RESTORED
+    assert row(TR, HOUR)["parquet_key"] != name and world.store.objects[name] == b"short"
+    assert world.pass_().outcome is Outcome.PUBLISHED
+    assert world.shown() == {(EN, HOUR), (TR, HOUR)}
+
+
 def test_a_store_full_of_damaged_names_puts_the_repair_off(
     world: World, row: ReadRow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
