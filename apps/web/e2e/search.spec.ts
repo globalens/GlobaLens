@@ -8,7 +8,7 @@ async function type(page: Page, text: string) {
   await page.getByRole("searchbox").fill(text);
 }
 
-for (const word of ["war", "oil", "ai", "orange", "mary", "island", "reading", "strike"]) {
+for (const word of ["war", "oil", "ai", "orange", "mary", "island", "reading", "strike", "Florida", "Manhattan", "luck", "campaña"]) {
   test(`Enter on "${word}" searches headlines and does not move the globe`, async ({ page }) => {
     await page.goto("/?ll=20,30");
     await type(page, word);
@@ -84,6 +84,18 @@ test("the towns load with the search box, and Enter goes to one", async ({ page 
   await page.getByRole("searchbox").press("Enter");
   await expect.poll(() => at(page).get("ll")).toMatch(/^24\./);
   expect(at(page).has("q")).toBe(false);
+});
+
+test("Enter waits 10 seconds for a file that never arrives, then searches the headlines", async ({ page }) => {
+  await page.route("**/place-names/towns*.json", () => {/* Never answered. */});
+  await page.goto("/?ll=20,30");
+  await type(page, "strike");
+  const pressed = Date.now();
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.getByText("Checking place names…")).toBeVisible();
+  await expect.poll(() => at(page).get("q"), { timeout: 15_000 }).toBe("strike");
+  expect(Date.now() - pressed).toBeGreaterThan(9_000);
+  expect(at(page).get("ll")).toBe("20,30");
 });
 
 test("Enter goes to a city without waiting for the towns", async ({ page }) => {

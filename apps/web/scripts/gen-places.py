@@ -71,7 +71,7 @@ SCRIPTS = {
 }
 # Spellings that are everyday English words. Someone who types one means the word.
 ORDINARY = {
-    *("bale", "barrow", "bose", "brack", "canton", "caza", "grenade", "humus", "luck", "palmer"),
+    *("bale", "barrow", "bose", "brack", "canton", "caza", "grenade", "humus", "palmer"),
     *("pristine", "rest", "valence"),
     # And of towns.
     *("bogue", "circa", "come", "duma", "formerly proven", "hincha", "hive", "human", "magnesia"),
@@ -539,6 +539,7 @@ MOVED = {
     1159147523: (30.222, 51.273),  # Chernobyl
     1159141165: (131.154, 46.636),  # Shuangyashan
     1159147667: (-66.383, 50.2),  # Sept-Îles
+    1159145327: (129.09, -24.87),  # Kaltukatjara
 }
 # The towns follow the rule of the cities above: GDELT's country, but Palestinian towns say
 # Palestine. Where GDELT names no town of a territory, its other towns there decide.
@@ -577,6 +578,7 @@ ACROSS = {
 # them.
 AREAS = {
     1159122569: "Oromia",  # Gore, Ethiopia
+    1159139387: None,  # Saint-Georges, French Guiana. The file says Amapá, which is in Brazil.
     "Ais": "Aysén",
     "Amapi": "Amapá",
     "BHo-B": "Bío-Bío",
@@ -600,12 +602,14 @@ AREAS = {
     "Sakha (Yakutia)": "Sakha",
     "Xinjiang Uygur": "Xinjiang",
 }
-# Town names that are everyday words too. The search lists the town, but Enter searches the
-# headlines.
+# Town names that are everyday words too, or the name of a much better known state or borough. The
+# search lists the town, but Enter searches the headlines. A word that is written with an accent
+# stands here as it is written, and a second time without it.
 WORDS = {
     *("alert", "alice", "alliance", "alpine", "alta", "americana", "amos", "anderson"),
     *("angers", "aurora", "azul", "barras", "bath", "batman", "bello", "bend", "bishop"),
     *("bo", "boulder", "brooks", "bryan", "butte", "buy", "calabozo", "caldera"),
+    *("campaña", "como", "cómo", "elk", "florida", "manhattan", "paro"),
     *("campana", "canela", "canton", "cartwright", "circle", "clare", "cobalt", "colon"),
     *("concord", "constitucion", "cornwall", "coronel", "craig", "dalton", "dauphin"),
     *("derby", "dolores", "eagle", "emerald", "enterprise", "entre rios", "estancia"),
@@ -644,10 +648,15 @@ def with_everyday(name, script, row):
     return "|".join(known + extra)
 
 
+# Letters that Unicode does not take apart, as in places.ts. Casefold already turns ß into ss.
+LETTERS = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ı": "i", "æ": "ae", "œ": "oe"})
+
+
 def fold(text):
     """Without accents, apostrophes and case, as the site compares names (places.ts)."""
     text = unicodedata.normalize("NFKD", text).casefold()
     text = "".join(c for c in text if not unicodedata.combining(c) and c not in "'’‘ʼʻ`.")
+    text = text.translate(LETTERS)
     return re.sub(r"[\s,()-]+", " ", text).strip()
 
 
@@ -884,7 +893,7 @@ def province(row):
 
 countries, country_of = numbered([town_country(row) for row in towns])
 provinces, province_of = numbered([province(row) for *_, row in places] + [*map(province, towns)])
-unused = WORDS - {fold(name) for name in town_names}
+unused = {fold(word) for word in WORDS} - {fold(name) for name in town_names}
 if unused:
     raise SystemExit(f"no town has the name {sorted(unused)}")
 write(

@@ -31,13 +31,14 @@ export interface PlaceHit extends Place {
 // usually means the word, so the place is listed but Enter searches the headlines.
 const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "helena", "karma", "katherine", "leticia",
   "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria",
-  "cork", "flint", "ganja", "hue", "mobile", "nice", "providence", "split", "tamale", "tyre", "van"]);
+  "cork", "flint", "ganja", "hue", "luck", "mobile", "nice", "providence", "split", "tamale", "tyre", "van"]);
 
-// Real places that are not among these cities and are one letter from one. Nobody mistyped them.
+// Real places that are not among these cities and are one letter from one, and the word "media".
+// Nobody mistyped them.
 const elsewhere = new Set(["armadale", "badung", "bandon", "castres", "changdu", "charlestown", "chiang rai", "chitra",
-  "constantia", "frankfort", "georgina", "hainan", "huadian", "katanga", "khanpur", "malabon", "mendota", "milwaukie",
-  "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "palamu", "petrolia", "rayleigh", "samaria",
-  "stawley", "taian", "whitehouse", "yunyang", "yuyang", "zhangjiang"]);
+  "constantia", "frankfort", "georgina", "guigang", "hainan", "huadian", "icheon", "indre", "katanga", "khanpur", "malabon", "media", "mendota", "milwaukie",
+  "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "palamu", "palanga", "petrolia", "rayleigh", "samaria",
+  "stawley", "taian", "whitehouse", "yunlin", "yunyang", "yuyang", "zhangjiang"]);
 
 // Persian and Urdu keyboards have their own kaf, yeh and heh.
 const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe",
@@ -124,8 +125,9 @@ function foldedCountries(countries: PlaceNames["countries"]) {
 export function searchPlaces(input: string, names?: PlaceNames | null, towns?: Towns | null): PlaceHit[] {
   const term = fold(input);
   if (!term) return [];
-  const typedPlainly = input.trim().toLowerCase() === term;
-  const isWord = typedPlainly && everyday.has(term), isTownWord = isWord || (typedPlainly && !!towns?.words.has(term));
+  // As typed: "luck" is a word and "Łuck" is a city. "Cómo" is a word with its accent, and listed so.
+  const typed = input.trim().normalize("NFC").toLowerCase();
+  const isWord = everyday.has(typed), isTownWord = isWord || !!towns?.words.has(typed);
   const citySpellings = names && foldedRows(names.cities), townSpellings = names?.towns && foldedRows(names.towns);
   const countryNames = names && foldedCountries(names.countries);
   const found: {place: PlaceHit; rank: number}[] = [];
