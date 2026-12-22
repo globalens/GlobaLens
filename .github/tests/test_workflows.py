@@ -28,6 +28,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 EXPECTED_WORKFLOWS = {
+    "basemap-publish.yml",
     "basemap.yml",
     "ci.yml",
     "claude-review.yml",
@@ -58,6 +59,7 @@ SCOPES = {
     "statuses",
 }
 WRITE_ALLOWED = {
+    ("basemap-publish.yml", "propose"): {"contents", "pull-requests"},
     ("codeql.yml", "analyze"): {"security-events"},
     ("release-please.yml", "release-please"): {"contents", "issues", "pull-requests"},
     ("claude-review.yml", "review"): {"pull-requests"},
@@ -528,3 +530,16 @@ def test_a_pull_requests_code_never_runs_beside_the_preview_key() -> None:
     assert "needs.ready.outputs.host != ''" in expression(jobs["build"]["if"])
     assert "needs.ready.outputs.host != ''" in expression(jobs["remove"]["if"])
     assert jobs["publish"]["needs"] == ["ready", "build"] and "if" not in jobs["publish"]
+
+
+def test_a_new_map_is_in_storage_before_a_pull_request_names_it() -> None:
+    workflow = by_name("basemap-publish.yml")
+    jobs = workflow.jobs()
+    # A person starts it: the monthly schedule is on hold.
+    assert set(workflow.triggers()) == {"workflow_dispatch"}
+    assert set(jobs) == {"ready", "build", "publish", "propose"}
+    assert jobs["propose"]["needs"] == "publish" and "if" not in jobs["propose"]
+    # The job that can write to the repository has no key to storage, and the other way round.
+    assert [name for name, job in jobs.items() if "secrets." in str(job)] == ["publish"]
+    assert mapping(jobs["publish"]["environment"], "publish")["name"] == "production"
+    assert "refs/heads/main" in str(steps(jobs["ready"], "ready")[-1]["run"])
