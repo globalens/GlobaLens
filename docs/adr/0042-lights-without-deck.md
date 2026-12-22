@@ -22,7 +22,9 @@ Draw the lights in one custom MapLibre layer (`light-layer.ts`) and remove deck.
 
 ## Evidence
 
-The [size gate](../../apps/web/.size-limit.ts) measures the download on every change. The pull request has the sizes and frame rates before and after, and says which of them could be measured.
+- **Download.** The [size gate](../../apps/web/.size-limit.ts) counts what the interactive route loads after its first page. The same build went from 797 kB to 572 kB compressed, against a budget of 800 kB. The first page did not change.
+- **Context loss.** When the browser drops the graphics context and restores it, deck.gl keeps a handle to the lost one and its lights stay dark. This layer uploads its buffers again. A browser test covers it.
+- **Frame time.** Not measured yet. The computer was too busy for a timing to count. The new layer draws one instance per place, where the old one drew one per report.
 
 ## Consequences
 
