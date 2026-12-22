@@ -9,7 +9,8 @@
 .reading > * + *::before { content: "·"; margin-inline: 7px; color: var(--color-text-3); }
 /* Nothing to say before the first count, and nothing over an empty place. */
 .instrument:not([data-counted], [data-topic]) .reading, .instrument[data-counted="0"]:not([data-topic]) .reading, .instrument[data-topic="0"] .reading { opacity: 0; visibility: hidden; }
-/* Close to the ground the line stands on the map itself, and the lights go up to white. */
+/* Close to the ground, and on a phone with the Timeline open, the line stands on the map itself, and
+   the lights go up to white. */
 .reading::before {
   content: ""; position: absolute; inset: -8px -100vw -34px; z-index: -1;
   background: linear-gradient(rgb(3 5 9 / 94%) 45%, transparent);
@@ -26,6 +27,7 @@
 .timing small { color: var(--color-text-2); }
 @media (max-width: 767px), (max-height: 500px) {
   .reading { font-size: 13px; }
+  :global(body):has(dialog[open][data-tool="timeline"]) .reading::before { opacity: 1; }
   .roomy { display: none; }
   .instrument[data-compact] .reading { display: none; }
 }

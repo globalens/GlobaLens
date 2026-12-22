@@ -8,14 +8,14 @@ describe("the UI strings module", () => {
     expect(strings.states.failed).toBe("Couldn’t load the latest data.");
     expect(strings.states.retry).toBe("Retry");
     expect(strings.states.noWebgl).toBe("This browser can show the globe as a still image.");
-    expect(staleCopy({ streams: ["english", "translated"], sinceUtc: "14:00" })).toBe(
-      "GDELT hasn’t published since 14:00 UTC; showing the last good data",
+    expect(staleCopy(["english", "translated"])).toBe(
+      "GDELT hasn’t published since {since}; showing the last good data",
     );
   });
 
   test("one stale stream is named", () => {
-    expect(staleCopy({ streams: ["translated"], sinceUtc: "13:45" })).toBe(
-      "GDELT hasn’t published translated articles since 13:45 UTC; showing the last good data",
+    expect(staleCopy(["translated"])).toBe(
+      "GDELT hasn’t published translated articles since {since}; showing the last good data",
     );
   });
 

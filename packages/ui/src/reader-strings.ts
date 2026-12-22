@@ -1,5 +1,5 @@
 export const readerStrings = {
-  tools:"Explore the news", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", range:"{from} to {to}, {zone}", yourTime:"your time", utc:"UTC", collectedHelp:"These are the times when GDELT collected the reports.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
+  tools:"Explore the news", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", range:"{from} to {to}, {zone}", yourTime:"your time", collectedHelp:"These are the times when GDELT collected the reports.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
   placeholder:"City, country or keyword", places:"Places", didYouMean:"Did you mean",
   topicHere:"Find headlines in this area", enterKey:"Enter does this", enterPlace:"Enter goes to {place}.", enterTopic:"Enter finds headlines in this area.", topic:"Topic", clearTopic:"Clear topic", noTopic:"No headlines with “{topic}” here.", noTopicYet:"No headlines with “{topic}” here yet.",
   topicScope:"The map shows only the headlines listed here.",
@@ -16,9 +16,9 @@ export const readerStrings = {
   shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause replay", pauseShort:"Pause",
   reportsPerHour:"Reports per hour, whole world", selectedHour:"in this hour",
   replayHour:"Show the news up to", duration:"How much time to show", latest:"Latest", day:"Full day",
-  hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Go back to the latest news", archive:"Archive", noHours:"The news isn’t loaded yet.",
+  hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Go back to the latest news", noHours:"The news isn’t loaded yet.",
   outsideDay:"This hour isn’t part of the day shown here.", previousHour:"Previous hour", nextHour:"Next hour",
-  scriptOnly:"The title shows this script. Its language is unconfirmed.",
+  scriptOnly:"The title shows this script. Its language is unconfirmed.", unconfirmed:"Language not confirmed",
   mappedMentions:"Stories that mention this area", onMap:"Show on map", mentions:"mentions {place}", placeNear:"a place near {city}", placeAway:"a place {distance} km away", mt:"Machine translation", roughMt:"Rough machine translation",
   searchBroader:"Look in reports that name only a country or region", inLanguages:"languages", nearCentre:"Near the centre", region:"Across the region",
 } as const;

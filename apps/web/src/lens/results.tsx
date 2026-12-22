@@ -1,6 +1,6 @@
 "use client";
 
-import { type LensCap } from "@globalens/lens/cap";
+import { containsRow, type LensCap } from "@globalens/lens/cap";
 import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
@@ -143,6 +143,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!empty || !cap || area) return null;
     const [x,y,z] = cap.center;
     const anchor = {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI};
+    // The ring can hold news without holding the topic. Then the topic goes, and the view stays.
+    if (topic && entries.some(entry => {
+      const vectors = vectorsFor(entry), languages = entry.data.points.lang;
+      return languages.some((lang, row) => (language == null || lang === language) && containsRow(cap, vectors, row));
+    })) return {here:nearbyCity(anchor.longitude, anchor.latitude)?.city ?? null};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
     if (!point) return null;
@@ -153,7 +158,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     const away = strings.headlines.away.replace("{distance}",
       readableKm(distanceKm(anchor.longitude, anchor.latitude, point.longitude, point.latitude)));
     return {...point, name:where, away:city.km <= NEAR_KM ? ", " + away : ""};
-  }, [empty, cap, area, entries, vectorsFor, language]);
+  }, [empty, cap, area, entries, vectorsFor, language, topic]);
 
   // A row names its place only where the heading does not already.
   const places = useMemo(() => {
@@ -214,9 +219,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <div className={styles.actions}><button type="button" className={styles.first} onClick={searchWorldwide}>{readerStrings.searchWorld}</button></div>
       </> : <p role="status" className={styles.none}>{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
-      {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
+      {nearby && <div className={styles.actions}>{"here" in nearby ? <button type="button" onClick={() => selectTopic("")}>
+        {nearby.here ? interpolate<ReactNode>(copy.allNear, {place:<bdi key="place">{nearby.here}</bdi>}) : copy.allHere}
+      </button> : <button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
         {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>{nearby.away}
-      </button></div>}
+      </button>}</div>}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
           <button type="button" disabled={status === "busy"} onClick={() => {

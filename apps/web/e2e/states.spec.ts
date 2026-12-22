@@ -58,7 +58,7 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
     return route.fulfill({ json: { ...doc, seq: requests } });
   });
   await page.goto("/");
-  await expect(panel(page).getByText(/since 14:10 UTC/)).toBeVisible();
+  await expect(panel(page).getByText(/since 16:10;/)).toBeVisible();
   await page.clock.fastForward(60_000);
   await expect.poll(() => requests).toBe(2);
   await page.clock.fastForward(10_000);
@@ -69,12 +69,12 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
   expect(requests).toBe(3);
 });
 
-test("stale over 45 minutes: the warning badge names the last stamp in UTC", async ({ page }) => {
+test("stale over 45 minutes: the warning badge names the last stamp on the reader's clock", async ({ page }) => {
   const now = Date.parse("2026-11-14T14:50:00Z");
   await page.clock.setFixedTime(now);
   await serveNow(page, { body: nowJson(now, { stampAgo: 50, writtenAgo: 3 }) });
   await page.goto("/");
-  await expect(panel(page).getByText("GDELT hasn’t published since 14:00 UTC; showing the last good data")).toBeVisible();
+  await expect(panel(page).getByText("GDELT hasn’t published since 16:00; showing the last good data")).toBeVisible();
 });
 
 test("now.json itself over 45 minutes old: publishing has paused", async ({ page }) => {

@@ -10,7 +10,7 @@ export { Time, type TimeProps } from "./primitives/Time";
 export { isKnownForeign } from "./device-translation";
 export { directionOf, langByIndex, languageName, LANGS, type Direction, type Lang } from "./lang";
 export { copiesLabel, information, interpolate, staleCopy, strings, type Stream } from "./strings";
-export { formatClock, formatUtc, formatUtcClock } from "./time";
+export { formatClock, formatMoment, formatUtc } from "./time";
 
 export { dataAgeLabel } from "./strings";
 

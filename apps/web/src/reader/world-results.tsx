@@ -1,4 +1,4 @@
-import {EnglishLine,headlineLanguage,directionOf,langByIndex,interpolate,readerStrings as copy,strings} from "@globalens/ui";
+import {EnglishLine,headlineLanguage,directionOf,langByIndex,interpolate,readerStrings as copy,strings,formatMoment,formatUtc} from "@globalens/ui";
 import {useEffect,useRef,useState,type ReactNode,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {readableKm} from "../globe/geometry";
@@ -10,7 +10,6 @@ import styles from "./tools.module.css";
 
 // Keep only the list the reader last left. Older entries can replay the same immutable index.
 let lastExplored:{root:string;query:string;groups:WorldHit[][]} | null = null;
-const localHour = new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const story = (row:WorldHit) => row.iv + "." + row.key;
 
 function WorldResult({row, focus, replay}: {
@@ -22,9 +21,7 @@ function WorldResult({row, focus, replay}: {
   const destination = city.km <= NEAR_KM ? copy.nearbyReplay + " " + city.name
     : strings.globe.farPlace.replace("{distance}",readableKm(city.km)).replace("{place}",city.name);
   const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row.title}</bdi> : row.title;
-  const hour = new Date(storyCollectionHour(row.iv));
-  const iso = hour.toISOString();
-  const utc = iso.slice(0,16).replace("T"," ") + " UTC";
+  const hour = storyCollectionHour(row.iv), utc = formatUtc(hour);
   return <>
     {row.url ? <a href={row.url} lang={lang} dir={dir} target="_blank" rel="noopener noreferrer">{title}</a> :
       <span lang={lang} dir={dir}>{title}</span>}
@@ -32,7 +29,7 @@ function WorldResult({row, focus, replay}: {
     <small><bdi>{row.outlet}</bdi></small>
     <button type="button" ref={focus} onClick={event => replay(row,event.currentTarget)}>
       {copy.locate} · <bdi>{destination}</bdi>
-      <time dateTime={iso} title={utc}>{localHour.format(hour)}<span className="visually-hidden"> · {utc}</span></time>
+      <time dateTime={new Date(hour).toISOString()} title={utc}>{formatMoment(hour)}<span className="visually-hidden"> · {utc}</span></time>
     </button>
   </>;
 }

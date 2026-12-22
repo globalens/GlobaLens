@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openAbout, openList } from "./support";
+import { openAbout, openList, serveEmptyDetailTiles } from "./support";
 
 const makers = ["https://www.gdeltproject.org/", "https://www.naturalearthdata.com/", "https://protomaps.com/",
   "https://www.openstreetmap.org/copyright"];
@@ -50,6 +50,34 @@ test("the map says whose it is from the moment it shows, and folds that into the
   await expect(credit).toBeHidden({timeout: 10_000});
   await expect((await openAbout(page)).getByRole("link", {name: "© OpenStreetMap contributors"})).toBeVisible();
 });
+
+for (const width of [320, 360, 375, 390, 412]) {
+  test(`no control lies on the credit at ${width}px, far out or close up`, async ({page, isMobile}) => {
+    test.skip(!isMobile, "phone widths");
+    await page.setViewportSize({width, height: 740});
+    await serveEmptyDetailTiles(page);
+    for (const [zoom, makers] of [[2, ["© OpenStreetMap", "GDELT"]], [9, ["© OpenMapTiles", "© OpenStreetMap", "GDELT"]]] as const) {
+      await page.goto(`/?ll=20,30&z=${zoom}`);
+      await expect(page.locator("[data-webgl]")).toHaveAttribute("data-webgl", "ready", {timeout: 20_000});
+      const about = page.getByRole("button", {name: "About this map"});
+      const credit = about.locator("xpath=following-sibling::p");
+      for (const name of makers) await expect(credit.getByRole("link", {name, exact: true})).toBeVisible();
+      const boxes = await credit.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const rect = (r: DOMRect) => ({left: r.left, right: r.right, top: r.top, bottom: r.bottom});
+        return {credit: rect(el.getBoundingClientRect()), text: rect(text.getBoundingClientRect()),
+          lines: new Set([...el.querySelectorAll("a")].map(link => Math.round(link.getBoundingClientRect().top))).size,
+          buttons: [...document.querySelectorAll("button")].filter(button => button.checkVisibility()).map(button => rect(button.getBoundingClientRect()))};
+      });
+      expect(boxes.lines).toBe(zoom === 2 ? 1 : 2);
+      expect(boxes.text.left).toBeGreaterThanOrEqual(boxes.credit.left);
+      expect(boxes.text.right).toBeLessThanOrEqual(boxes.credit.right);
+      expect(boxes.buttons.filter(b => b.left < boxes.credit.right && b.right > boxes.credit.left &&
+        b.top < boxes.credit.bottom && b.bottom > boxes.credit.top)).toEqual([]);
+    }
+  });
+}
 
 for (const viewport of [{width: 1024, height: 768}, {width: 768, height: 768},
   {width: 390, height: 844}, {width: 320, height: 568}, {width: 390, height: 390}]) {

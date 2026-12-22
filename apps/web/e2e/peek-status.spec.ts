@@ -88,8 +88,8 @@ for (const scenario of cases) {
       await expect(page.getByRole("status").filter({hasText: scenario.label})).toHaveCount(1);
       await clock.locator("summary").tap();
       if (scenario.name.includes("stale")) {
-        if (scenario.english !== current) await expect(clock.getByText(/English articles since 00:00 UTC/)).toBeVisible();
-        if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 00:15 UTC/)).toBeVisible();
+        if (scenario.english !== current) await expect(clock.getByText(/English articles since 02:00;/)).toBeVisible();
+        if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 02:15;/)).toBeVisible();
       } else if (scenario.name === "publisher paused") {
         await expect(clock.getByText(/updates are paused/i)).toBeVisible();
       } else {
@@ -139,7 +139,7 @@ test("an archive identifies its edition while its first points are loading", asy
   try {
     await page.goto("/?ll=20,30");
     const clock = page.locator("#data-clock-summary");
-    await expect(clock.getByText("Archive",{exact:false})).toBeVisible();
+    await expect(clock.getByText(/^Paused/)).toBeVisible();
     await expect(clock).toHaveAccessibleName(/Updates paused/);
     const paper = page.getByRole("complementary",{name:"News from this area"});
     await expect(paper.getByText(/updates are paused/i)).toHaveCount(0);
@@ -159,7 +159,7 @@ test("a restored archive fits its masthead and first headline in the phone peek"
   const topic = drawer.getByRole("button", {name: "Clear topic"});
   const replay = drawer.getByRole("button", {name: /Go back to the latest news/});
   const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
-  await expect(clock.getByText(/Archive/)).toBeVisible();
+  await expect(clock.getByText(/^Paused/)).toBeVisible();
   await expect(drawer.getByRole("heading", {name: "Fixture region, Fixture country"})).toBeVisible();
   await expect(drawer.getByText("The map shows only the headlines listed here.")).toBeAttached();
   await expect(original).toBeAttached();

@@ -20,9 +20,9 @@ const text = (savedDay: string | null, { shown = doc, coverageFailed = false } =
 
 test("a saved day never speaks of the latest news or of how late it runs", () => {
   const saved = text("2026-11-10");
-  expect(saved).toContain("Saved day, not live 10 Nov 2026");
+  expect(saved).toContain("Saved day, not live 10 Nov 2026 UTC");
   expect(saved).toContain("It does not update.");
-  expect(saved).toContain("2026-11-10 23:45");
+  expect(saved).toMatch(/News up to 1[01] Nov \d\d:\d\d , your time/);
   expect(saved).not.toMatch(/latest|shows up here/i);
 });
 

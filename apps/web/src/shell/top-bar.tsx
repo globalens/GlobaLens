@@ -1,4 +1,4 @@
-import { readerStrings, Badge, dataAgeLabel, interpolate, LANGS, strings } from "@globalens/ui";
+import { readerStrings, Badge, dataAgeLabel, formatMoment, formatUtc, interpolate, LANGS, strings } from "@globalens/ui";
 import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
@@ -40,12 +40,12 @@ export function LanguageControls() {
   );
 }
 
-/** "2026-11-10" as the badge and as a sentence write it. */
+/** "2026-11-10" as the badge and as a sentence write it. It is a day in UTC, and the copy says so. */
 function utcDay(day: string) {
   const at = Date.parse(day + "T00:00:00Z");
   const format = (month: "short" | "long") =>
     new Intl.DateTimeFormat("en-GB", { day: "numeric", month, year: "numeric", timeZone: "UTC" }).format(at);
-  return {short: format("short"), long: format("long")};
+  return {short: format("short") + " UTC", long: format("long")};
 }
 
 type FeedWarning = Extract<PanelBlock, {kind: "stale" | "paused" | "failed" | "saved"}>;
@@ -70,10 +70,9 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
   // Two different things: a site that is one saved day, and a shared link to an edition of the live site.
   const day = savedDay === null ? null : utcDay(savedDay);
   const savedView = !day && !!doc?.frozen;
-  // The notice in the list gives a saved view's time on the reader's own clock. The two must name one day.
-  const dateLabel = day ? day.short : oldEdition && clock.latest !== null
-    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", ...(!savedView && { timeZone: "UTC" }) }).format(clock.latest)
-    : null;
+  // On the reader's own clock, like the headlines and the Timeline. A phone has room for the day only.
+  const moment = clock.latest === null ? "" : formatMoment(clock.latest);
+  const dateLabel = day ? day.short : oldEdition ? <>{moment.slice(0, -6)}<span className={styles.hour}>{moment.slice(-6)}</span></> : null;
   const warning = warnings[0];
   let notice: string | undefined;
   if (savedView) notice = copy.savedView;
@@ -87,6 +86,9 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
   // A phone shows the age in short from the start. The full text takes a second row there, and the globe
   // moved down for it until the data arrived.
   const plainAge = !noticeText && !cached && !dateLabel;
+  // The same state for a phone, in one word where the full one takes more.
+  const short = savedView ? copy.savedShort : warning?.kind === "stale" ? copy.delayedShort
+    : warning?.kind === "failed" ? copy.refreshFailed : copy.pausedShort;
   return (
     <header ref={ref} className={`${paper.topBar} ${styles.topBar}`}>
       <Link href="/" className={paper.brand} aria-label={strings.brand.home} onClick={event => {
@@ -108,18 +110,18 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
         <summary ref={summary} id="data-clock-summary">
         <Badge tone={day || (notice && !savedView) || coverageFailed || cached || (!savedView && (clock.minutes ?? 0) > 45) ? "warning" : "neutral"}>
           {day ? <strong className={styles.saved}>{copy.savedDay}, {copy.notLive}</strong>
-            : dateLabel && <span className={styles.archive} aria-hidden="true">{savedView ? copy.savedShort : readerStrings.archive} · </span>}
+            : dateLabel && <span className={styles.archive} aria-hidden="true">{short} · </span>}
           {noticeText && <strong className={styles.clockWarning}>{noticeText}</strong>}
-          <span className={plainAge ? styles.longAge : undefined}>{cached && `${copy.cached} · `}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
+          <span className={plainAge ? styles.longAge : undefined}>{cached && <span className={styles.cached}>{copy.cached} · </span>}{dateLabel ?? (clock.minutes === null ? (doc ? copy.ageMissing : copy.clockMissing) : dataAgeLabel(clock.minutes))}</span>
           {plainAge && <span aria-hidden="true" className={styles.shortAge}>{clock.minutes === null ? "–" : `${clock.minutes} min old`}</span>}
         </Badge>
         </summary>
         <div className={styles.clockDetail} tabIndex={warning || coverageFailed ? 0 : undefined}
           role={warning || coverageFailed ? "region" : undefined} aria-labelledby="data-clock-summary">
           {day && <p><strong>{interpolate(copy.savedHelp, {day: day.long})}</strong></p>}
-          {clock.latest !== null && <p>{copy.through} <time dateTime={new Date(clock.latest).toISOString()}>
-            {new Date(clock.latest).toISOString().slice(0,16).replace("T"," ")} UTC
-          </time></p>}
+          {clock.latest !== null && <p>{copy.through} <time dateTime={new Date(clock.latest).toISOString()} title={formatUtc(clock.latest)}>
+            {moment}
+          </time>, {readerStrings.yourTime}</p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} onLatest={onLatest} />}
           {coverageFailed && <CoverageWarning cached atLimit={coverage.atLimit} announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
           {!day && <p>{copy.typical.replace("{lag}", clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated)}</p>}
