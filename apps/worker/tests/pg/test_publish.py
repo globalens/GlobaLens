@@ -8,7 +8,7 @@ GKG files (`.example` outlets and links) in an in-memory store. Time is passed i
 import json
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ import psycopg
 import pytest
 from gdelt import Stream, parse_gkg
 from psycopg.rows import dict_row
-from worker import dataplane, lake, manifest, publisher
+from worker import dataplane, freshness, lake, manifest, publisher
 from worker.dataplane import NOW_KEY, DataPlane, Interval, Plan, Put
 from worker.ledger import keys, publish
 from worker.ledger.publish import Outcome, Point
@@ -320,7 +320,7 @@ def test_a_pass_records_its_manifest_and_its_writes(conn: Connection, world: Wor
     assert record["started_at"] == record["finished_at"] == world.now
     objects = record["objects"]
     puts = objects["puts"]
-    assert objects["heads"] == len(result.plan.puts) and objects["skipped"] == 0
+    assert objects["heads"] == len(result.plan.kinds) and objects["skipped"] == 0
     assert sum(kind["n"] for kind in puts.values()) == len(world.store.puts)
     assert puts["now"]["n"] == 1 and puts["manifest"]["n"] == 1 and puts["points"]["n"] == 1
     assert puts["now"]["bytes"] == len(world.store.objects[NOW_KEY])
@@ -354,9 +354,10 @@ def test_a_crash_between_now_json_and_the_commit_is_published_again_under_the_ne
     _, titles = manifest.read_title_index(world.store.objects["cdn/" + unit.titles.key])
     named = {"cdn/" + unit.points.ref.key} | {"cdn/" + ref.key for ref in titles.cells.values()}
     assert named <= shard_keys  # the same shard keys
-    # Nothing that was already there was written again: only the manifest and now.json.
+    # Nothing that was already there was written again: only the manifest, journal and now.json.
     assert result.plan is not None
-    assert world.store.puts == [result.plan.manifest_key, NOW_KEY]
+    journal = f"cdn/{again.now.journal}"
+    assert world.store.puts == [result.plan.manifest_key, journal, NOW_KEY]
     assert [(p["seq"], p["finished_at"] is not None) for p in world.passes()] == [
         (1, False),
         (2, True),
@@ -591,19 +592,16 @@ def test_an_object_whose_key_is_not_the_hash_of_its_bytes_is_refused(
     world.now = HOUR + 8 * MINUTE
 
     class Forger(DataPlane):
-        def plan(
+        def passing(
             self,
             *,
             seq: int,
             now: datetime,
             ready: Sequence[Interval],
             published: Sequence[Interval],
-        ) -> Plan:
-            real = super().plan(seq=seq, now=now, ready=ready, published=published)
-            bad = Put("cdn/live/dt=2026-11-14/shards/" + "0" * 32 + ".arrow", b"x", "points")
-            return Plan(
-                (bad, *real.puts), real.now, real.manifest_key, real.named, real.cut, (), ()
-            )
+        ) -> Generator[Put, None, Plan]:
+            yield Put("cdn/live/dt=2026-11-14/shards/" + "0" * 32 + ".arrow", b"x", "points")
+            return (yield from super().passing(seq=seq, now=now, ready=ready, published=published))
 
     plane = Forger(dataplane.lake_reader(world.store.get))
     with pytest.raises(ValueError, match="not the hash"):
@@ -681,25 +679,136 @@ def test_a_second_publisher_process_exits_with_its_own_status(
     assert status == publisher.EXIT_LOCKED
 
 
-def test_the_process_publishes_pings_after_each_commit_and_stops_when_told(
-    connect: Callable[[], Connection], world: World, row: ReadRow
-) -> None:
-    world.load(EN, HOUR, at=HOUR - timedelta(hours=1))  # long since loaded: ready on its own
-    stop = threading.Event()
-    pings: list[str | None] = []
+class StopAtFirstWait(threading.Event):
+    """Ends `serve` the first time it has nothing left to do."""
 
-    def pinger(url: str | None) -> bool:
-        pings.append(url)
-        stop.set()  # one pass is enough
+    def wait(self, timeout: float | None = None) -> bool:
+        self.set()
+        return True
+
+
+def newest_stamp() -> datetime:
+    """The quarter hour the real clock is in: `serve` runs on the database's own time."""
+    now = datetime.now(UTC)
+    return now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+
+
+def serve_until_idle(conn: Connection, world: World) -> list[tuple[str | None, str | None]]:
+    pings: list[tuple[str | None, str | None]] = []
+
+    def pinger(url: str | None, failure: str | None = None) -> bool:
+        pings.append((url, failure))
         return True
 
     status = publisher.serve(
-        connect(), world.store, stop, healthcheck_url="https://hc.test/x", pinger=pinger
+        conn, world.store, StopAtFirstWait(), healthcheck_url="https://hc.test/x", pinger=pinger
     )
     assert status == 0
-    assert pings == ["https://hc.test/x"]
-    assert row(EN, HOUR)["state"] == "published"
+    return pings
+
+
+def test_the_process_publishes_and_pings_while_both_streams_are_fresh(
+    connect: Callable[[], Connection], world: World, row: ReadRow
+) -> None:
+    stamp = newest_stamp()
+    for stream in Stream:
+        world.load(stream, stamp, at=stamp)
+    pings = serve_until_idle(connect(), world)
+    assert pings == [("https://hc.test/x", None)]
+    assert row(EN, stamp)["state"] == "published"
     assert NOW_KEY in world.store.objects
+
+
+@pytest.mark.parametrize("stopped", [(EN,), (TR,), (EN, TR)])
+def test_a_commit_does_not_report_health_while_a_stream_has_stopped(
+    connect: Callable[[], Connection], world: World, stopped: tuple[Stream, ...]
+) -> None:
+    """The dead-man switch used to be fed by any committed pass, so the hourly tidy-up passes
+    kept it quiet for a day after the last file."""
+    for stream in Stream:
+        age = timedelta(hours=2) if stream in stopped else timedelta(0)
+        world.load(stream, newest_stamp() - age, at=newest_stamp() - timedelta(hours=1))
+    pings = serve_until_idle(connect(), world)
+    assert NOW_KEY in world.store.objects, "the pass itself committed"
+    assert ("https://hc.test/x", None) not in pings
+
+
+def test_freshness_reads_the_newest_published_and_the_newest_listed_stamp(
+    conn: Connection, world: World
+) -> None:
+    empty = freshness.read(conn)
+    assert [(s.stream, s.published, s.listed) for s in empty] == [
+        (EN, None, None),
+        (TR, None, None),
+    ]
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    world.now = HOUR + 5 * MINUTE
+    assert world.run(conn).outcome is Outcome.PUBLISHED
+    world.load(EN, HOUR + Q)  # loaded, not published
+    world.set_state(TR, HOUR + 2 * Q, "listed")
+    read = freshness.read(conn)
+    assert [(s.stream, s.published, s.listed) for s in read] == [
+        (EN, HOUR, HOUR + Q),
+        (TR, HOUR, HOUR + 2 * Q),
+    ]
+    assert abs(read[0].now - datetime.now(UTC)) < timedelta(minutes=5)
+
+
+def test_a_publisher_whose_passes_all_fail_still_reports_the_stopped_streams(
+    connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> publish.Result:
+        raise LookupError("a lake file is missing")
+
+    monkeypatch.setattr(publish, "run", broken)
+    monkeypatch.setattr(freshness, "SETTLE", 0.0)
+    world.set_state(EN, newest_stamp(), "listed")
+    ((url, failure),) = serve_until_idle(connect(), world)
+    assert url == "https://hc.test/x"
+    assert failure is not None and "english: nothing is published" in failure
+    assert "stuck on this node" in failure and "translated" in failure
+
+
+@pytest.mark.parametrize("damage", ["missing", "cut short"])
+def test_one_damaged_file_does_not_stop_the_process_from_publishing_the_rest(
+    connect: Callable[[], Connection], world: World, row: ReadRow, damage: str
+) -> None:
+    """It used to raise in every pass, each 30 seconds after the last, and publish nothing."""
+    stamp = newest_stamp()
+    for n in range(3):
+        for stream in Stream:
+            world.load(stream, stamp - n * Q, at=stamp)
+    bad = row(TR, stamp - Q)["parquet_key"]
+    if damage == "missing":
+        del world.store.objects[bad]
+    else:
+        world.store.objects[bad] = world.store.objects[bad][:-20]
+    pings = serve_until_idle(connect(), world)
+    states = {(s, n): row(s, stamp - n * Q)["state"] for s in Stream for n in range(3)}
+    assert states.pop((TR, 1)) == "loaded"
+    assert set(states.values()) == {"published"}
+    assert len(dataplane.cold_start(world.store.get).intervals) == 5
+    assert pings == [("https://hc.test/x", None)]
+
+
+def test_a_file_whose_repair_keeps_failing_is_reported_once_and_the_check_stays_green(
+    connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(freshness, "SETTLE", 0.0)
+    stamp = newest_stamp()
+    for n in range(2):
+        for stream in Stream:
+            world.load(stream, stamp - n * Q, at=stamp)
+    world.admin.execute(
+        "update ingest.interval set aside_at = now() - interval '61 minutes',"
+        " aside_reason = 'the zip cannot be opened'"
+        " where (stream, stamp) = ('english', %s)",
+        (stamp - Q,),
+    )
+    ((_, failure),) = serve_until_idle(connect(), world)
+    assert failure is not None and "english" in failure
+    assert "the zip cannot be opened" in failure and "everything else is published" in failure
 
 
 def test_the_process_stops_when_another_publisher_overtakes_it(
@@ -759,7 +868,8 @@ def test_upgrade_reuses_sealed_and_open_references_without_reencoding_legacy_row
     for key, data in old_objects.items():
         if key != NOW_KEY:
             assert world.store.get(key) == data
-    assert set(world.store.puts) == {advanced.plan.manifest_key, NOW_KEY}
+    journal = f"cdn/{manifest.read_now(world.store.objects[NOW_KEY]).journal}"
+    assert set(world.store.puts) == {advanced.plan.manifest_key, journal, NOW_KEY}
     assert before <= set(world.store.objects)
     assert dataplane.cold_start(world.store.get).intervals == {
         (s, HOUR + timedelta(hours=n)) for s in Stream for n in range(2)
@@ -784,7 +894,7 @@ def test_a_pass_allocated_before_the_cut_keeps_its_membership_after_a_late_commi
     assert finished.value.value.outcome is Outcome.PUBLISHED
     result = world.run(conn)
     assert result.plan and result.plan.hours and result.plan.open == ()
-    assert {put.kind for put in result.plan.puts} >= {"hour-points", "hour-index"}
+    assert set(result.plan.kinds.values()) >= {"hour-points", "hour-index"}
     assert len(result.plan.hours) == 1
     assert result.plan.hours[0].stamps[EN] == (HOUR, HOUR + Q)
 
@@ -805,7 +915,7 @@ def test_restart_after_two_seals_only_compacts_the_current_hour(
     assert resumed.plan and [h.hour for h in resumed.plan.hours] == stamps
     assert resumed.plan.hours[0] == before.hourly.hours[0]  # missed seal retains its original
     assert not resumed.plan.open
-    assert sum(p.kind == "hour-index" for p in resumed.plan.puts) <= 1
+    assert list(resumed.plan.kinds.values()).count("hour-index") <= 1
     expected = {(s, t) for s in Stream for t in stamps}
     assert dataplane.cold_start(world.store.get).intervals == expected
     restarted_again = world.run(conn)

@@ -58,6 +58,11 @@ function stream(value: unknown, slots: number) {
     observed_p95_s,
   };
 }
+/** Damaged files the publisher leaves out until a worker has rebuilt them. */
+function setAside(value: unknown) {
+  const fields = record(value);
+  return { now: count(fields["now"]), repaired_7d: count(fields["repaired_7d"]) };
+}
 export type StreamStats = ReturnType<typeof stream>;
 
 export function parseStats(value: unknown) {
@@ -102,6 +107,7 @@ export function parseStats(value: unknown) {
     generated,
     streams,
     publisher: { completed_passes, measured_passes, puts, bytes },
+    set_aside: "set_aside" in fields ? setAside(fields["set_aside"]) : null,
   };
 }
 export type StatsReport = ReturnType<typeof parseStats>;

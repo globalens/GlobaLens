@@ -12,7 +12,7 @@ from gdelt import Stream
 
 from worker.stamps import day, format_stamp
 
-__all__ = ["display_key", "lake_keys", "raw_key"]
+__all__ = ["display_key", "holds", "lake_keys", "raw_key"]
 
 _FACTS = "lake/facts/gkg/v1/"
 _DISPLAY = "lake/display/gkg/v1/"
@@ -25,6 +25,17 @@ def raw_key(stream: Stream, stamp: datetime, data: bytes) -> str:
     return f"raw/gdelt/{stream.value}/dt={day(stamp)}/{digest}.zip"
 
 
+def _both(facts: bytes, display: bytes) -> str:
+    return hashlib.sha256(
+        b"facts" + hashlib.sha256(facts).digest() + b"display" + hashlib.sha256(display).digest()
+    ).hexdigest()[:32]
+
+
+def holds(facts_key: str, facts: bytes, display: bytes) -> bool:
+    """True when the pair that `facts_key` names holds the bytes it was named after."""
+    return facts_key.endswith(f"-{_both(facts, display)}.parquet")
+
+
 def lake_keys(stream: Stream, stamp: datetime, facts: bytes, display: bytes) -> tuple[str, str]:
     """The keys of an interval's two lake files, facts first.
 
@@ -32,10 +43,7 @@ def lake_keys(stream: Stream, stamp: datetime, facts: bytes, display: bytes) -> 
     ledger's single `parquet_key` column, which stores the facts key, names the pair; and a
     change to either file gives both a new name.
     """
-    both = hashlib.sha256(
-        b"facts" + hashlib.sha256(facts).digest() + b"display" + hashlib.sha256(display).digest()
-    ).hexdigest()[:32]
-    name = f"dt={day(stamp)}/{stream.value}-{format_stamp(stamp)}-{both}.parquet"
+    name = f"dt={day(stamp)}/{stream.value}-{format_stamp(stamp)}-{_both(facts, display)}.parquet"
     return _FACTS + name, _DISPLAY + name
 
 

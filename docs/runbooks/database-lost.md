@@ -1,0 +1,50 @@
+# Database lost
+
+The server's database is gone or is an old copy: the disk failed, the server was rebuilt, or the
+provider restored a snapshot. **The server repairs this by itself.** It rebuilds the ledger from last
+night's backup and the public journal, and goes on publishing where it stopped
+([ADR-0039](../adr/0039-database-recovery.md)). Your part is to give it a working server.
+
+Nothing that was published is lost or published twice. The site stays up and shows its age meanwhile.
+
+## What you see
+
+The **feed** check goes down, as in [Ingest stalled](ingest-stalled.md): within 30 minutes if the
+server is gone. The site says how old its data is.
+
+## What to do
+
+1. **Is the server running?** Look in the provider's control panel. If it is off, start it. If it does
+   not start or its disk is gone, rebuild the server with the rebuild workflow. The rebuild must be
+   given the **same** `backup_key` as before; a new key cannot read the old backups.
+2. **Do not touch the buckets.** The recovery needs `now.json` and `journal/` in `globalens-cdn` and
+   `ledger/` in `globalens-exports`.
+3. **Wait 15 minutes** after the server is up. The database is created empty, the publisher's start-up
+   check sees that it is behind, rebuilds it and starts. The poller and the workers refuse until then
+   and are started again by Docker, at most a minute later.
+4. **Check that it worked.** The feed check is green again. `now.json` has a higher `seq` than before
+   and a new `written_at`. Quarter hours missed while the server was down fill in over the next hour.
+5. **The next morning**, check that the **backup** check is green.
+
+## If the feed check stays down
+
+The start-up check refuses to publish rather than guess. It then starts again every minute, so a cause
+that goes away needs nothing more.
+
+| Cause | Do |
+|---|---|
+| The rebuild was given another `backup_key` | Usually nothing: the journal alone is enough, and only takes longer the older the site is. Give it an hour |
+| R2 does not answer, or a credential was revoked | See Cloudflare's status page and the `r2_exports_read_*`, `r2_lake_read_*` and `r2_cdn_*` secrets ([secrets](../secrets.md)). Replace the revoked one and rebuild |
+| Objects under `journal/` were deleted, and there is no backup newer than the gap | The history cannot be proven. Do not delete `now.json` to get past the check: browsers ignore lower numbers, and visitors would see an old map until they reload. Open an issue and work out the state from the newest manifest |
+| The database holds another history | Something else published to this bucket. Find out what before anything else |
+
+## Look inside a backup
+
+You need the file from `globalens-exports/ledger/` and the key, on your own computer. This decrypts it
+and lists its tables:
+
+```bash
+age --decrypt --identity backup_key --output ledger.zip 20261221T024000Z.age && unzip -p ledger.zip header.json
+```
+
+`last_seq` is the last published pass it holds, and `rows` counts each table.

@@ -146,6 +146,12 @@ function Report({ report }: { report: StatsReport }) {
               [copy.measured, p.measured_passes],
               [copy.puts, p.puts],
               [copy.bytes, p.bytes],
+              ...(report.set_aside
+                ? ([
+                    [copy.setAside, report.set_aside.now],
+                    [copy.repaired, report.set_aside.repaired_7d],
+                  ] as const)
+                : []),
             ] as const
           ).map(([label, value]) => (
             <div key={label}>

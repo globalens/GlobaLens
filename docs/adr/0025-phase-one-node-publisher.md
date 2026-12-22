@@ -14,6 +14,8 @@ If HTTPS reports a missing object, the designated primary can start these three 
 
 Use the three allocations exercised by the local one-worker capacity replay. Keep the 500 MiB aggregate ingest limit. At this split, the local frozen-feed HTTPS transfer replay finished with swap enabled and lost the publisher with swap disabled. Set each container’s total RAM-plus-swap ceiling to twice its RAM limit, and require the host’s planned swap before accepting this configuration. Verify sustained throughput on the chosen VPS. [Capacity evidence](../../bench/capacity/README.md)
 
+**Changed 21 December 2026.** The split is now 48 MiB for the poller, 300 for the worker and 152 for the publisher. The sum stays 500. A publisher that restarts rebuilds a whole day, which the first replay did not try. It lost the publisher with no swap, as before. The image now makes Arrow return freed memory, and the same restart finishes with swap disabled. Swap stays required as a margin, not to get through a restart.
+
 Compose mounts each service's individual secret files. Tier 1 gets raw and lake write credentials. The publisher gets an independent read-only lake credential, the public bucket write credential and the Healthchecks URL. The poller gets its database password. The node's ordinary Compose file requires the R2 account ID. Folder replay remains available through the worker CLI. [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
 
 ## Alternatives and verification

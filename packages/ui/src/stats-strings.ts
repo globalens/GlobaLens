@@ -30,6 +30,8 @@ export const statsCopy = {
   measured: "Passes with measurements",
   puts: "Recorded CDN PUTs",
   bytes: "Recorded payload bytes",
+  setAside: "Damaged files left out now",
+  repaired: "Damaged files repaired in seven days",
   unmeasured: "Unmeasured",
   pubNote:
     "Counts cover recorded CDN writes in measured, completed passes. Monthly account usage and charges appear in the cost report.",

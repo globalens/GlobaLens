@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule the paid primary's nightly ledger backup
+
+[Timer]
+OnCalendar=*-*-* 02:40:00 UTC
+# A server that was off at 02:40 makes the backup when it comes up.
+Persistent=true
+Unit=globalens-backup.service
+
+[Install]
+WantedBy=timers.target

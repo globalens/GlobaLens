@@ -82,9 +82,11 @@ LOCAL_SECRETS = ("postgres_password", "migrator_password", "worker_password", "r
 BUNDLE_SECRETS = {
     "tunnel_token": True,
     "healthcheck_url": False,
+    "backup_key": False,
+    "backup_ping_url": False,
     **{
         f"r2_{scope}_{field}": False
-        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for field in ("access_key_id", "secret_access_key")
     },
 }

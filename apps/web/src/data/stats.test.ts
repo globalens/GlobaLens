@@ -31,6 +31,8 @@ describe("the closed-window operations report", () => {
   it("distinguishes earlier reports from explicit full-grid counts, including zero", () => {
     const archived = parseStats(fixture("operations-v1-legacy.json"));
     expect(archived.streams.english.ledger_30m).toBeNull();
+    expect(archived.set_aside).toBeNull();
+    expect(parseStats(fixture()).set_aside).toEqual({ now: 1, repaired_7d: 2 });
     expect(parseStats(fixture()).streams.translated.ledger_30m).toBe(0);
     const overlap = fixture();
     overlap.streams.english.ledger_30m = 2;

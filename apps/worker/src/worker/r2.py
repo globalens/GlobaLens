@@ -140,7 +140,7 @@ class R2Store:
             raise ValueError("use put_pointer_if to publish the CDN pointer")
         client, target = self._target(key)
         public = target["Bucket"] == "globalens-cdn"
-        immutable = not public or target["Key"].startswith("live/")
+        immutable = not public or target["Key"].startswith(("live/", "journal/"))
         cache = "private, no-store"
         if public:
             cache = (

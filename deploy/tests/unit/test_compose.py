@@ -16,7 +16,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "deploy" / "compose" / "node-paid" / "compose.yaml"
 
-SERVICES = {"postgres", "migrate", "poll", "work", "publish", "cloudflared"}
+SERVICES = {"postgres", "migrate", "poll", "work", "publish", "backup", "cloudflared"}
+JOBS = {"migrate", "backup"}  # they run and end
 SECRET_NAMES = {
     "postgres_password",
     "migrator_password",
@@ -24,9 +25,11 @@ SECRET_NAMES = {
     "readonly_password",
     "tunnel_token",
     "healthcheck_url",
+    "backup_key",
+    "backup_ping_url",
     *(
         f"r2_{scope}_{field}"
-        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for field in ("access_key_id", "secret_access_key")
     ),
 }
@@ -135,8 +138,9 @@ def test_every_container_runs_hardened(services: dict[str, dict[str, Any]]) -> N
 
 
 def test_restart_policies(services: dict[str, dict[str, Any]]) -> None:
-    assert services["migrate"]["restart"] == "no"
-    for name in SERVICES - {"migrate"}:
+    for name in JOBS:
+        assert services[name]["restart"] == "no", name
+    for name in SERVICES - JOBS:
         assert services[name]["restart"] == "unless-stopped", name
 
 
@@ -184,6 +188,27 @@ def test_no_credential_is_written_into_the_stack(
             assert not USER_AND_PASSWORD.search(str(value)), (name, key)
 
 
+def exports(level: str) -> dict[str, str]:
+    """The backups' credential in a container: the name it is mounted under, and its source."""
+    return {
+        f"r2_exports_{field}": f"r2_exports_{level}_{field}"
+        for field in ("access_key_id", "secret_access_key")
+    }
+
+
+def test_the_backup_runs_only_when_the_timer_asks(services: dict[str, dict[str, Any]]) -> None:
+    backup = services["backup"]
+    assert backup["profiles"] == ["backup"] and backup["command"] == ["backup"]
+    assert "entrypoint" not in backup  # the image's entrypoint asks the role guard
+    assert backup["environment"]["GL_DATABASE_URL"].startswith("postgresql://readonly@")
+    plain = [item for item in backup["secrets"] if isinstance(item, str)]
+    assert set(plain) == {"readonly_password", "backup_key", "backup_ping_url"}
+    assert {
+        item["target"]: item["source"] for item in backup["secrets"] if not isinstance(item, str)
+    } == exports("write")
+    assert all("profiles" not in services[name] for name in SERVICES - {"backup"})
+
+
 def test_each_service_gets_only_the_secrets_it_uses(services: dict[str, dict[str, Any]]) -> None:
     assert services["postgres"]["secrets"] == ["postgres_password"]
     assert set(services["migrate"]["secrets"]) == {
@@ -205,7 +230,8 @@ def test_each_service_gets_only_the_secrets_it_uses(services: dict[str, dict[str
             expected[f"r2_{bucket}_{field}"] = f"r2_{bucket}_{field}"
             expected[f"r2_lake_{field}"] = f"r2_lake_{level}_{field}"
         if role == "publish":
-            expected["healthcheck_url"] = "healthcheck_url"
+            expected |= {"healthcheck_url": "healthcheck_url", "backup_key": "backup_key"}
+            expected |= exports("read")  # it can read backups, never replace or delete one
         assert mounted == expected
         assert "GL_STORE_DIR" not in services[role]["environment"]
     for role in ("poll", "work", "publish"):

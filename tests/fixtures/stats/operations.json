@@ -32,5 +32,9 @@
     "measured_passes": 1,
     "puts": 3,
     "bytes": 224
+  },
+  "set_aside": {
+    "now": 1,
+    "repaired_7d": 2
   }
 }

@@ -142,6 +142,7 @@ def test_rebuild_replays_state_and_reserved_sequence(
         assert target.column("select version from public.schema_migrations order by version") == [
             "0001",
             "0002",
+            "0003",
         ]
         assert target.column("select to_regclass('public.private_sentinel')") == [None]
         assert sorted(rows(target, "prov.source"), key=lambda r: str(r["source_id"])) == sorted(
