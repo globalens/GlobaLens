@@ -43,6 +43,7 @@ test("the phone peek names the saved view and keeps the way to the latest", asyn
   await expect(headline(page)).toBeVisible();
   const clock = page.locator("#data-clock-summary");
   await expect(clock).toContainText("Saved view");
+  await expect(clock.getByText(/^Saved ·/)).toBeVisible();
   await clock.tap();
   await latest(page).tap();
   await expect(clock).not.toContainText("Saved view");

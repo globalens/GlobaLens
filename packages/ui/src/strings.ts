@@ -106,6 +106,7 @@ export const strings = {
     bothDelayed: "Both feeds delayed",
     updatesPaused: "Updates paused",
     savedView: "Saved view",
+    savedShort: "Saved",
     refreshFailed: "Update failed",
     coverageFailed: "Coverage update failed",
   },
