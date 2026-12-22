@@ -381,3 +381,32 @@ def test_a_backup_of_another_history_with_the_same_numbers_is_refused(
     done = recovered(node, foreign, monkeypatch=monkeypatch)
     assert done is not None and "from no backup" in done
     assert [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")] == rows
+
+
+def test_the_right_backup_is_enough_when_the_journal_is_harmed(
+    node: Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backup has the public pass already, so no chain is followed. A check that refused this
+    backup would go unnoticed as long as the journal alone can bring everything back."""
+    node.publish(0)
+    seq = node.publish(1)
+    rows = [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")]
+    good = backup.pack(node.connect_worker())
+    for entry in (node.root / "store" / "cdn" / "journal").rglob("*.json"):
+        entry.unlink()
+    node.lose_the_database()
+    done = recovered(node, good, monkeypatch=monkeypatch)
+    assert done is not None and f"(pass {seq}) and 0 journal entries" in done
+    assert [(r["stream"], r["stamp"], r["seq"]) for r in node.table("interval")] == rows
+
+
+def test_a_long_recovery_says_that_it_goes_on(
+    node: Node, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    node.publish(0)
+    node.publish(1)
+    node.lose_the_database()
+    monkeypatch.setattr(recovery, "SAY_EVERY", 0.0)
+    assert recovered(node, monkeypatch=monkeypatch) is not None
+    said = capsys.readouterr().err.splitlines()
+    assert said == ["recovery: 1 journal entries read", "recovery: 2 journal entries read"]

@@ -14,6 +14,11 @@ on:
         description: This erases the server. Type "erase the server" to go on.
         required: true
         type: string
+      without_backup:
+        description: Go on even if no backup can be used, or now.json is missing. docs/runbooks/server.md says what is lost.
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -78,7 +83,7 @@ jobs:
     # The attempt again: "Re-run failed jobs" keeps the answer of `ready`.
     if: needs.ready.outputs.go == 'true' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 60 # 5 for the checks, 50 for the server, and the steps around them
     environment:
       name: server
     permissions:
@@ -128,6 +133,7 @@ jobs:
           OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
           BUNDLE_KEY_ID: ${{ secrets.BUNDLE_KEY_ID }}
           BUNDLE_KEY_SECRET: ${{ secrets.BUNDLE_KEY_SECRET }}
+          WITHOUT_BACKUP: ${{ inputs.without_backup }}
           GL_NOW_JSON: ${{ vars.GL_NOW_JSON }}
           GL_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           NODE_HEALTHCHECK_URL: ${{ secrets.NODE_HEALTHCHECK_URL }}

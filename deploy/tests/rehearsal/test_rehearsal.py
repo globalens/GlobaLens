@@ -32,7 +32,7 @@ from typing import Any, cast
 import pytest
 from worker.prodlock import IMAGE_PREFIX, Release
 
-from deploy.firstboot.firstboot import DOCKER_PACKAGES
+from deploy.firstboot.firstboot import DOCKER_PACKAGES, seal
 from deploy.rebuild.contract import SourcePins, render_request
 from deploy.release import proposal
 
@@ -226,8 +226,10 @@ class Server:
         template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
         program = (ROOT / "deploy/firstboot/firstboot.py").read_bytes()
         firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
-        bundle = (self.main.folder / "bundle.json").read_bytes()
-        where = {"url": "https://public.test/bundle.json", "sha256": digest(bundle)}
+        key = os.urandom(32).hex()
+        bundle = seal((self.main.folder / "bundle.json").read_bytes(), key)
+        (self.main.folder / "bundle").write_bytes(bundle)
+        where = {"url": "https://public.test/bundle", "sha256": digest(bundle), "key": key}
         token = b"glboot1." + base64.urlsafe_b64encode(json.dumps(where).encode())
         source = self.main.sources[number]
         pins = SourcePins(source, digest(template), digest(program), digest(firewall))

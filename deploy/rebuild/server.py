@@ -5,22 +5,31 @@
 
 It erases the server, so it first checks everything that can be checked from outside:
 
-1. The lock names this node primary, stops nothing on it and has a release, and its images can be
-   pulled without signing in.
+1. These files are those of the newest main: an approval can come days after the start. The lock
+   names this node primary, stops nothing on it and has a release, and its images can be pulled
+   without signing in.
 2. If anything has been published, the new server can rebuild its ledger: the backups and the
    journal are read with the server's own keys, all the way (history.py). The database lives on
-   the server, so without them this would erase the only ledger. The bucket itself is asked for
-   the pointer, because an address typed wrongly also answers "not found". Then a small file is
-   written there and read back at the public address, so that both are the same place.
-3. OVH offers the system this repository expects, and no other operation is running.
+   the server, so without them this would erase the only ledger. If there are backups and none
+   opens, the key is probably not theirs, and only an explicit word from the owner goes on. The
+   bucket itself is asked for the pointer, because an address typed wrongly also answers "not
+   found". Then a small file is written there and read back at the public address, so that both are
+   the same place. Without a pointer there must be no journal either: a history whose pointer was
+   lost is not a first installation.
+3. No other server publishes. A run that ends green notes which server it installed. If that was
+   another one, or a run has failed since, the site must have been quiet for two quarter hours.
+   Otherwise the old server's passes would look like the new one's.
+4. OVH offers the system this repository expects, and no other operation is running.
 
 Then:
 
-4. The server's secrets go into one file in a private bucket, behind an address that works for 30
-   minutes. The first boot's script holds that address and the file's digest, not the secrets.
-5. OVH installs the system and runs that script (deploy/firstboot). This request is sent once. If
-   the answer is lost, the run fails and says so, and never sends it again.
-6. The run waits for the next public pointer, which only a server that took its secrets, rolled out
+5. The server's secrets go into one encrypted file in a private bucket, behind an address that
+   works for 30 minutes. The first boot's script holds that address, the file's digest and its key,
+   not the secrets. No token that can read the bucket can read the file.
+6. The note is deleted, and main is looked at once more. OVH installs the system and runs that
+   script (deploy/firstboot). This request is sent once. If the answer is lost, the run fails and
+   says so, and never sends it again.
+7. The run waits for the next public pointer, which only a server that took its secrets, rolled out
    the release, rebuilt its ledger and passed the role guard can write. The file is deleted,
    whatever happened: here, by the workflow's last step if this program was killed, and by the
    bucket itself after a day.
@@ -37,6 +46,8 @@ import http.client
 import json
 import os
 import re
+import secrets
+import subprocess
 import sys
 import tempfile
 import time
@@ -45,6 +56,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -59,6 +71,7 @@ from deploy.firstboot.firstboot import (
     TOKEN_PREFIX,
     BootError,
     parse_bundle,
+    seal,
 )
 from deploy.rebuild import history
 from deploy.rebuild.contract import SourcePins, render_request
@@ -73,12 +86,21 @@ BUCKET = "globalens-boot"
 FOLDER = "server/"
 PUBLIC_BUCKET = "globalens-cdn"
 POINTER = "now.json"
+JOURNAL = "journal/"
 ADDRESS_SECONDS = 1800
+# Which server the last green run installed, as a hash: the name is a secret (docs/secrets.md). It
+# is gone while a run installs and after one that failed: nobody knows then which server publishes.
+BACKUP_BUCKET = "globalens-exports"
+INSTALLED = "server/installed"
+QUIET = timedelta(minutes=30)  # a server that publishes does so each quarter hour
+# How long everything before the request to OVH may take. Most of it is the journal, and with a
+# backup that is a day's worth.
+CHECK_SECONDS = 300.0
 TASK_SECONDS = 1500.0
 # From the request to the first new pass: OVH's work, the first boot, the ledger's return and the
 # publisher's first pass, which alone may take 25 minutes (FIRST_PASS in deploy/deployer/deploy.py).
-# The workflow's job ends after an hour.
-WHOLE_SECONDS = 3120.0
+# The job must have time for this and CHECK_SECONDS, and no job here may take more than an hour.
+WHOLE_SECONDS = 3000.0
 UNFINISHED = ("todo", "doing", "paused", "blocked", "waitingAck")
 
 
@@ -158,6 +180,24 @@ def pullable(reference: str) -> bool:
         return False
 
 
+def commits(root: Path = ROOT) -> tuple[str, str]:
+    """The commit of these files, and the newest one of main."""
+    found: list[str] = []
+    for command in (
+        ["rev-parse", "HEAD"],
+        ["ls-remote", "--exit-code", "origin", "refs/heads/main"],
+    ):
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(root), *command],
+                capture_output=True, text=True, timeout=60, check=True,
+            )  # fmt: skip
+        except (OSError, subprocess.SubprocessError):
+            raise Stop("the newest main cannot be read: start a new run") from None
+        found.append(done.stdout.split()[0])
+    return found[0], found[1]
+
+
 def refusal(error: Any) -> str:
     """R2's own short word for why, such as AccessDenied."""
     return str(error.response.get("Error", {}).get("Code", "no reason given"))
@@ -172,11 +212,19 @@ class Server:
     store: Any = field(repr=False)
     public: Any = field(repr=False)  # the public bucket, with the server's own key
     backups: Backups = field(repr=False)  # and the ledger's backups
+    private: Any = field(repr=False)  # their bucket, with the server's own key for writing
+    without_backup: bool = False  # the owner's word that the backups may be given up
+    commits: Callable[[], tuple[str, str]] = commits
     published: Callable[[str], dict[str, Any] | None] = published
     pullable: Callable[[str], bool] = pullable
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    today: Callable[[], datetime] = lambda: datetime.now(UTC)
     root: Path = ROOT
+
+    def __post_init__(self) -> None:
+        self.began = self.clock()
+        self.before = 0  # the number of the last pass before the installation
 
     def vps(self, method: str, route: str, body: dict[str, Any] | None = None) -> Any:
         try:
@@ -186,11 +234,12 @@ class Server:
         except NO_ANSWER:
             raise Unclear(f"OVH gives no answer to {method} {route or '/'}") from None
 
-    # --- 1 to 3: may this run at all ---------------------------------------------------------
+    # --- 1 to 4: may this run at all ---------------------------------------------------------
 
     def check(self) -> tuple[str, str]:
         """The release's commit and the ID of the system to install. Changes nothing on the
         server."""
+        self.current()
         try:
             lock = read_lock(self.root / "deploy/prod.lock")
         except LockError as error:
@@ -205,8 +254,11 @@ class Server:
         if closed:
             raise Stop(f"not public in GitHub's registry: {', '.join(closed)}")
         pointer = self.pointer()
-        if pointer is not None:
+        if pointer is None:
+            self.first()
+        else:
             self.restorable(pointer)
+            self.alone(pointer)
         if any(self.vps("GET", f"/tasks?state={state}") for state in UNFINISHED):
             raise Stop("OVH is still working on this server")
         systems = {
@@ -218,16 +270,49 @@ class Server:
             raise Stop(f"OVH offers {sorted(systems.values())}, and {SYSTEM} is needed once")
         return lock.release.source, found[0]
 
+    def current(self) -> None:
+        """The lock and the first boot that this run would use are those of today."""
+        ours, newest = self.commits()
+        if ours != newest:
+            raise Stop("main has moved on since this run began: start a new run")
+
+    def in_time(self) -> None:
+        """The job must not end while the server still installs."""
+        if self.clock() - self.began > CHECK_SECONDS:
+            raise Stop(f"the checks took more than {CHECK_SECONDS / 60:.0f} minutes")
+
     def stored(self, key: str) -> bytes | None:
         """An object of the public bucket, or None only if R2 itself says that it is not there."""
-        try:
-            return cast(
-                "bytes", self.public.get_object(Bucket=PUBLIC_BUCKET, Key=key)["Body"].read()
+        self.in_time()
+        return look(self.public, PUBLIC_BUCKET, key)
+
+    def first(self) -> None:
+        """Stop if there is no pointer although something was published."""
+        listed = self.public.list_objects_v2(Bucket=PUBLIC_BUCKET, Prefix=JOURNAL, MaxKeys=1)
+        if not listed.get("Contents"):
+            return
+        if not self.without_backup:
+            raise Stop(
+                f"{POINTER} is missing, but {PUBLIC_BUCKET} has a journal, so this is not the first"
+                " installation; the runbook says what to do"
             )
-        except ClientError as error:
-            if refusal(error) != "NoSuchKey":
-                raise Stop(f"R2 does not say whether {key} exists: {refusal(error)}") from None
-            return None
+        say(f"{POINTER} is missing and the box is ticked: a new history begins at pass 1")
+
+    def alone(self, pointer: bytes) -> None:
+        """Stop if a server that this run does not erase may still publish."""
+        self.before = int(json.loads(pointer)["seq"])
+        if look(self.private, BACKUP_BUCKET, INSTALLED) == self.mark():
+            return
+        written = datetime.fromisoformat(json.loads(pointer)["written_at"])
+        if self.today() - written < QUIET:
+            raise Stop(
+                "another server may be publishing: the last green run did not install this one, or"
+                " a run has failed since. Stop the server that publishes, wait half an hour, then"
+                " start a new run"
+            )
+
+    def mark(self) -> bytes:
+        return _sha(self.service.encode()).encode()
 
     def pointer(self) -> bytes | None:
         """The pointer in the bucket, once that is known to be the bucket the public sees."""
@@ -258,15 +343,26 @@ class Server:
                 raise Stop(
                     f"the ledger could not be restored, so it is not erased: {error}"
                 ) from None
-        start = "no backup opens" if found.backup is None else f"a backup up to pass {found.backup}"
+        if found.backup is None and found.kept != 0 and not self.without_backup:
+            raise Stop(
+                "there are backups and none can be used, so NODE_BACKUP_KEY may be another key than"
+                " theirs; the runbook says how to go on without them"
+                if found.kept
+                else "the backups cannot be listed"
+            )
+        start = (
+            "no backup can be used"
+            if found.backup is None
+            else f"a backup up to pass {found.backup}"
+        )
         say(f"pass {found.seq} is public; {start}, and the journal has the other {found.passes}")
 
-    # --- 4: the secrets ----------------------------------------------------------------------
+    # --- 5: the secrets ----------------------------------------------------------------------
 
     def bundle(self) -> bytes:
         data = json.dumps({"v": 1, "secrets": self.secrets, "settings": self.settings}).encode()
         try:
-            parse_bundle(data, _sha(data))  # what the server will ask of it
+            parse_bundle(data)  # what the server will ask of it
         except BootError as error:
             raise Stop(str(error)) from None
         return data
@@ -276,11 +372,12 @@ class Server:
         clear(self.store)
 
     def script(self, release: str, image: str, bundle: bytes) -> dict[str, str]:
-        key = f"{FOLDER}{uuid.uuid4().hex}.json"
-        self.store.put_object(Bucket=BUCKET, Key=key, Body=bundle)
-        target = {"Bucket": BUCKET, "Key": key}
+        name, key = f"{FOLDER}{uuid.uuid4().hex}", secrets.token_hex(32)
+        sealed = seal(bundle, key)
+        self.store.put_object(Bucket=BUCKET, Key=name, Body=sealed)
+        target = {"Bucket": BUCKET, "Key": name}
         address = self.store.generate_presigned_url("get_object", target, ADDRESS_SECONDS)
-        where = json.dumps({"url": address, "sha256": _sha(bundle)})
+        where = json.dumps({"url": address, "sha256": _sha(sealed), "key": key})
         token = TOKEN_PREFIX.encode() + base64.urlsafe_b64encode(where.encode())
         template, program, firewall = (
             (self.root / name).read_bytes()
@@ -295,7 +392,7 @@ class Server:
             image, [image], pins, template, program, firewall, token, _sha(token)
         ).body()
 
-    # --- 5 and 6: once, then watch -----------------------------------------------------------
+    # --- 6 and 7: once, then watch -----------------------------------------------------------
 
     def wait(self, seconds: float, done: Callable[[], bool], late: str) -> None:
         deadline = self.clock() + seconds
@@ -320,18 +417,20 @@ class Server:
 
     def newer(self) -> Callable[[], bool]:
         """Whether the pointer has moved since the first look. That look comes after the
-        installation: the old server may have published until it was erased."""
+        installation: the old server may have published until it was erased. An answer below the
+        number from before it, such as one wrong "not found", counts for nothing."""
         first: list[int] = []
 
         def moved() -> bool:
             seq = int((self.published(self.settings["GL_NOW_JSON"]) or {"seq": 0})["seq"])
             if not first:
-                first.append(seq)
+                first.append(max(seq, self.before))
             return seq > first[0]
 
         return moved
 
     def rebuild(self) -> None:
+        self.began = self.clock()
         self.clear()  # first, so that even a run that is refused tidies up after a killed one
         release, image = self.check()
         bundle = self.bundle()
@@ -339,6 +438,10 @@ class Server:
             body = self.script(release, image, bundle)
             size = len(body["postInstallScript"])
             say(f"installing {SYSTEM}; the first boot's script is {size} characters")
+            self.in_time()
+            self.current()  # here too, so that a run that stops now leaves the note
+            self.private.delete_object(Bucket=BACKUP_BUCKET, Key=INSTALLED)
+            self.current()
             began = self.clock()
             task = int(self.vps("POST", "/rebuild", body)["id"])
             late = (
@@ -348,6 +451,7 @@ class Server:
             say("the system is installed; waiting for the server to publish")
             late = "the server published nothing: the runbook says where to look"
             self.wait(began + WHOLE_SECONDS - self.clock(), self.newer(), late)
+            self.private.put_object(Bucket=BACKUP_BUCKET, Key=INSTALLED, Body=self.mark())
             say("the server publishes")
         finally:
             self.clear()
@@ -355,6 +459,16 @@ class Server:
 
 def say(message: str) -> None:
     print(f"rebuild: {message}", flush=True)
+
+
+def look(client: Any, bucket: str, key: str) -> bytes | None:
+    """An object, or None only if R2 itself says that it is not there."""
+    try:
+        return cast("bytes", client.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except ClientError as error:
+        if refusal(error) != "NoSuchKey":
+            raise Stop(f"R2 does not say whether {key} exists: {refusal(error)}") from None
+        return None
 
 
 def from_environment(environ: Mapping[str, str]) -> Server:
@@ -373,25 +487,22 @@ def from_environment(environ: Mapping[str, str]) -> Server:
         raise Stop("OVH_SERVICE is not a service name such as OVH shows it")
     settings = {name: environ[name] for name in BUNDLE_SETTINGS}
     found = {name: environ.get(f"NODE_{name.upper()}", "") for name in BUNDLE_SECRETS}
-    secrets = {name: value for name, value in found.items() if value}
+    given = {name: value for name, value in found.items() if value}
+
+    def bucket(scope: str) -> Any:
+        keys = (given[f"r2_{scope}_access_key_id"], given[f"r2_{scope}_secret_access_key"])
+        return bucket_client(settings["GL_R2_ACCOUNT_ID"], *keys)
+
     return Server(
         service=environ["OVH_SERVICE"],
         settings=settings,
-        secrets=secrets,
+        secrets=given,
         call=ovh(environ),
         store=bundle_store(environ),
-        public=bucket_client(
-            settings["GL_R2_ACCOUNT_ID"],
-            secrets["r2_cdn_access_key_id"],
-            secrets["r2_cdn_secret_access_key"],
-        ),
-        backups=R2Backups(
-            bucket_client(
-                settings["GL_R2_ACCOUNT_ID"],
-                secrets["r2_exports_read_access_key_id"],
-                secrets["r2_exports_read_secret_access_key"],
-            )
-        ),
+        public=bucket("cdn"),
+        backups=R2Backups(bucket("exports_read")),
+        private=bucket("exports_write"),
+        without_backup=environ.get("WITHOUT_BACKUP") == "true",
     )
 
 

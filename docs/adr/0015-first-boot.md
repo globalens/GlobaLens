@@ -15,6 +15,14 @@ Status: proposed · 2026-11-25 · Phase 1 (task 7, local half) · Spine: none
 > every table when it stops, because an update of the package restarts it, and Docker's rules would
 > be gone until Docker itself starts again.
 
+> **Amended 22 December 2026.** The bundle is now encrypted, and the token holds its key beside the
+> address and the digest. The table below rejected that because the key lies in the user-data. That is
+> still so, and it was never the user-data that this protects against: Cloudflare lets any token with a
+> right to all R2 storage read this bucket, and CI holds two such tokens for other work. They now
+> find a file that they cannot read. The cipher is `openssl enc` (AES-256, a random key for each
+> bundle). Debian's `ca-certificates`, without which the node could fetch nothing, depends on it. The
+> digest is of the encrypted file and is checked before anything is decrypted.
+
 ## Context: the requirement or measurement that forces a decision (link the metric/ledger entry)
 
 The plan gives the paid node "a first-boot bootstrap with a one-time token and no long-lived
