@@ -4,7 +4,7 @@ import { containsRow, type LensCap } from "@globalens/lens/cap";
 import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
-import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
+import {collectionRange,countCollectionRange,IN_YOUR_TIME,latestEdition} from "../reader/edition";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
@@ -278,7 +278,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
       </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
-          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel} <span aria-hidden="true">×</span></button>}
+          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(IN_YOUR_TIME, "")}<span className={styles.zone}>{IN_YOUR_TIME}</span> <span aria-hidden="true">×</span></button>}
         {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}

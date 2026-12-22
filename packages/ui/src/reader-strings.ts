@@ -1,5 +1,5 @@
 export const readerStrings = {
-  tools:"Explore the news", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", range:"{from} to {to}, {zone}", yourTime:"your time", collectedHelp:"These are the times when GDELT collected the reports.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
+  tools:"Explore the news", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", range:"{from} to {to}", yourTime:"your time", collectedHelp:"These are the times when GDELT collected the reports.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
   placeholder:"City, country or keyword", places:"Places", didYouMean:"Did you mean",
   topicHere:"Find headlines in this area", enterKey:"Enter does this", enterPlace:"Enter goes to {place}.", enterTopic:"Enter finds headlines in this area.", topic:"Topic", clearTopic:"Clear topic", noTopic:"No headlines with “{topic}” here.", noTopicYet:"No headlines with “{topic}” here yet.",
   topicScope:"The map shows only the headlines listed here.",
