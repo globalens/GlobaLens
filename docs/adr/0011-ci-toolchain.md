@@ -41,12 +41,13 @@ There was no bake-off, and no prior was written down before the first run, so no
 **Four workflows**, under `.github/workflows/`:
 
 - `ci.yml`, on `pull_request` and `merge_group`. `ci-ok` needs every other job, runs even when one
-  fails (`if: always()`), and fails if any of them failed or was cancelled: it is the one check
-  a ruleset requires.
+  fails (`if: always()`), and fails if any of them failed, was cancelled or was skipped: it is the
+  one check a ruleset requires.
 
   | Job | What it runs |
   |---|---|
-  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's. Build the web export, enforce the headers, script and size budgets, and run the desktop and phone viewport suites against those same files |
+  | `check` | `mise run install` (`pnpm install --frozen-lockfile`, `uv sync --locked`), then `turbo run lint typecheck test --affected` against the pull request's base, or the merge group's. Build the web export, enforce the headers, script and size budgets, and check the export in the Static Assets runtime |
+  | `browser` (four parts) | Build the web export, then run one part of the desktop and phone viewport suites against it ("The browser suite runs in parts", below) |
   | `test` | `mise run test` on amd64 and arm64: every unit test (the GDELT contract tests among them) and the SQL tests against PostgreSQL 18 in a throwaway container (ADR-0007). The fixture-week check skips: the real week stays on the owner's machine |
   | `zizmor` | Every finding as an annotation; any high finding fails the job |
   | `osv-scanner` | Both lockfiles. A finding fails the job unless `.github/osv-scanner.toml` names it, with a reason and a date after which it fails again |
@@ -213,7 +214,35 @@ tasks. Dependency updates arrive in reviewable weekly groups. Each phase's relea
 
 The architecture test runners build the pinned PostgreSQL, Python, cloudflared and uv images. The hosted rehearsal observed Docker Hub delivering a layer from its `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com` bucket and GitHub delivering uv through `ghcr.io` and `pkg-containers.githubusercontent.com`. The image-building job also allows `deb.debian.org:80` for the first-boot lab’s stock Debian sources. APT verifies metadata against the image’s archive keyring and checks package hashes. The resulting fixture runs with Docker networking disabled. The allowance is confined to the architecture tests. [GitHub runner communication requirements](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#communication-requirements-for-github-hosted-runners)
 
-**Web release checks.** The existing x64 job runs `mise run web:check` on every candidate. Playwright then opens the same export in the runner’s installed Chrome with one worker. This catches changes to headers, scripts, fonts, size budgets, accessibility, globe interaction and the linked headlines before the queue accepts the change. The private fixture week and reference Android measurements run separately. [Ubuntu runner browser inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers) · [Playwright CI guidance](https://playwright.dev/docs/ci#workers)
+**Web release checks.** An x64 job runs `mise run web:check` on every candidate. Playwright then opens the same export, built again from the same commit, in the runner’s installed Chrome, with one worker per machine. This catches changes to headers, scripts, fonts, size budgets, accessibility, globe interaction and the linked headlines before the queue accepts the change. The private fixture week and reference Android measurements run separately. [Ubuntu runner browser inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers) · [Playwright CI guidance](https://playwright.dev/docs/ci#workers)
+
+**The browser suite runs in parts** (2026-12-22). One job did everything in turn and took 21 to 34
+minutes, against a limit of 35; the browser suite was 19 to 33 of them. Now four x64 machines each
+run a part with one worker (the globe is drawn in software there), beside the job that lints,
+tests and checks the export.
+
+- *Which tests a part runs.* A unit is one spec file in one project, so a file's tests stay
+  together and in order. `apps/web/e2e/parts-reporter.ts` deals the units out by the time each
+  took on GitHub (`e2e/part-times.json`), longest first, through Playwright's `preprocess` hook
+  (1.62). Every unit Playwright loads goes to exactly one part, whatever the file of times says:
+  a new file is estimated, a gone one ignored. A unit test lists all four parts and compares
+  them with the full list. Refresh the times when the parts drift apart, from one green run:
+  `gh run view <run-id> --log | node apps/web/scripts/part-times.ts`.
+- *Rejected: Playwright's own `--shard`.* It deals by count of tests, and these differ from 0.1 s
+  to 30 s. On the times of a run of 2026-12-22 (1,378 s of tests), its slowest of four parts
+  would take 458 s and its fastest 242 s; dealt by time, each takes 344 to 345 s. With
+  `fullyParallel` it would also cut files in two.
+- *Rejected: build once and pass the site on as an artifact.* The build takes about 15 s. A job
+  that others wait for adds a minute before the first test: a machine, a checkout, an install and
+  an upload, then a download in each part. Each part builds for itself; `mise run web:repro`
+  checks that two builds give the same files, and every job prints a digest of what it built.
+- *Rejected: larger runners* (paid), *more workers on one machine* (software drawing has no core
+  to spare), *a job that merges the parts' reports* (one more job to wait for; each part already
+  names its failures on the run's summary page and keeps its own pictures).
+- *Four parts.* GitHub's free plan runs 20 jobs at once for an account
+  ([limits](https://docs.github.com/en/actions/reference/limits)), and a pull request here
+  already takes about ten. More parts would mostly wait for each other. The suites on arm64 take
+  up to 12 minutes, so shorter parts would not bring the answer sooner.
 
 **Rollback.** Delete a workflow file to remove it; delete `.github/renovate.json` or uninstall
 the app to stop Renovate. Nothing outside `.github/` depends on them, except the root package's
