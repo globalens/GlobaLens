@@ -308,7 +308,9 @@ def main(
     reason = role_refusal(lock, node, service)
     if reason is not None:
         return refused(reason)
-    writer = service in {"poll", "work", "publish"}
+    # The backup is held to the writers' rule: a ledger that is behind the public files must not
+    # become the newest backup.
+    writer = service in {"poll", "work", "publish", "backup"}
     try:
         try:
             published, seq = _pointer(read_now(settings["GL_NOW_JSON"]))

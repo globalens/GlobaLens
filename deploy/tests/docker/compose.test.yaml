@@ -40,6 +40,9 @@ services:
   publish:
     environment: *test-trust
     volumes: *ca
+  backup:
+    environment: *test-trust
+    volumes: *ca
   cloudflared:
     environment: *test-trust
     volumes: *ca

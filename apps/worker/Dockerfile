@@ -1,7 +1,8 @@
 # The worker's images. Built for linux/amd64 and linux/arm64 by docker-bake.hcl at the
 # repository root; why these bases and pins: docs/adr/0013-node-images.md.
 #
-#   worker   python -m worker: the poller, the tier-1 workers and (with task 11) the publisher.
+#   worker   python -m worker: the poller, the tier-1 workers and (with task 11) the publisher;
+#            and python -m worker.backup, the nightly backup.
 #            One image, one service per role in Compose.
 #   edge     cloudflared behind the role guard (python -m worker.guard). The guard is the
 #            entrypoint, so a Compose `command:` can change cloudflared's arguments but cannot
@@ -9,6 +10,8 @@
 #
 # The build context is the repository root (the uv workspace and its lockfile);
 # Dockerfile.dockerignore beside this file keeps it to what is copied.
+
+ARG TARGETARCH
 
 # Python 3.13 on Debian trixie, slim. 3.13.17 is the newest build pushed before the 7-day
 # cooldown (3.13.18's current build was pushed on 2026-11-24).
@@ -20,6 +23,17 @@ FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b98
 # cloudflared 2026.11.1 (released 2026-11-17). Its binary is built with CGO off, so it runs in
 # the Debian image as it does in Cloudflare's own.
 FROM cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d AS cloudflared
+
+# age 1.3.2 (released 2026-08-29), the version mise pins, encrypts the ledger's backups
+# (docs/adr/0039-database-recovery.md). A static Go binary; the checksums are its release's.
+FROM python AS age-amd64
+ADD --checksum=sha256:cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10 \
+    https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz /age.tar.gz
+FROM python AS age-arm64
+ADD --checksum=sha256:6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4 \
+    https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-arm64.tar.gz /age.tar.gz
+FROM age-${TARGETARCH} AS age
+RUN tar -xzf /age.tar.gz --no-same-owner -C /usr/local/bin --strip-components=1 age/age
 
 FROM python AS build
 COPY --from=uv /uv /usr/local/bin/uv
@@ -51,6 +65,7 @@ RUN groupadd --system --gid 10001 globalens \
         --shell /usr/sbin/nologin globalens \
     && install -d -o 10001 -g 10001 -m 0750 /data/store /data/report-state
 COPY --from=build /app /app
+COPY --from=age /usr/local/bin/age /usr/local/bin/age
 COPY apps/jobs /opt/globalens/apps/jobs
 COPY db/reports /opt/globalens/db/reports
 COPY metrics/one-offs.json /opt/globalens/metrics/one-offs.json

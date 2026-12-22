@@ -145,10 +145,13 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
     for name in PASSWORDS:
         (secrets_dir / f"{name}_password").write_text(secrets.token_urlsafe(32), encoding="utf-8")
     (secrets_dir / "tunnel_token").write_text("not-a-real-tunnel-token", encoding="utf-8")
-    for scope in ("raw", "lake_write", "lake_read", "cdn"):
+    for scope in ("raw", "lake_write", "lake_read", "cdn", "exports"):
         (secrets_dir / f"r2_{scope}_access_key_id").write_text(scope)
         (secrets_dir / f"r2_{scope}_secret_access_key").write_text(secrets.token_hex(20))
     (secrets_dir / "healthcheck_url").write_text("https://public.test/ping")
+    (secrets_dir / "backup_ping_url").write_text("https://public.test/ping")
+    made = run(["age-keygen", "-o", str(secrets_dir / "backup_key")])
+    assert made.returncode == 0, made.stderr
     certs = folder / "fixture"
     certs.mkdir(mode=0o755)
     (folder / "report-input").mkdir(mode=0o755)
@@ -256,7 +259,8 @@ def test_the_migration_runs_first_and_leaves_the_schema_applied(stack: Stack) ->
     logs = stack.compose("logs", "--no-log-prefix", "migrate").stdout
     assert "Applied: 0001_ingest.sql" in logs
     assert (
-        stack.psql("select version from public.schema_migrations order by version") == "0001\n0002"
+        stack.psql("select version from public.schema_migrations order by version")
+        == "0001\n0002\n0003"
     )
 
 
@@ -339,7 +343,8 @@ def test_the_migration_step_runs_again_and_changes_nothing(stack: Stack) -> None
     assert again.returncode == 0, again.stdout + again.stderr
     assert "Applying" not in again.stdout
     assert (
-        stack.psql("select version from public.schema_migrations order by version") == "0001\n0002"
+        stack.psql("select version from public.schema_migrations order by version")
+        == "0001\n0002\n0003"
     )
 
 
@@ -521,3 +526,59 @@ def test_guarded_daily_report_roles_and_signed_public_delivery(stack: Stack) -> 
     assert failed.returncode == 1 and "generate cost unavailable" in failed.stderr
     assert stack.public("cost.json") == prior_cost
     assert json.loads(stack.public("stats.json"))["generated_at"] > prior_stats
+
+
+def test_a_deleted_database_comes_back_from_the_backup_and_the_journal(stack: Stack) -> None:
+    """The volume is deleted, and nobody does anything but start the stack again. Last in the
+    file: every test above uses the first database."""
+
+    def published() -> str:
+        return stack.psql(
+            "select stream, stamp, seq, md5, rows, parquet_key from ingest.interval"
+            " where state = 'published' order by stamp, stream"
+        )
+
+    def newest() -> int:
+        return int(
+            stack.psql(
+                "select coalesce(max(seq), 0) from ingest.publish_pass"
+                " where finished_at is not null"
+            )
+        )
+
+    assert wait_for(newest)
+    backup = stack.compose("run", "--rm", "--no-deps", "--pull", "never", "-T", "backup")
+    assert backup.returncode == 0, backup.stdout + backup.stderr
+    assert "backed up" in backup.stderr
+    assert len(published().splitlines()) == 2
+    # One more pass after the backup: a publisher that starts makes one.
+    before = newest()
+    assert stack.compose("restart", "publish").returncode == 0
+    assert wait_for(lambda: int(newest() > before))
+
+    shown = published()
+    stopped = stack.compose("rm", "--stop", "--force", "poll", "work", "publish", "postgres")
+    assert stopped.returncode == 0, stopped.stderr
+    pointer = json.loads(stack.public("now.json"))
+    volume = run(["docker", "volume", "rm", f"{stack.project}_pgdata"])
+    assert volume.returncode == 0, volume.stderr
+
+    up = stack.compose(
+        "up", "--detach", "--wait", "--wait-timeout", "240", "postgres", "migrate", "publish",
+        timeout=600,
+    )  # fmt: skip
+    logs = stack.compose("logs", "--no-log-prefix", "publish").stdout
+    assert up.returncode == 0, up.stderr + logs
+    assert wait_for(lambda: int("guard: rebuilt" in publish_logs(stack))), publish_logs(stack)
+    assert "from the backup of" in publish_logs(stack)
+    # The restored rows are the published ones, and the new pass published none of them again.
+    assert wait_for(lambda: int(newest() > pointer["seq"])), publish_logs(stack)
+    assert json.loads(stack.public("now.json"))["seq"] > pointer["seq"]
+    assert published() == shown
+    started = stack.compose("up", "--detach", "--no-deps", "poll", "work")
+    assert started.returncode == 0, started.stderr
+
+
+def publish_logs(stack: Stack) -> str:
+    done = stack.compose("logs", "--no-log-prefix", "publish")
+    return done.stdout + done.stderr

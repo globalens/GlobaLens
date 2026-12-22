@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from bench.capacity.s3_conditions import can_replace_pointer, pointer_etag
 from deploy.tests.docker import report_fixture
@@ -85,6 +85,7 @@ class Fixture(BaseHTTPRequestHandler):
             if self.command == "PUT"
             else {"lake_write", "lake_read"},
             "globalens-cdn": {"cdn"},
+            "globalens-exports": {"exports"},
         }
         if role not in allowed.get(bucket, set()):
             self.reply(403)
@@ -107,6 +108,20 @@ class Fixture(BaseHTTPRequestHandler):
                     return
                 objects[path] = value
             self.reply(200)
+        elif path == "/" + bucket:  # ListObjectsV2, all in one page
+            prefix = parse_qs(urlsplit(self.path).query).get("prefix", [""])[0]
+            with lock:
+                names = [x.removeprefix(path + "/") for x in objects if x.startswith(path + "/")]
+            keys = "".join(
+                f"<Contents><Key>{name}</Key></Contents>"
+                for name in sorted(names)
+                if name.startswith(prefix)
+            )
+            self.reply(
+                200,
+                f"<ListBucketResult><IsTruncated>false</IsTruncated>{keys}"
+                "</ListBucketResult>".encode(),
+            )
         else:
             with lock:
                 value = objects.get(path)

@@ -21,7 +21,7 @@
 #                   (docs/secrets.md)
 #   GL_NOW_JSON     where the role guard reads the published now.json: in production the data
 #                   plane's public HTTPS address of cdn/now.json
-#   GL_R2_ACCOUNT_ID  the account containing the three configured data buckets
+#   GL_R2_ACCOUNT_ID  the account containing the three data buckets and globalens-exports
 #
 # The poller, worker and publisher share the 500 MiB line. The local folder replay in
 # bench/capacity exercised these limits. The frozen-feed R2 replay required usable host
@@ -144,7 +144,13 @@ services:
       <<: *worker-env
       GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
       GL_HEALTHCHECK_URL_FILE: /run/secrets/healthcheck_url
+      # Only for a node that lost its database: the role guard rebuilds the ledger from the newest
+      # backup before the publisher starts (docs/runbooks/database-lost.md).
+      GL_BACKUP_KEY_FILE: /run/secrets/backup_key
     secrets:
+      - backup_key
+      - r2_exports_access_key_id
+      - r2_exports_secret_access_key
       - healthcheck_url
       - worker_password
       - source: r2_lake_read_access_key_id
@@ -153,6 +159,33 @@ services:
         target: r2_lake_secret_access_key
       - r2_cdn_access_key_id
       - r2_cdn_secret_access_key
+
+  # Not part of `up`: globalens-backup.timer runs it once a night (deploy/systemd).
+  backup:
+    <<: *hardened
+    profiles: [backup]
+    image: ${GL_WORKER_IMAGE:?the worker image, from prod.lock or a local build}
+    command: [backup]
+    restart: "no"
+    mem_limit: 128m
+    memswap_limit: 256m
+    environment:
+      GL_NODE: ${GL_NODE:?the node name set during first boot}
+      GL_PROD_LOCK: /etc/globalens/prod.lock
+      GL_NOW_JSON: ${GL_NOW_JSON:?the published pointer checked by the role guard}
+      GL_DATABASE_URL: postgresql://readonly@postgres:5432/globalens
+      PGPASSWORD_FILE: /run/secrets/readonly_password
+      GL_R2_ACCOUNT_ID: ${GL_R2_ACCOUNT_ID:?the R2 account ID}
+      GL_BACKUP_KEY_FILE: /run/secrets/backup_key
+      GL_HEALTHCHECK_URL_FILE: /run/secrets/backup_ping_url
+    secrets:
+      - readonly_password
+      - backup_key
+      - backup_ping_url
+      - r2_exports_access_key_id
+      - r2_exports_secret_access_key
+    volumes:
+      - ../../prod.lock:/etc/globalens/prod.lock:ro
 
   cloudflared:
     <<: *hardened
@@ -205,5 +238,13 @@ secrets:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_access_key_id
   r2_cdn_secret_access_key:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_secret_access_key
+  r2_exports_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_access_key_id
+  r2_exports_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_secret_access_key
+  backup_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/backup_key
+  backup_ping_url:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/backup_ping_url
   healthcheck_url:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/healthcheck_url
