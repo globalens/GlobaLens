@@ -5,11 +5,13 @@
 
 It erases the server, so it first checks everything that can be checked from outside:
 
-1. The lock names this node primary and has a release, and its four images can be pulled
-   without signing in.
+1. The lock names this node primary, stops nothing on it and has a release, and its images can be
+   pulled without signing in.
 2. Nothing has been published yet. The database lives on the server, and restoring a backup onto
    a fresh one is not connected yet: a rebuilt server would hold an older ledger than the public
-   pointer, and its role guard would rightly refuse to publish.
+   pointer, and its role guard would rightly refuse to publish. The bucket itself is asked, with
+   the server's own key, because an address typed wrongly also answers "not found". Then a small
+   file is written there and read back at the public address, so that both are the same place.
 3. OVH offers the system this repository expects, and no other operation is running.
 
 Then:
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -43,6 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 from worker.prodlock import LockError, read_lock
 from worker.r2 import bucket_client
 
@@ -61,6 +65,8 @@ SYSTEM = "Debian 13"
 API = "https://api.us.ovhcloud.com/1.0"
 BUCKET = "globalens-exports"
 FOLDER = "server/"
+PUBLIC_BUCKET = "globalens-cdn"
+POINTER = "now.json"
 ADDRESS_SECONDS = 1800
 TASK_SECONDS = 1500.0
 PUBLISH_SECONDS = 1500.0
@@ -80,13 +86,12 @@ class Unclear(Stop):
 
 
 Call = Callable[..., Any]
+# What a request can end in without an answer. An answer that breaks off is no OSError.
+NO_ANSWER = (OSError, ValueError, http.client.HTTPException)
 
 
 def ovh(keys: Mapping[str, str]) -> Call:
-    """OVH's API, signed as its own client does it: https://github.com/ovh/python-ovh
-
-    OVH defines the signature with SHA-1, so a scanner's "weak hash" cannot be fixed here. The
-    secret is long and random, and everything travels over TLS."""
+    """OVH's API, signed as its own client does it: https://github.com/ovh/python-ovh"""
 
     def call(method: str, route: str, body: dict[str, Any] | None = None) -> Any:
         url = API + route
@@ -101,6 +106,8 @@ def ovh(keys: Mapping[str, str]) -> Call:
             "Application": keys["OVH_APPLICATION_KEY"],
             "Consumer": keys["OVH_CONSUMER_KEY"],
             "Timestamp": now,
+            # OVH defines this signature with SHA-1, so a scanner's "weak hash" cannot be fixed
+            # here. The secret is long and random, and everything travels over TLS.
             "Signature": "$1$" + hashlib.sha1(signed.encode()).hexdigest(),
         }.items():
             request.add_header(f"X-Ovh-{name}", value)
@@ -121,7 +128,7 @@ def published(url: str) -> dict[str, Any] | None:
         if error.code == 404:
             return None
         raise Unclear(f"the public pointer answers HTTP {error.code}") from None
-    except (OSError, ValueError):
+    except NO_ANSWER:
         raise Unclear("the public pointer cannot be read") from None
 
 
@@ -138,8 +145,13 @@ def pullable(reference: str) -> bool:
         request.add_header("Accept", kinds)
         with urllib.request.urlopen(request, timeout=30):
             return True
-    except (OSError, ValueError, KeyError):
+    except (*NO_ANSWER, KeyError):
         return False
+
+
+def refusal(error: Any) -> str:
+    """R2's own short word for why, such as AccessDenied."""
+    return str(error.response.get("Error", {}).get("Code", "no reason given"))
 
 
 @dataclass
@@ -149,6 +161,7 @@ class Server:
     secrets: dict[str, str] = field(repr=False)
     call: Call = field(repr=False)
     store: Any = field(repr=False)
+    public: Any = field(repr=False)  # the public bucket, with the server's own key
     published: Callable[[str], dict[str, Any] | None] = published
     pullable: Callable[[str], bool] = pullable
     sleep: Callable[[float], None] = time.sleep
@@ -160,26 +173,28 @@ class Server:
             return self.call(method, f"/vps/{self.service}{route}", body)
         except urllib.error.HTTPError as error:
             raise Unclear(f"OVH answers HTTP {error.code} to {method} {route or '/'}") from None
-        except (OSError, ValueError):
+        except NO_ANSWER:
             raise Unclear(f"OVH gives no answer to {method} {route or '/'}") from None
 
     # --- 1 to 3: may this run at all ---------------------------------------------------------
 
     def check(self) -> tuple[str, str]:
-        """The release's commit and the ID of the system to install. Changes nothing."""
+        """The release's commit and the ID of the system to install. Changes nothing on the
+        server."""
         try:
             lock = read_lock(self.root / "deploy/prod.lock")
         except LockError as error:
             raise Stop(str(error)) from None
         if lock.primary != NODE:
             raise Stop(f"the lock names {lock.primary} primary, not {NODE}")
+        if lock.drill is not None and lock.drill.node == NODE:
+            raise Stop("the lock stops services on this server: remove its [drill] first")
         if lock.release is None:
             raise Stop("the lock has no release: merge the release pull request first")
         closed = [n for n, reference in lock.release.images.items() if not self.pullable(reference)]
         if closed:
             raise Stop(f"not public in GitHub's registry: {', '.join(closed)}")
-        if self.published(self.settings["GL_NOW_JSON"]) is not None:
-            raise Stop("this server has published before, and its ledger cannot be restored yet")
+        self.never_published()
         if any(self.vps("GET", f"/tasks?state={state}") for state in UNFINISHED):
             raise Stop("OVH is still working on this server")
         systems = {
@@ -190,6 +205,31 @@ class Server:
         if len(found) != 1:
             raise Stop(f"OVH offers {sorted(systems.values())}, and {SYSTEM} is needed once")
         return lock.release.source, found[0]
+
+    def never_published(self) -> None:
+        """Stop unless R2 itself says that there is no pointer, in the bucket the public sees."""
+        before = Stop("this server has published before, and its ledger cannot be restored yet")
+        address = self.settings["GL_NOW_JSON"]
+        if not address.endswith(f"/{POINTER}"):
+            raise Stop(f"GL_NOW_JSON does not end in /{POINTER}")
+        try:
+            self.public.get_object(Bucket=PUBLIC_BUCKET, Key=POINTER)
+        except ClientError as error:
+            if refusal(error) != "NoSuchKey":
+                raise Stop(f"R2 does not say whether {POINTER} exists: {refusal(error)}") from None
+        else:
+            raise before
+
+        name = f"rebuild-{uuid.uuid4().hex}.json"
+        said = {"rebuild": uuid.uuid4().hex}
+        self.public.put_object(Bucket=PUBLIC_BUCKET, Key=name, Body=json.dumps(said).encode())
+        try:
+            if self.published(address.removesuffix(POINTER) + name) != said:
+                raise Stop(f"GL_NOW_JSON is not the public address of {PUBLIC_BUCKET}")
+        finally:
+            self.public.delete_object(Bucket=PUBLIC_BUCKET, Key=name)
+        if self.published(address) is not None:
+            raise before
 
     # --- 4: the secrets ----------------------------------------------------------------------
 
@@ -235,6 +275,10 @@ class Server:
                     return
             except Unclear as error:
                 say(f"{error}; asking again")
+            except Stop:
+                raise
+            except Exception as error:  # ending here would take the secrets from a server in need
+                say(f"an unexpected {type(error).__name__}; asking again")
             self.sleep(15)
         raise Stop(late)
 
@@ -259,7 +303,7 @@ class Server:
             self.wait(TASK_SECONDS, lambda: self.installed(task), late)
             say("the system is installed; waiting for the server to publish")
             url = self.settings["GL_NOW_JSON"]
-            late = "the server published nothing: the monitor's last message says where it stopped"
+            late = "the server published nothing: the runbook says where to look"
             self.wait(PUBLISH_SECONDS, lambda: self.published(url) is not None, late)
             say("the server publishes")
         finally:
@@ -281,17 +325,23 @@ def from_environment(environ: Mapping[str, str]) -> Server:
     ]
     missing = [name for name in needed if not environ.get(name)]
     if missing:
-        raise Stop(f"not set in the environment `production`: {', '.join(missing)}")
+        raise Stop(f"not set in the environment `server`: {', '.join(missing)}")
     if not re.fullmatch(r"[a-z0-9.-]+", environ["OVH_SERVICE"]):
         raise Stop("OVH_SERVICE is not a service name such as OVH shows it")
     settings = {name: environ[name] for name in BUNDLE_SETTINGS}
     found = {name: environ.get(f"NODE_{name.upper()}", "") for name in BUNDLE_SECRETS}
+    secrets = {name: value for name, value in found.items() if value}
     return Server(
         service=environ["OVH_SERVICE"],
         settings=settings,
-        secrets={name: value for name, value in found.items() if value},
+        secrets=secrets,
         call=ovh(environ),
         store=bundle_store(environ),
+        public=bucket_client(
+            settings["GL_R2_ACCOUNT_ID"],
+            secrets["r2_cdn_access_key_id"],
+            secrets["r2_cdn_secret_access_key"],
+        ),
     )
 
 
@@ -314,6 +364,12 @@ def main(arguments: list[str]) -> int:
             from_environment(os.environ).rebuild()
     except Stop as error:
         say(str(error))
+        return 1
+    except ClientError as error:
+        say(f"R2 refuses: {refusal(error)}")
+        return 1
+    except Exception as error:  # its text or a traceback could hold a secret
+        say(f"stopped by an unexpected {type(error).__name__}")
         return 1
     return 0
 

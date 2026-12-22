@@ -1,7 +1,9 @@
 # Install the server, or start it again from nothing (docs/runbooks/server.md). This erases it.
 #
 # Nothing else here needs a person: a merged change to deploy/prod.lock updates a running server.
-# Only a person can start this, from main, and only in the protected environment `production`.
+# A person starts this, from main, and the owner approves it: its keys are in an environment of
+# their own, `server`, that has the owner as required reviewer. A run cannot be run again, because
+# that would check the lock of its old commit and install that commit's first boot.
 # deploy/rebuild/server.py says what it checks before it erases anything.
 name: rebuild
 
@@ -31,20 +33,35 @@ jobs:
     name: is everything in place
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: read # to see how the environment is protected
     outputs:
       go: ${{ steps.look.outputs.go }}
     steps:
-      - name: Look for the switch, the branch and the words
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      - name: Look for the switch, the branch, the words and the reviewer
         id: look
         env:
           SWITCH: ${{ vars.SERVER }}
           CONFIRM: ${{ inputs.confirm }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SERVER to on")
           [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
           [ "${CONFIRM}" = "erase the server" ] || missing+=("the words to confirm are not right")
+          [ "${GITHUB_RUN_ATTEMPT}" = "1" ] || missing+=("start a new run, an old one cannot be run again")
+          reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/server" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
+          [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment server with the owner as a required reviewer")
           for item in "${missing[@]}"; do
             echo "::notice title=rebuild::Skipped: ${item} (docs/runbooks/server.md)."
           done
@@ -53,11 +70,12 @@ jobs:
   rebuild:
     name: erase and install the server
     needs: ready
-    if: needs.ready.outputs.go == 'true'
+    # The attempt again: "Re-run failed jobs" keeps the answer of `ready`.
+    if: needs.ready.outputs.go == 'true' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment:
-      name: production
+      name: server
     permissions:
       contents: read
     steps:
