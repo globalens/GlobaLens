@@ -463,7 +463,8 @@ test("timeline and newspaper controls preserve the searched ring and leave zoom 
   await page.getByRole("button",{name:"Tokyo, Japan",exact:true}).first().click();
   await expect(page.getByRole("heading",{name:"Tokyo, Japan",exact:true})).toBeVisible();
   const radius = page.getByLabel("Reach of the ring");
-  const original = await radius.innerText();
+  const original = await radius.textContent() ?? "";
+  expect(original).toBe("within 150 km");
   const recorded = Number(new URL(page.url()).searchParams.get("r"));
   expect(recorded).toBe(150);
   await page.getByRole("button",{name:"Timeline",exact:true}).click();

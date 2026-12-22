@@ -94,15 +94,17 @@ test("a crowd elsewhere never hides a lonely place with one report", async ({pag
 test("a crowd at the edge of the globe never outshines the same crowd in the middle", async ({page}, info) => {
   test.skip(info.project.name === "phone", "The edge is beyond the sides of a phone screen");
   await useWindow(page, "lonely-village");
-  const {x, y, radius} = await showView(page, "/?ll=20,30");
-  const middle = () => warmest(page, {x:x - radius * 0.6, y:y - radius * 0.6, width:radius * 1.2, height:radius * 1.2});
+  // With the list below the map, where the globe is as large as these limits were measured for.
+  await page.setViewportSize({width:1024, height:900});
+  const {x, y} = await showView(page, "/?ll=20,30");
+  const middle = () => warmest(page, {x:x - 70, y:y - 70, width:140, height:140});
   // Only that the crowd has lit: how warm it gets differs between a graphics card and CI's software one.
-  await expect.poll(middle, {timeout:10_000}).toBeGreaterThan(4);
+  await expect.poll(middle, {timeout:10_000}).toBeGreaterThan(10);
   const inside = await middle();
   // The same crowd, 62 degrees to the west of the middle.
   const turned = await showView(page, "/?ll=20,92");
-  const edge = () => warmest(page, {x:turned.x - radius * 2.3, y:turned.y - radius * 1.3, width:radius * 1.1, height:radius * 1.8});
-  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(1.5);
+  const edge = () => warmest(page, {x:turned.x - 230, y:turned.y - 110, width:110, height:140});
+  await expect.poll(edge, {timeout:10_000}).toBeGreaterThan(3);
   expect(await edge()).toBeLessThan(inside);
 });
 

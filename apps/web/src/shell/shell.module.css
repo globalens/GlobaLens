@@ -208,7 +208,8 @@
   .grab {display:none;}
 }
 .archive { display:none; }
-@media (max-width:767px) { .archive {display:inline;} }
+/* Where even the brand is small, the date alone says how old the news is, and the bar keeps to one line. */
+@media (min-width:360px) and (max-width:767px) { .archive {display:inline;} }
 
 /* The place name sits above the headlines here and changes with every move of the map. It always
    takes the same room, so the list never moves under a finger: the town on one line, sized to fit

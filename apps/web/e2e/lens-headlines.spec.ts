@@ -39,9 +39,10 @@ test("settling shows linked city titles and leaves country titles behind their g
   } else {
     await title.focus();
     await page.keyboard.press("Tab");
-    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
-    await page.keyboard.press("Tab");
     await expect(copies).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Enter");
   }
   await expect.poll(() => copies.evaluate(el => {
@@ -55,7 +56,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   for (const outlet of ["first.example","second.example"]) {
     await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
   }
-  const originals = copies.locator("..").getByRole("link",{name:"Synthetic city dispatch",exact:true});
+  const originals = list.locator("dl").getByRole("link",{name:"Synthetic city dispatch",exact:true});
   await expect(originals).toHaveCount(2);
   for (const [index, href] of ["https://first.example/example/1","https://second.example/example/2"].entries()) {
     const original = originals.nth(index);
@@ -64,7 +65,7 @@ test("settling shows linked city titles and leaves country titles behind their g
     await expect(original).toHaveAttribute("lang","en");
     await expect(original).toHaveAttribute("dir","ltr");
   }
-  await expect(copies.locator("..").locator("time")).toHaveCount(2);
+  await expect(list.locator("dl").locator("time")).toHaveCount(2);
   const accessibility = await new AxeBuilder({page}).include("#reader-headlines ul").analyze();
   expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   if (isMobile) await copies.tap();
@@ -76,10 +77,12 @@ test("settling shows linked city titles and leaves country titles behind their g
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
   const countScope = list.getByText(/Reports that name only a country, state or region/);
-  await expect(countScope).toContainText(/30 Nov.*02:00/);
+  await expect(countScope).toContainText(/30 Nov.* 2:00/);
   const readCount = reads.length;
   const sheet = await openAbout(page);
-  await expect(sheet.getByText(/name no place at all/)).toBeVisible();
+  await expect(sheet.getByText("1 more name only the country or region.")).toBeVisible();
+  // Every report here has a place, so no sentence counts those without one.
+  await expect(sheet.getByText(/name no place at all/)).toHaveCount(0);
   const range = (await countScope.innerText()).split(/region, /)[1] ?? "missing";
   await expect(sheet.getByText("Collected by GDELT " + range)).toBeVisible();
   expect(reads).toHaveLength(readCount);

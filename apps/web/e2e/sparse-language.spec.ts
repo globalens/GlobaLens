@@ -54,7 +54,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(firstOutlet).toContainText("ran it 2 times · first at");
   await expect(firstOutlet.locator("time")).toHaveAttribute("datetime", "2026-11-29T23:38:00.000Z");
   await expect(title).toHaveCount(1);
-  const originals = copies.locator("..").getByRole("link",{name:"تقرير تجريبي",exact:true});
+  const originals = region.locator("dl").getByRole("link",{name:"تقرير تجريبي",exact:true});
   await expect(originals).toHaveCount(2);
   for (const original of await originals.all()) {
     await expect(original).toHaveAttribute("lang","ar");

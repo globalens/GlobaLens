@@ -307,7 +307,7 @@
   }
   .app:has(dialog[open][data-tool="timeline"]) .viewport .story[data-pinned="true"] {
     padding-block: 4px;
-    max-height: max(0px, calc(var(--gl-pin-y) - 34px));
+    max-height: round(down, max(0px, calc(var(--gl-pin-y) - 34px)), 1px);
   }
   .app:has(dialog[open][data-tool="timeline"]) .marker::before, .app:has(dialog[open][data-tool="timeline"]) .marker::after { scale: .6; translate: 0 -19px; }
   .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {

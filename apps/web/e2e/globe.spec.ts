@@ -207,8 +207,11 @@ for (const [width, height] of [[320, 568], [390, 844]] as const) {
     await expect(card.getByText(warning, {exact:true})).toBeInViewport({ratio:1});
     await expect(cue).toBeHidden();
     const outlet = card.getByText("second.example", {exact:true});
-    await outlet.scrollIntoViewIfNeeded();
-    await expect(outlet).toBeInViewport({ratio:1});
+    // The drag may still be coasting, and would carry the line away again.
+    await expect(async () => {
+      await outlet.scrollIntoViewIfNeeded();
+      await expect(outlet).toBeInViewport({ratio:1, timeout:500});
+    }).toPass({timeout:10_000});
     const marker = page.locator(".maplibregl-marker");
     await expect(marker).toBeInViewport({ratio:1});
     const cardBox = await card.boundingBox();
