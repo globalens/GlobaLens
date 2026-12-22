@@ -23,6 +23,7 @@ We expected to need a second dataset for native spellings, and that all spelling
 ## Decision
 
 - Only a whole name moves the globe on Enter. Anything else searches headlines and topics. The list still offers places that begin with what was typed, and the row that Enter will use is marked.
+- Some small places have a name that is an everyday English word or a first name, such as Orange, Mary and Male. They are listed, but Enter searches the headlines. The twenty names are a short list in our code.
 - `gen-places.py` writes the other spellings to `public/place-names/`, one file for each script. The page reads one file when someone first types in that script. Nobody else downloads it.
 - Country names in other languages come from the browser. A short list in our code adds everyday names such as "UK" and "Holland".
 - Enter waits for the names and says so. It has no time limit, because on a slow phone a limit searched headlines for a place that was about to be found. If the names cannot load, Enter goes on with the English names.
