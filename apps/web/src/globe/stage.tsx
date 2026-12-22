@@ -188,7 +188,7 @@ export function GlobeStage() {
             {windowData && <button type="button" aria-pressed={timing === true} onClick={toggleTiming}>
               {strings.instrument.toggleTiming}</button>}
             {topic ? <p><i className={styles.disc} aria-hidden="true" />{readerStrings.topicDots}</p> : <>
-            <p><i className={styles.disc} aria-hidden="true" />{strings.globe.city}</p>
+            <p><span className={styles.lights} aria-hidden="true"><i /><i /><i /></span>{strings.globe.city}</p>
             <p><i className={styles.wash} aria-hidden="true" />{strings.globe.area}</p>
             <p><i className={styles.noPoint} aria-hidden="true" />{strings.globe.unlocated}
               {windowData && <b>{unlocated.toLocaleString("en-US")}</b>}</p>

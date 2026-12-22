@@ -207,6 +207,12 @@
 .legend i { flex: none; width: 10px; height: 10px; }
 .legend b { margin-inline-start: auto; font: var(--type-micro); color: var(--color-text-1); }
 .disc { border-radius: 100%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); transform: scale(.58); }
+/* One, a few and many reports, in the colours and order of light-ramp.ts. */
+.lights { flex: none; display: flex; align-items: center; gap: 5px; }
+.lights i { border-radius: 50%; }
+.lights i:nth-child(1) { width: 3px; height: 3px; background: var(--color-att-1); }
+.lights i:nth-child(2) { width: 5px; height: 5px; background: var(--color-att-2); box-shadow: 0 0 4px color-mix(in srgb, var(--color-att-2) 50%, transparent); }
+.lights i:nth-child(3) { width: 9px; height: 9px; background: var(--color-att-3); box-shadow: 0 0 9px 1px var(--color-att-2); }
 .wash { border-radius: 30%; background: var(--color-att-1); }
 .noPoint { border-bottom: 1px dashed var(--color-text-3); transform: translateY(-4px); }
 

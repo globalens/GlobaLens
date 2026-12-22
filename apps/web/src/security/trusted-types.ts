@@ -1,5 +1,5 @@
 // Trusted Types (master plan §9): one named policy, allowing only same-origin and blob: worker URLs
-// (MapLibre, deck.gl and, from P2, the Lens worker). P1 sends the requirement as report-only, in
+// (MapLibre and, from P2, the Lens worker). P1 sends the requirement as report-only, in
 // public/_headers; P2 enforces it. Task 13 builds its workers' URLs through workerUrl().
 
 export const WORKER_URL_POLICY = "globalens-worker-url";

@@ -9,7 +9,9 @@ The browser server runs it into each run's temporary data directory, so no shard
 
     uv run --no-sync python apps/web/e2e/fixtures/dense-window/generate.py <data-dir>
 
-The immutable objects go under live/ and the pointer to dense-window/now.json.
+The immutable objects go under live/ and the pointer to dense-window/now.json. A second, small
+window in light-ladder/now.json has one place each with 1, 10, 100 and 1,000 reports, for the check
+that a more covered place is never drawn dimmer (city-lights.spec.ts).
 """
 
 import math
@@ -26,6 +28,9 @@ from worker.store import MemoryStore
 STAMP = datetime(2026, 11, 30, 0, 0, tzinfo=UTC)
 ROWS = 33_000
 OUTLETS = 512
+# Four places in the open South Atlantic, away from labels and the 15-degree grid.
+LADDER = [(-27.0, 1), (-19.0, 10), (-11.0, 100), (-3.0, 1000)]
+LADDER_LATITUDE = -22.0
 LANGUAGES = ["eng", "ara", "hin", "tha", "jpn", "heb"]
 
 
@@ -62,10 +67,10 @@ def source_row(number: int, code: str, longitude: float, latitude: float) -> byt
     return "\t".join(fields).encode()
 
 
-def main(out: Path) -> None:
+def write_window(out: Path, name: str, places: list[tuple[float, float]]) -> None:
     rows = [
         (number, LANGUAGES[number % len(LANGUAGES)], longitude, latitude)
-        for number, (longitude, latitude) in enumerate(coordinates(ROWS), start=1)
+        for number, (longitude, latitude) in enumerate(places, start=1)
     ]
     store = MemoryStore()
     intervals = []
@@ -87,9 +92,15 @@ def main(out: Path) -> None:
         file = out / key.removeprefix("cdn/")
         file.parent.mkdir(exist_ok=True, parents=True)
         file.write_bytes(data)
-    pointer = out / "dense-window" / "now.json"
+    pointer = out / name / "now.json"
     pointer.parent.mkdir(exist_ok=True, parents=True)
     pointer.write_bytes(plane.now)
+
+
+def main(out: Path) -> None:
+    write_window(out, "dense-window", coordinates(ROWS))
+    ladder = [(longitude, LADDER_LATITUDE) for longitude, reports in LADDER for _ in range(reports)]
+    write_window(out, "light-ladder", ladder)
 
 
 if __name__ == "__main__":

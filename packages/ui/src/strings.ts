@@ -74,7 +74,7 @@ export const strings = {
     auto: "auto",
     key: "Map key",
     openWater: "Beyond mapped places",
-    city: "Cities mentioned in reports",
+    city: "Places in reports: more reports, brighter light",
     area: "Stories linked to a wider area",
     unlocated: "Reports worldwide without a mapped location",
     scanning: "Scanning…",

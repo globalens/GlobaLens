@@ -11,7 +11,7 @@ const id = (layer: GeoLayer) => `coverage-${layer}`;
 const state = (wash: Wash) => ({ source: SOURCE_IDS.geo, sourceLayer: wash.layer, id: wash.code });
 
 const coverageOpacity = ["interpolate", ["linear"], ["zoom"],
-  2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.06, 10, 0.09, 100, 0.14, 1000, 0.20],
+  2, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.04, 10, 0.06, 100, 0.09, 1000, 0.13],
   7, ["interpolate", ["linear"], ["number", ["feature-state","count"], 0], 0, 0, 1, 0.015, 1000, 0.045],
   11, 0] satisfies NonNullable<FillLayerSpecification["paint"]>["fill-opacity"];
 

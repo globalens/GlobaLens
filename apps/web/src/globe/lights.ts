@@ -1,166 +1,106 @@
-// Binary positions and unit vectors stay on the GPU as the camera moves. Only the cap changes.
-import { type Layer, LayerExtension } from "@deck.gl/core";
-import { ScatterplotLayer } from "@deck.gl/layers";
-import { MapLibreOverlay } from "@deck.gl/maplibre";
-import { type LensCap } from "@globalens/lens/cap";
-import type { StoryPoint } from "./story-point";
+// The news lights: one per place, as bright as its share of the window's reports.
+import type { LensCap } from "@globalens/lens/cap";
 import type { Map as LibreMap } from "maplibre-gl";
-import { type CoverageEntry, vectorsFor } from "./coverage";
+import type { CoverageEntry } from "./coverage";
+import { createLightLayer, FLOATS_PER_PLACE, groundScale } from "./light-layer";
+import { crowding, lightAt, lightLevel } from "./light-ramp";
+import { coordinatesAt } from "./news-point";
+import { totalPlaces, type PlaceTotals } from "./place-totals";
+import type { StoryPoint } from "./story-point";
 
-const shader = {
-  name: "lensCap",
-  vs: `layout(std140) uniform lensCapUniforms {
-    vec4 centerAndChord;
-    float language;
-    float fade;
-  } lensCap;`,
-  uniformTypes: { centerAndChord: "vec4<f32>", language: "f32", fade: "f32" },
-} as const;
-
-type LensUniforms = { centerAndChord: number[]; language: number; fade: number };
-type LightProps = { readLens: () => LensUniforms; beforeId: string };
-
-class LensLights extends LayerExtension {
-  static override extensionName = "LensLights";
-
-  override initializeState(this: Layer) {
-    this.getAttributeManager()?.addInstanced({ unitVector: { size: 3, noAlloc: true }, pointLanguage: { size: 1, noAlloc: true } });
-  }
-
-  override getShaders() {
-    return {
-      modules: [shader],
-      inject: {
-        "vs:#decl": "in vec3 unitVector; in float pointLanguage;",
-        "vs:DECKGL_FILTER_COLOR": `
-          vec3 d = unitVector - lensCap.centerAndChord.xyz;
-          if (dot(d, d) > lensCap.centerAndChord.w) color.a *= 0.22;
-          color.a *= lensCap.fade;
-        `,
-        // Same horizon rejection as the measured interleaved spike, for drawing and picking.
-        "vs:DECKGL_FILTER_GL_POSITION": `
-          if (lensCap.language >= 0.0 && pointLanguage != lensCap.language) {
-            position = vec4(2.0, 2.0, 2.0, 1.0);
-          } else if (project.projectionMode == PROJECTION_MODE_GLOBE) {
-            vec3 surface = project_globe_(vec3(geometry.worldPosition.xy, 0.0));
-            if (dot(surface, project.cameraPosition) < GLOBE_RADIUS * GLOBE_RADIUS)
-              position = vec4(2.0, 2.0, 2.0, 1.0);
-          }
-        `,
-      },
-    };
-  }
-
-  override draw(this: Layer) {
-    const {readLens} = this.props as unknown as LightProps;
-    this.setShaderModuleProps({lensCap: readLens()});
-  }
-}
-
-const extensions = [new LensLights()];
-function buffers(entry: CoverageEntry) {
-  const vectors = vectorsFor(entry);
-  const length = vectors.length / 3;
-  const positions = new Float32Array(2 * length);
-  const degrees = 180 / Math.PI;
-  for (let row = 0; row < length; row++) {
-    const x = vectors[3 * row] as number;
-    const y = vectors[3 * row + 1] as number;
-    const z = vectors[3 * row + 2] as number;
-    positions[2 * row] = Math.atan2(y, x) * degrees;
-    positions[2 * row + 1] = Math.atan2(z, Math.hypot(x, y)) * degrees;
-  }
-  return { length, attributes: { getPosition: {value: positions, size: 2}, unitVector: { value: vectors, size: 3 },
-    pointLanguage: { value: Float32Array.from(entry.data.points.lang), size: 1 } } };
-}
-
-/** One published window dissolves into the next. The points they share never dim. */
+const LAYER = "city-lights";
+/** One published window dissolves into the next. A place in both goes straight from one level to the other. */
 export const CROSSFADE_MS = 650;
-type Shown = {entry: CoverageEntry; from: number; to: number; since: number};
-const fadeAt = ({from, to, since}: Shown, now: number) => {
-  const t = Math.min(1, Math.max(0, (now - since) / CROSSFADE_MS));
-  return from + (to - from) * t * t * (3 - 2 * t);
-};
+const PRESENCE = 6;
+
+/** The buffer for a change from what is on screen now, `t` of the way through the last change, to `totals`. */
+export function lightBuffer(shown: Float32Array, shownKeys: Float64Array, t: number, totals: PlaceTotals) {
+  const before = new Map<number, number>();
+  shownKeys.forEach((key, place) => {
+    const at = place * FLOATS_PER_PLACE;
+    // A place that has finished fading out is gone.
+    if (t < 1 || (shown[at + PRESENCE + 2] as number) > 0) before.set(key, at);
+  });
+  const levelAt = (at: number) => (shown[at + 5] as number) + ((shown[at + 7] as number) - (shown[at + 5] as number)) * t;
+  const presenceAt = (at: number) => (shown[at + PRESENCE] as number) + ((shown[at + PRESENCE + 2] as number) - (shown[at + PRESENCE] as number)) * t;
+  const buffer: number[] = [], keys: number[] = [];
+  totals.keys.forEach((key, place) => {
+    const x = totals.vectors[3 * place] as number, y = totals.vectors[3 * place + 1] as number, z = totals.vectors[3 * place + 2] as number;
+    const level = lightLevel(totals.reports[place] as number, totals.most);
+    const at = before.get(key);
+    before.delete(key);
+    keys.push(key);
+    // Web Mercator from 0 to 1. Its ends are at 85° of latitude, where the flat map stops too.
+    buffer.push(Math.atan2(y, x) / (2 * Math.PI) + 0.5, 0.5 - Math.atanh(Math.max(-0.99627, Math.min(0.99627, z))) / (2 * Math.PI),
+      x, y, z, at === undefined ? level : levelAt(at), at === undefined ? 0 : presenceAt(at), level, 1);
+  });
+  for (const [key, at] of before) {
+    keys.push(key);
+    const level = levelAt(at);
+    buffer.push(...shown.subarray(at, at + 5), level, presenceAt(at), level, 0);
+  }
+  return {buffer:Float32Array.from(buffer), keys:Float64Array.from(keys)};
+}
 
 export function createLights(map: LibreMap, still: () => boolean = () => false) {
-  const overlay = new MapLibreOverlay({ interleaved: true, layers: [] });
-  map.addControl(overlay);
-  // While sources are changing, MapLibreOverlay defers insertion of its interleaved
-  // group. Without another style event it then draws after the map (over the labels).
-  let pendingLayers: Layer[] | null = null;
-  function installLayers() {
-    if (pendingLayers) overlay.setProps({layers:pendingLayers});
-    pendingLayers = null;
-  }
-  const cache = new WeakMap<CoverageEntry["data"], ReturnType<typeof buffers>>();
-  const shown = new Map<string, Shown>();
-  let indexed: readonly CoverageEntry[] | undefined;
-  let lens = {centerAndChord:[0,0,0,0], language:-1};
-  let frame = 0;
-
-  function install() {
-    const layers = [...shown].map(([id, light]) => {
-      const {entry} = light;
-      let data = cache.get(entry.data);
-      if (!data) {
-        data = buffers(entry);
-        cache.set(entry.data, data);
-      }
-      return new ScatterplotLayer<unknown, LightProps>({
-        id, data, extensions, beforeId:"graticule",
-        readLens: () => ({...lens, fade:fadeAt(light, performance.now())}),
-        getRadius: 1.3, radiusUnits: "pixels", getFillColor: [255, 199, 120, 190],
-        pickable: light.to === 1, billboard: false,
-        parameters: {
-          blend: true, blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one-minus-src-alpha",
-          depthCompare: "always", depthWriteEnabled: false,
-        },
-      });
-    });
-    map.off("idle", installLayers);
-    pendingLayers = layers;
-    if (map.isStyleLoaded()) installLayers();
-    else map.once("idle", installLayers);
-  }
-
-  function fade() {
-    frame = 0;
-    const now = performance.now();
-    let busy = false, left = false;
-    for (const [id, light] of shown) {
-      if (now - light.since < CROSSFADE_MS) busy = true;
-      else if (light.to === 0) { shown.delete(id); left = true; }
-    }
-    if (left) install();
-    if (busy || left) map.triggerRepaint();
-    if (busy) frame = requestAnimationFrame(fade);
-  }
+  let entries: readonly CoverageEntry[] | undefined;
+  let language: number | null = null;
+  let totals: PlaceTotals | null = null;
+  let buffer = new Float32Array(), keys = new Float64Array();
+  let waiting: Float32Array | null = null;
+  let since = -Infinity;
+  let crowd = {from:0, to:0};
+  let cap: [number, number, number, number] = [0, 0, 0, 0];
+  const progress = () => {
+    const t = Math.min(1, Math.max(0, (performance.now() - since) / CROSSFADE_MS));
+    return t * t * (3 - 2 * t);
+  };
+  const crowdNow = () => crowd.from + (crowd.to - crowd.from) * progress();
+  map.addLayer(createLightLayer(LAYER, map, {
+    upload() { const next = waiting; waiting = null; return next; },
+    cap: () => cap,
+    crowd: crowdNow,
+    progress,
+  }), "graticule");
 
   return {
+    draw(next: readonly CoverageEntry[], lens: LensCap, selected: number | null) {
+      cap = [...lens.center, lens.chordSquared];
+      if (next !== entries || selected !== language) {
+        const before = progress(), crowded = crowdNow(), first = keys.length === 0;
+        entries = next;
+        language = selected;
+        totals = totalPlaces(next, selected);
+        ({buffer, keys} = lightBuffer(buffer, keys, before, totals));
+        waiting = buffer;
+        const target = crowding(totals.keys.length);
+        crowd = {from:first ? target : crowded, to:target};
+        since = still() ? -Infinity : performance.now();
+      }
+      map.triggerRepaint();
+    },
+    /** A report of the light under the pointer, or of the nearest one within `radius` pixels of its edge. */
     pick(x: number, y: number, radius: number): StoryPoint | null {
-      const hit = overlay.pickObject({x, y, radius});
-      const entry = hit?.layer && shown.get(hit.layer.id)?.entry;
-      return entry && hit && hit.index >= 0 && hit.index < entry.ref.rows ? {entry, row:hit.index} : null;
-    },
-    draw(entries: readonly CoverageEntry[], cap: LensCap, language: number | null) {
-      // MapLibre redraws the interleaved layers with its camera. They all see the same
-      // new uniforms without reconstructing and diffing every point layer during a drag.
-      lens = {centerAndChord:[...cap.center,cap.chordSquared], language:language ?? -1};
-      if (indexed === entries) { map.triggerRepaint(); return; }
-      indexed = entries;
-      const now = performance.now(), since = still() ? -Infinity : now;
-      const next = new Map(entries.filter(entry => entry.ref.rows > 0).map(entry => ["city-" + entry.ref.key, entry]));
-      for (const [id, light] of shown) {
-        if (!next.has(id) && light.to === 1) shown.set(id, {...light, from:fadeAt(light, now), to:0, since});
+      if (!totals?.keys.length || !entries) return null;
+      const {lng, lat} = map.unproject([x, y]);
+      const scale = groundScale(map.getZoom(), map.getCenter().lat);
+      const reach = radius + lightAt(1, scale, crowd.to).core;
+      // The ground covered by `reach`, with room for its foreshortening near the edge of the globe.
+      const chord = 4 * reach * 2 * Math.PI / (512 * 2 ** scale);
+      const across = Math.cos(lat * Math.PI / 180);
+      const px = across * Math.cos(lng * Math.PI / 180), py = across * Math.sin(lng * Math.PI / 180), pz = Math.sin(lat * Math.PI / 180);
+      let best = -1, nearest = radius;
+      for (let place = 0; place < totals.keys.length; place++) {
+        const dx = (totals.vectors[3 * place] as number) - px, dy = (totals.vectors[3 * place + 1] as number) - py, dz = (totals.vectors[3 * place + 2] as number) - pz;
+        if (dx * dx + dy * dy + dz * dz > chord * chord) continue;
+        const {longitude, latitude} = coordinatesAt(totals.vectors, place);
+        const at = map.project([longitude + 360 * Math.round((lng - longitude) / 360), latitude]);
+        const edge = Math.hypot(at.x - x, at.y - y) - lightAt(lightLevel(totals.reports[place] as number, totals.most), scale, crowd.to).core;
+        if (edge < nearest) { nearest = edge; best = place; }
       }
-      for (const [id, entry] of next) {
-        const light = shown.get(id);
-        if (light?.to === 1) light.entry = entry;
-        else shown.set(id, {entry, from:light ? fadeAt(light, now) : 0, to:1, since});
-      }
-      install();
-      if (!frame) fade();
+      const entry = entries[totals.entry[best] ?? -1];
+      return entry ? {entry, row:totals.row[best] as number} : null;
     },
-    destroy() { if (frame) cancelAnimationFrame(frame); map.off("idle", installLayers); map.removeControl(overlay); },
+    destroy() { if (map.getLayer(LAYER)) map.removeLayer(LAYER); },
   };
 }
