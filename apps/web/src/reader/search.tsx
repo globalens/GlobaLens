@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, nearestPlace, searchPlaces, type PlaceNames, type Towns} from "../globe/places";
+import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Towns} from "../globe/places";
 import {allPlaceNames, placeNames, placeTowns} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
@@ -46,8 +46,9 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   // Enter never uses a guess. It waits for the other places, one of which may be what was typed.
   const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text) : null, [places,text,names,settled]);
   const destination = places[0]?.exact ? places[0] : null;
-  function choosePlace(place: {longitude:number;latitude:number}) {
-    goToPlace(place.longitude,place.latitude); done();
+  function choosePlace(place: Place) {
+    // A country leads to its capital, and the news around that is not "within 150 km of Japan".
+    goToPlace(place.longitude,place.latitude,{name:place.isCountry ? undefined : place.name}); done();
   }
   function locateCity() {
     const request = ++locationRequest.current;

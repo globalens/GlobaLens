@@ -1,6 +1,7 @@
 import index from "./place-index.json";
 
-export interface Place { name: string; latitude: number; longitude: number }
+/** A country stands at its capital. */
+export interface Place { name: string; latitude: number; longitude: number; isCountry?: true }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number, area: string | undefined];
 const areas: Readonly<Record<string, string>> = index.areas;
 const regions = index.regions as [country:string, zone:string][];
@@ -143,7 +144,7 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
       if (rank !== null) {
         // Like a city below, a country listed for a spelling the row does not show comes later.
         const shown = rank && rankOf([key.country]) === null ? 0.7 : 0;
-        found.push({place: {name: country, longitude, latitude, exact: rank === 0}, rank: rank + shown});
+        found.push({place: {name: country, longitude, latitude, isCountry: true, exact: rank === 0}, rank: rank + shown});
         countries.add(country);
       }
     }
@@ -193,7 +194,7 @@ export function nearestPlace(input: string): Place | null {
   for (const [i, city] of cities.entries()) {
     const key = cityKeys[i];
     if (key && near(key.name)) return display(city);
-    if (key && city[5] && near(key.country)) return {name:city[1], longitude:city[2], latitude:city[3]};
+    if (key && city[5] && near(key.country)) return {name:city[1], longitude:city[2], latitude:city[3], isCountry:true};
   }
   return null;
 }
