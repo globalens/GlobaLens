@@ -1,8 +1,9 @@
 """What a publishing pass writes, worked out from the ledger (docs/design/p1.md §6, §7.5).
 
-`DataPlane.plan` takes the intervals that are ready to publish, the intervals already published
-in the window, and the time, and returns every object the pass must PUT, in an order where each
-object names only objects before it, and then `now.json`. Everything follows from those rows:
+`DataPlane.passing` takes the intervals that are ready to publish, the intervals already published
+in the window, and the time. It gives the pass every object it must PUT, one at a time, in an
+order where each object names only objects before it, and returns `now.json`. Everything follows
+from those rows:
 
 - **Units.** A unit is one stamp and the streams published with it in one pass. Its point shard
   and title shards are built from the lake files of its intervals.
@@ -12,16 +13,19 @@ object names only objects before it, and then `now.json`. Everything follows fro
   units in the hourly manifest. Row identity is unchanged in all three representations.
 - **The window.** The 24 closed hours before the cut's hour, and everything after them.
 - **Upgrade.** Reuse the preceding writer's last committed immutable entries for its active
-  intervals. New entries are reproducible from the ledger and lake files. The process caches
-  built bytes and already written keys until their intervals leave the window.
+  intervals. New entries are reproducible from the ledger and lake files. The process remembers
+  entries and already written keys until their intervals leave the window.
+- **Memory.** A restart, or a new translation catalogue, builds the whole window again. Only one
+  entry's articles and bytes are ever held: an object is stored before the next one is built,
+  and an entry is remembered, by its references, once all of its objects are stored.
 
 The time is the database's; each pass passes it in. The pass and its commit are the ledger's
 (`worker.ledger.publish`); this module writes nothing.
 """
 
 import hashlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from gdelt import Stream
@@ -170,19 +174,21 @@ class Put:
 class Plan:
     """What one pass writes."""
 
-    puts: tuple[Put, ...]  # each names only objects before it; the pass manifest is last
+    kinds: Mapping[str, str]  # every object the pass was given, in order: its key and its class
     now: bytes  # now.json, written to NOW_KEY after every put
     manifest_key: str  # the pass manifest's key, with the bucket
     named: frozenset[str]  # every key `now.json` reaches, the pass manifest's included
     cut: datetime
     open: tuple[Unit, ...]
     hours: tuple[Hour, ...]
+    puts: tuple[Put, ...] = ()  # from `DataPlane.plan` only: a pass never holds them all
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class _Built:
+    """An entry whose objects are all in the store."""
+
     entry: Unit | Hour
-    puts: list[Put]
     keys: frozenset[str]
 
 
@@ -229,7 +235,7 @@ class _LegacySnapshot:
             names.update("cdn/" + ref.key for ref in index.cells.values())
             if index.country:
                 names.add("cdn/" + index.country.key)
-            self.entries.append((coverage, _Built(block, [], frozenset(names))))
+            self.entries.append((coverage, _Built(block, frozenset(names))))
 
     def window(self, since: datetime, expected: set[tuple[Stream, datetime]]) -> list[_Built]:
         entries: list[_Built] = []
@@ -251,7 +257,7 @@ class DataPlane:
     def __init__(self, read_lake: ReadLake) -> None:
         self.read_lake = read_lake
         self._built: dict[tuple[object, ...], _Built] = {}
-        self._written: frozenset[str] = frozenset()
+        self._written: set[str] = set()
         self._last_cut: datetime | None = None
         self._legacy: _LegacySnapshot | None = None
 
@@ -286,12 +292,9 @@ class DataPlane:
 
     def committed(self, plan: Plan) -> None:
         """The pass that wrote `plan` has committed: everything it names exists."""
-        self._written = plan.named
+        self._written = set(plan.named)
         self._last_cut = plan.cut
         self._translations_changed = False
-        for built in self._built.values():
-            if built.keys <= plan.named:
-                built.puts = []
 
     def plan(
         self,
@@ -301,7 +304,33 @@ class DataPlane:
         ready: Sequence[Interval],
         published: Sequence[Interval],
     ) -> Plan:
-        """The objects of pass `seq` at time `now`, and its `now.json`."""
+        """The whole of a pass at once, with its objects in `puts`: for tests and fixtures."""
+        puts: list[Put] = []
+        steps = self.passing(seq=seq, now=now, ready=ready, published=published)
+        while True:
+            try:
+                puts.append(next(steps))
+            except StopIteration as done:
+                return replace(done.value, puts=tuple(puts))
+
+    def _give(self, put: Put, kinds: dict[str, str]) -> Generator[Put]:
+        """Give one object to the pass, unless the store has it. The pass asks for the next one
+        only when this one is stored, so a pass that dies here leaves it unrecorded."""
+        if put.key not in self._written:
+            yield put
+            self._written.add(put.key)
+            kinds[put.key] = put.kind
+
+    def passing(
+        self,
+        *,
+        seq: int,
+        now: datetime,
+        ready: Sequence[Interval],
+        published: Sequence[Interval],
+    ) -> Generator[Put, None, Plan]:
+        """The objects of pass `seq` at time `now`, one at a time, and then its `now.json`. The
+        caller must have stored an object before it takes the next."""
         cut = cut_of(now)
         top = floor_hour(cut)
         start = top - WINDOW
@@ -340,23 +369,23 @@ class DataPlane:
                 unmerged.append(group)
                 new_unit |= unit_seq == seq
 
+        kinds: dict[str, str] = {}
         used: set[tuple[object, ...]] = set()
         built = self._legacy.window(start, existing) if self._legacy is not None else []
         for hour in sorted(compacted):
-            built.append(self._indexed(hour, compacted[hour], used, compact=True))
+            built.append(
+                (yield from self._indexed(hour, compacted[hour], used, kinds, compact=True))
+            )
         for group in unmerged:
-            built.append(self._indexed(floor_hour(group[0].stamp), group, used, compact=False))
+            hour = floor_hour(group[0].stamp)
+            built.append((yield from self._indexed(hour, group, used, kinds, compact=False)))
         for signature in list(self._built):
             if signature not in used:
                 del self._built[signature]
 
-        puts: dict[str, Put] = {}
         named: set[str] = set()
         for item in built:
             named |= item.keys
-            for put in item.puts:
-                if put.key not in self._written:
-                    puts.setdefault(put.key, put)
         hours = tuple(
             sorted(
                 (item.entry for item in built if isinstance(item.entry, Hour)),
@@ -375,10 +404,8 @@ class DataPlane:
             data = HourManifest(cut=cut, hours=hours).bytes()
             hour_key = object_key("manifest", cut, data, "json")
             named.add(hour_key)
-            if hour_key not in self._written:
-                puts[hour_key] = Put(
-                    hour_key, data, "unit-manifest" if new_unit else "hour-manifest"
-                )
+            kind = "unit-manifest" if new_unit else "hour-manifest"
+            yield from self._give(Put(hour_key, data, kind), kinds)
         manifest = PassManifest(
             seq=seq,
             written_at=now,
@@ -387,7 +414,7 @@ class DataPlane:
         ).bytes()
         manifest_key = object_key("manifest", now, manifest, "json")
         named.add(manifest_key)
-        puts[manifest_key] = Put(manifest_key, manifest, "manifest")
+        yield from self._give(Put(manifest_key, manifest, "manifest"), kinds)
 
         clocks: dict[Stream, StreamClock | None] = dict.fromkeys(_STREAMS)
         for interval in [*published, *ready]:
@@ -399,7 +426,7 @@ class DataPlane:
         now_json = Now(seq=seq, written_at=now, manifest=_public(manifest_key), streams=clocks)
 
         return Plan(
-            puts=tuple(puts.values()),
+            kinds=kinds,
             now=now_json.bytes(),
             manifest_key=manifest_key,
             named=frozenset(named),
@@ -419,43 +446,45 @@ class DataPlane:
         self,
         articles: list[shards.Article],
         day: datetime,
+        kinds: dict[str, str],
         *,
         compact: bool,
         limit: int,
-    ) -> tuple[Points, TitleIndex, list[Put]]:
+    ) -> Generator[Put, None, tuple[Points, TitleIndex]]:
         prefix = "hour-" if compact else ""
         point = shards.point_shard(articles)
         points_key = object_key("hour", day, point.data, "arrow")
-        puts = [Put(points_key, point.data, prefix + "points")]
+        yield from self._give(Put(points_key, point.data, prefix + "points"), kinds)
         cells: dict[int, Ref] = {}
         title_cells, country = shards.title_shards(
             articles, limit=limit, catalogue=self._translations
         )
         for shard in title_cells:
             key = object_key("hour", day, shard.data, "arrow")
-            puts.append(Put(key, shard.data, prefix + "titles"))
+            yield from self._give(Put(key, shard.data, prefix + "titles"), kinds)
             for cell in shard.cells:
                 cells[cell] = Ref(_public(key), len(shard.data), shard.rows)
         country_ref = None
         if country is not None:
             key = object_key("hour", day, country.data, "arrow")
-            puts.append(Put(key, country.data, prefix + "country"))
+            yield from self._give(Put(key, country.data, prefix + "country"), kinds)
             country_ref = Ref(_public(key), len(country.data), country.rows)
         points = Points(
             ref=Ref(_public(points_key), len(point.data), point.rows),
             points=point.points,
             areas=point.areas,
         )
-        return points, TitleIndex(cells=dict(sorted(cells.items())), country=country_ref), puts
+        return points, TitleIndex(cells=dict(sorted(cells.items())), country=country_ref)
 
     def _indexed(
         self,
         hour: datetime,
         intervals: list[Interval],
         used: set[tuple[object, ...]],
+        kinds: dict[str, str],
         *,
         compact: bool,
-    ) -> _Built:
+    ) -> Generator[Put, None, _Built]:
         signature: tuple[object, ...] = (
             "hour" if compact else "unit",
             hour,
@@ -467,12 +496,13 @@ class DataPlane:
             limit = HOURLY_TITLE_SHARDS
             if not compact:
                 limit = _SINGLE_STREAM_TITLE_SHARDS if len(intervals) == 1 else _PAIRED_TITLE_SHARDS
-            points, titles, puts = self._objects(
-                self._articles(intervals), hour, compact=compact, limit=limit
+            points, titles = yield from self._objects(
+                self._articles(intervals), hour, kinds, compact=compact, limit=limit
             )
             index = title_index_bytes(hour, titles)
             index_key = object_key("hour", hour, index, "json")
-            puts.append(Put(index_key, index, "hour-index" if compact else "index"))
+            kind = "hour-index" if compact else "index"
+            yield from self._give(Put(index_key, index, kind), kinds)
             stamps: dict[Stream, tuple[datetime, ...]] = {
                 stream: tuple(sorted(i.stamp for i in intervals if i.stream is stream))
                 for stream in _STREAMS
@@ -483,7 +513,12 @@ class DataPlane:
                 points=points,
                 titles=Ref(_public(index_key), len(index), 0),
             )
-            cached = _Built(entry, puts, frozenset(put.key for put in puts))
+            refs = [
+                points.ref,
+                *titles.cells.values(),
+                *([titles.country] if titles.country else []),
+            ]
+            cached = _Built(entry, frozenset({index_key, *("cdn/" + ref.key for ref in refs)}))
             self._built[signature] = cached
         return cached
 

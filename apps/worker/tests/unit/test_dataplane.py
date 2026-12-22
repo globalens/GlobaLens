@@ -6,13 +6,15 @@ invented (`.example` domains).
 """
 
 import json
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import h3  # pyright: ignore[reportMissingTypeStubs]
+import pytest
 from gdelt import Stream, parse_gkg
 from worker import dataplane, lake, manifest, shards
-from worker.dataplane import Interval, Plan
+from worker.dataplane import Interval, Plan, Put
 from worker.ledger.keys import lake_keys
 from worker.stamps import format_stamp
 from worker.store import MemoryStore
@@ -438,3 +440,58 @@ def test_new_and_revoked_translation_catalogues_rebuild_the_reader_without_model
     assert plane.due(HOUR, [], ledger.published())
     third = run(ledger, plane, [], 3, HOUR)
     assert third.hours[0].titles == first.hours[0].titles
+
+
+# --- Memory --------------------------------------------------------------------------------
+
+
+class Held(Put):
+    """A Put that knows how many bytes of all the live ones there are."""
+
+    now = 0
+    most = 0
+
+    def __init__(self, key: str, data: bytes, kind: str) -> None:
+        super().__init__(key, data, kind)
+        Held.now += len(data)
+        Held.most = max(Held.most, Held.now)
+
+    def __del__(self) -> None:
+        Held.now -= len(self.data)
+
+
+def test_a_restart_over_a_full_window_holds_one_hour_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A restarted publisher rebuilds every hour of the window. It used to hold the bytes of all
+    of them until the pass committed, and the kernel killed it for that on a small node."""
+    ledger = Ledger()
+    for n in range(24 * 4):
+        ready = both(ledger, HOUR + n * Q)
+        ledger.publish(ready, n + 1, HOUR + n * Q + timedelta(minutes=8))
+    monkeypatch.setattr(dataplane, "Put", Held)
+    Held.now = Held.most = 0
+    sizes: Counter[str] = Counter()
+    objects = plane_for(ledger).passing(
+        seq=97, now=HOUR + timedelta(hours=24, minutes=16), ready=[], published=ledger.published()
+    )
+    for put in objects:
+        sizes[put.kind.removeprefix("hour-")] += len(put.data)
+    assert sizes["index"] and sizes["points"]
+    assert Held.most < sizes.total() / 12, f"held {Held.most} of {sizes.total()} bytes at once"
+
+
+def test_a_pass_that_died_gives_the_next_one_only_what_was_not_stored() -> None:
+    ledger = Ledger()
+    ready = both(ledger, HOUR)
+    at = HOUR + timedelta(minutes=8)
+    whole = [p.key for p in plane_for(ledger).plan(seq=2, now=at, ready=ready, published=[]).puts]
+    for died_at in range(len(whole)):
+        plane = plane_for(ledger)
+        objects = plane.passing(seq=1, now=at, ready=ready, published=[])
+        for _ in range(died_at + 1):
+            next(objects)
+        objects.close()  # the PUT of the last one failed
+        again = [p.key for p in plane.plan(seq=2, now=at, ready=ready, published=[]).puts]
+        assert set(whole[died_at:-1]) <= set(again)
+        assert not set(whole[:died_at]) & set(again)

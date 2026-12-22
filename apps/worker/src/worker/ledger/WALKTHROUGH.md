@@ -372,9 +372,13 @@ sets the stricter level on the connection and shows the fence still refusing.
    committed, so its number is larger than this one, and its own `now.json` comes after this
    pass's. Reading before taking the number would let a pass miss a commit and then write a
    `now.json` without it.
-4. PUT every object of the plan (`worker/dataplane.py`), in the order the plan gives: shards and
-   compactions, title indexes, the hourly manifest, the pass manifest. Each object names only
-   objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
+4. PUT every object `DataPlane.passing` gives, in its order: shards and compactions, title
+   indexes, the hourly manifest, the pass manifest. `passing` is a generator, and the loop asks
+   for the next object only once the last one is stored. That is what bounds the memory of a
+   restarted publisher, which has the whole window to rebuild: one hour's rows and bytes are held
+   at a time, never the day's. It also decides what a pass that dies here leaves in the planner:
+   a key is remembered as written, and an hour as built, only after the store took the object.
+   Each object names only objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
    does not is refused before anything is written. An object already in the store is not PUT
    again: `exists` is a HEAD, a PUT is a Class A write.
 5. Read the pointer and ETag from one GET, check `is_newest`, then pause at `CHECKED`.

@@ -17,6 +17,17 @@ Only the poller, worker replicas and publisher are in the measured cgroup. An ob
 
 The workload warms two hours in an empty store. The local filesystem’s page cache is charged to these cgroups. Image page cache can be shared between containers or already resident. Use the results alongside a full-window soak and the target architecture and storage backend when setting deployment limits.
 
+## A restart over a full day
+
+`run.py` warms two hours. A publisher that restarts rebuilds 24. `restart.py` writes a real day into a fresh ledger as published and sealed, then starts the three roles cold and together under the given limits: the publisher rebuilds the day while the worker loads the busiest hour that has a full day before it, and then compacts that hour. PostgreSQL runs under its own limit from the node's Compose file. The stores are the signed local HTTPS server described below.
+
+```sh
+uv run --no-sync python bench/capacity/restart.py /path/to/gkg-week --tag "$TAG" \
+  --caps-mib 48 284 168 --lake-cache /path/outside/the/repository
+```
+
+The recorded value is the publisher's own kernel peak (`memory.peak`), and `detail.roles` has every container's peak, swap peak and events. If the kernel kills a role, the line counts the kill instead. The day's lake files are built once, outside the measurement, into `--lake-cache`. The clock is virtual and the store holds none of the day's public objects, so every one is written again: a real restart finds them there and sends fewer bytes, but builds them all the same. cloudflared is not run, because it has no tunnel here.
+
 ## R2 client initialization
 
 Build the worker image with the bucket-scoped R2 adapter and set `R2_IMAGE` to its local tag. From the checkout containing this benchmark, measure one fresh container per role and repetition. The shell loop mounts dummy files read-only. `--network none` keeps the container offline. The probe measures Linux RSS and cgroup counters before and after constructing each role’s two clients. Object reads, writes, retries and TLS buffers require a separate transfer benchmark.

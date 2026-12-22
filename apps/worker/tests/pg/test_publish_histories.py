@@ -102,9 +102,13 @@ def names(data: bytes) -> set[str]:
 
 
 class Store(MemoryStore):
-    """Checks every PUT as it lands (5d)."""
+    """Checks every PUT as it lands (5d), or refuses it."""
+
+    refuse = False
 
     def put(self, key: str, data: bytes) -> None:
+        if self.refuse:
+            raise OSError("the store is out of reach")
         if key != NOW_KEY:
             if not dataplane.is_content_key(key, data):
                 raise Violation(f"{key} is not the hash of its bytes")
@@ -417,6 +421,28 @@ class Histories(RuleBasedStateMachine):
         self.close(publisher.conn)
         self.slots[slot] = None
         self.env.tally["deaths"] += 1
+
+    @precondition(
+        lambda self: any(
+            p is not None and p.at is not None and p.at.point is Point.STORED for p in self.slots
+        )
+    )
+    @rule(pick=SOME_SLOT)
+    def fail_and_go_on(self, pick: int) -> None:
+        """A PUT fails. The pass is over, but the process lives: its next pass starts from what
+        it remembers having stored."""
+        writing = [p for p in self.slots if p is not None and p.at and p.at.point is Point.STORED]
+        publisher = writing[pick % len(writing)]
+        assert publisher.steps is not None
+        self.store.refuse = True
+        try:
+            publisher.at = next(publisher.steps)  # there already, or nothing left to PUT
+        except OSError:
+            publisher.steps = None
+            publisher.at = None
+            self.env.tally["passes that failed at a PUT"] += 1
+        finally:
+            self.store.refuse = False
 
     # --- after every step -----------------------------------------------------------------
 

@@ -8,7 +8,7 @@ GKG files (`.example` outlets and links) in an in-memory store. Time is passed i
 import json
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -320,7 +320,7 @@ def test_a_pass_records_its_manifest_and_its_writes(conn: Connection, world: Wor
     assert record["started_at"] == record["finished_at"] == world.now
     objects = record["objects"]
     puts = objects["puts"]
-    assert objects["heads"] == len(result.plan.puts) and objects["skipped"] == 0
+    assert objects["heads"] == len(result.plan.kinds) and objects["skipped"] == 0
     assert sum(kind["n"] for kind in puts.values()) == len(world.store.puts)
     assert puts["now"]["n"] == 1 and puts["manifest"]["n"] == 1 and puts["points"]["n"] == 1
     assert puts["now"]["bytes"] == len(world.store.objects[NOW_KEY])
@@ -591,19 +591,16 @@ def test_an_object_whose_key_is_not_the_hash_of_its_bytes_is_refused(
     world.now = HOUR + 8 * MINUTE
 
     class Forger(DataPlane):
-        def plan(
+        def passing(
             self,
             *,
             seq: int,
             now: datetime,
             ready: Sequence[Interval],
             published: Sequence[Interval],
-        ) -> Plan:
-            real = super().plan(seq=seq, now=now, ready=ready, published=published)
-            bad = Put("cdn/live/dt=2026-11-14/shards/" + "0" * 32 + ".arrow", b"x", "points")
-            return Plan(
-                (bad, *real.puts), real.now, real.manifest_key, real.named, real.cut, (), ()
-            )
+        ) -> Generator[Put, None, Plan]:
+            yield Put("cdn/live/dt=2026-11-14/shards/" + "0" * 32 + ".arrow", b"x", "points")
+            return (yield from super().passing(seq=seq, now=now, ready=ready, published=published))
 
     plane = Forger(dataplane.lake_reader(world.store.get))
     with pytest.raises(ValueError, match="not the hash"):
@@ -784,7 +781,7 @@ def test_a_pass_allocated_before_the_cut_keeps_its_membership_after_a_late_commi
     assert finished.value.value.outcome is Outcome.PUBLISHED
     result = world.run(conn)
     assert result.plan and result.plan.hours and result.plan.open == ()
-    assert {put.kind for put in result.plan.puts} >= {"hour-points", "hour-index"}
+    assert set(result.plan.kinds.values()) >= {"hour-points", "hour-index"}
     assert len(result.plan.hours) == 1
     assert result.plan.hours[0].stamps[EN] == (HOUR, HOUR + Q)
 
@@ -805,7 +802,7 @@ def test_restart_after_two_seals_only_compacts_the_current_hour(
     assert resumed.plan and [h.hour for h in resumed.plan.hours] == stamps
     assert resumed.plan.hours[0] == before.hourly.hours[0]  # missed seal retains its original
     assert not resumed.plan.open
-    assert sum(p.kind == "hour-index" for p in resumed.plan.puts) <= 1
+    assert list(resumed.plan.kinds.values()).count("hour-index") <= 1
     expected = {(s, t) for s in Stream for t in stamps}
     assert dataplane.cold_start(world.store.get).intervals == expected
     restarted_again = world.run(conn)

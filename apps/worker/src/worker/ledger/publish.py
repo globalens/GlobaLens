@@ -13,9 +13,10 @@ A pass:
 3. Reads the ledger again, now that it has its number: the intervals that are ready, and those
    already published in the window. A commit that landed before this read is in it; a commit
    after it can only come from a pass with a larger number.
-4. PUTs every object of its plan (`worker.dataplane`): shards, compactions, title indexes, the
-   hourly manifest, the pass manifest, each after everything it names. Every key must be the
-   hash of its bytes; an object already in the store is not PUT again.
+4. PUTs every object `worker.dataplane` gives it, each before it asks for the next: shards,
+   compactions, title indexes, the hourly manifest, the pass manifest, each after everything it
+   names. Every key must be the hash of its bytes; an object already in the store is not PUT
+   again.
 5. Reads the public pointer and its ETag together, checks the newest pass, then exposes its
    pointer with an atomic compare-and-replace (create-only when no pointer exists).
 6. Commits, in one transaction: the ready intervals become `published` with the pass's `seq`
@@ -412,9 +413,15 @@ def run_pass(
                 raise ValueError("unsupported publisher layout in the active window")
             legacy = (int(row[0]), str(row[1]))
     plane.use_legacy(legacy, store.get, since)
-    plan = plane.plan(seq=seq, now=now, ready=intervals, published=prior)
     writes = Writes()
-    for put in plan.puts:
+    # An object is built when it is asked for, and forgotten when the next one is.
+    objects = plane.passing(seq=seq, now=now, ready=intervals, published=prior)
+    while True:
+        try:
+            put = next(objects)
+        except StopIteration as done:
+            plan: Plan = done.value
+            break
         if not is_content_key(put.key, put.data):
             raise ValueError(f"{put.key} is not the hash of its bytes")
         writes.heads += 1
