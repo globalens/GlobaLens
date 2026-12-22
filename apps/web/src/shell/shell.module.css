@@ -52,7 +52,7 @@
 }
 @container newspaper (min-width: 0px) {
   .country { display: inline; margin: 0; font-size: max(.5em, 14px); line-height: 1; }
-  .comma { display: inline; }
+  .comma { display: inline; margin-inline-start: .14em; }
 }
 .grab { display:none; }
 .frozen { opacity: .72; }

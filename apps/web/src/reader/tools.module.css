@@ -23,6 +23,7 @@
 .search {font:inherit;width:100%;padding:10px 12px;color:inherit;border:1px solid var(--color-border-control); background:var(--color-canvas);border-radius:3px;}
 .dialog input[readonly] {margin-bottom:12px;}
 .dialog [role=status] {margin-inline-start:8px;}
+.dialog section > [role=status] {margin-inline-start:0;}
 .dialog .places {list-style:none;margin:0;padding:0;}
 .places li + li {border-block-start:1px solid var(--color-border-subtle);}
 .places button {width:100%;border:0;background:none;display:flex; align-items:center; justify-content:space-between;text-align:start;}
