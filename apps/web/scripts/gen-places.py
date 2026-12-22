@@ -81,7 +81,8 @@ ZONES = {("Prague", "Czechia"): "Europe/Prague"}
 RENAMED = {(7.096, 13.492): "Maradi"}
 # A city carries the country that GDELT gives it, so that a heading and its headlines agree. These
 # differ in Natural Earth. GDELT names no place at the two that have no country here. Checked in
-# the files of 9 to 15 November 2026. Gaza City and Hebron are open: GDELT says Israel for both.
+# the files of 9 to 15 November 2026. One exception (ADR-0044): Palestinian cities say Palestine,
+# as the United Nations lists them. GDELT says Israel for Gaza City and Hebron.
 COUNTRIES = {
     ("Sevastopol", "Russia"): ("Ukraine", "UA"),
     ("Laayoune", "Morocco"): ("Western Sahara", "EH"),

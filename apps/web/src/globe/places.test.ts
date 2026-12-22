@@ -106,6 +106,8 @@ test("a real place that is not in the list gets no other place offered", () => {
 test("a city carries the country that GDELT gives it, so that the heading and the headlines agree", () => {
   for (const [longitude, latitude, name] of [[33.46,44.6,"Sevastopol, Ukraine"], [34.17,44.5,"Yalta, Ukraine"], [36.47,45.36,"Kerch, Ukraine"],
     [-13.2,27.15,"Laayoune, Western Sahara"], [44.07,9.56,"Hargeisa, Somalia"], [35.21,31.78,"Jerusalem, Israel"],
+    // The one exception to the rule: Palestinian cities say Palestine, as the United Nations lists them.
+    [34.45,31.5,"Gaza City, Palestine"], [35.1,31.53,"Hebron, Palestine"],
     // GDELT names no place at these two, so they stand alone.
     [45.02,10.44,"Berbera"], [-9.65,26.12,"Bir Lehlou"],
     // Natural Earth says Senegal and France.
