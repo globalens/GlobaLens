@@ -108,9 +108,9 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
           </time></p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} />}
           {coverageFailed && <CoverageWarning cached announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
-          <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>
+          {!saved && <p>{copy.typical} {clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated}</p>}
           {replay && doc ? <p><strong>{readerStrings.replayFilter}</strong> · {collectionRange(coverage.selection,lastDataTime(doc),coverage.hours[0])}. {readerStrings.collectedHelp}</p>
-            : <p>{copy.clockHelp}</p>}
+            : <p>{saved ? copy.savedClockHelp : copy.clockHelp}</p>}
         </div>
       </details>
     </header>
