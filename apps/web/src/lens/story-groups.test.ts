@@ -177,13 +177,28 @@ test("mere map tags cannot displace a corroborated place headline through readin
   expect(ranked.map(r => !!r.namesPlace)).toEqual([true,false,false]);
 });
 
-test("a named country follows the city's own story and precedes an unsupported namesake tag", () => {
+test("a country's name lifts no row above a nearer one", () => {
   const groups = new StoryGroups();
   groups.add(story(3,"Waterford County approves a bridge budget","river.example"), 0, 1);
   groups.add(story(2,"Egypt: Port opens near Alexandria","bay.example"), 1, 180);
   groups.add(story(1,"Library festival opens in Cairo","desk.example"), 0, 2);
   const ranked = groups.ranked(localityMatcher("Cairo","Egypt"), ["en"], localityMatcher("Egypt","Egypt"));
-  expect(ranked.map(r => [r.key, r.namesPlace])).toEqual([[1,true],[2,false],[3,false]]);
+  expect(ranked.map(r => [r.key, r.namesPlace])).toEqual([[1,true],[3,false],[2,false]]);
+});
+
+test("a country's name chooses the first row, and moves no other above a story from many outlets", () => {
+  const groups = new StoryGroups();
+  for (const [i,title] of ["Ferry fares rise in Egypt","Orchid thief caught in Egypt","Old lighthouse sold in Egypt"].entries())
+    groups.add(story(20 + i,title,"desk" + i + ".example"),0,2);
+  for (let i = 0; i < 12; i++) groups.add(story(i,"Singer Ada Fernsby cancels every winter concert","paper" + i + ".example"),0,2);
+  // Among rows that are otherwise equal, the name still counts.
+  groups.add(story(40,"Chess school moves to the old mill","mill.example"),0,2);
+  // The namesake's own story stands nearest by its map tag, and still can't lead.
+  groups.add(story(30,"Waterford County approves a bridge budget","river.example"),0,1);
+  const ranked = groups.ranked(localityMatcher("Cairo","Egypt"), ["en"], localityMatcher("Egypt","Egypt"));
+  expect(ranked[0]?.title).toMatch(/in Egypt$/);
+  expect(ranked[1]).toMatchObject({title:"Singer Ada Fernsby cancels every winter concert",outlets:12});
+  expect(ranked.findIndex(row => row.key === 40)).toBeGreaterThan(ranked.findLastIndex(row => row.title.endsWith("in Egypt")));
 });
 
 const [en, es, de, sr, ta] = ["en","es","de","sr","ta"].map(tag => LANGS.findIndex(lang => lang.tag === tag)) as [number,number,number,number,number];
@@ -333,4 +348,89 @@ test("no outlet's time lies after the moment GDELT collected its report", () => 
   // Collected in minute 1500, so the stated 1589 can't be.
   expect(row).toMatchObject({key:1,t:1500});
   expect(row?.byOutlet?.map(copy => [copy.outlet,copy.firstAt])).toEqual([["early.example",1480 * 60_000],["ahead.example",1500 * 60_000]]);
+});
+
+const theft = [
+  "Gardener arrested over orchid theft at the palace", "Palace orchid thief was a gardener, police say",
+  "Police hold gardener after orchids vanish from palace", "Gardener accused of stealing palace orchids",
+  "Orchid theft: palace gardener in custody", "How a gardener emptied the palace orchid house",
+  "Palace gardener arrested as orchids go missing", "Stolen orchids found in gardener's shed near palace",
+  "Neighbours shocked by arrest of palace gardener", "Palace thanks police for return of orchids",
+];
+const others = [
+  "Ferry fares rise before the regatta", "Lighthouse museum opens its tower", "Choir wins the northern singing prize",
+  "Bakers warn of a flour shortage", "New tram line reaches the harbour", "Rain delays the rowing final",
+  "Library lends its first telescopes", "Chess school moves to the old mill", "Beekeepers count a record harvest",
+];
+/** The titles come newest first, each from an outlet of its own. */
+function listed(titles: readonly string[], lang = en) {
+  const groups = new StoryGroups();
+  for (const [i,title] of titles.entries()) groups.add(story(100 - i,title,"desk" + i + ".example",{lang}),0,2);
+  return groups;
+}
+
+test("of every eight rows at most two tell the big event, while the place has other stories", () => {
+  const rows = listed([...theft, ...others]).ranked(undefined,["en"]).map(row => row.title);
+  const told = (from: number) => rows.slice(from,from + 8).filter(title => theft.includes(title)).length;
+  expect(rows[0]).toBe(theft[0]);
+  expect(told(0)).toBe(2);
+  expect(told(8)).toBeGreaterThan(2);
+  // The other stories keep their order, and so do the event's own rows.
+  expect(rows.filter(title => others.includes(title))).toEqual(others);
+  expect(rows.filter(title => theft.includes(title))).toEqual(theft);
+});
+
+test("the rule only orders: no row is lost, merged or counted anew", () => {
+  const groups = listed([...theft, ...others]);
+  const rows = groups.ranked(undefined,["en"]);
+  expect(rows).toHaveLength(groups.size);
+  expect(new Set(rows.map(row => row.key)).size).toBe(theft.length + others.length);
+  expect(rows.every(row => row.copies === 0 && row.outlets === 1)).toBe(true);
+});
+
+test("a place with one event only keeps its list as it was", () => {
+  expect(listed(theft).ranked(undefined,["en"]).map(row => row.title)).toEqual(theft);
+});
+
+test("a story from many outlets isn't held back for sharing two frequent words", () => {
+  const perfume = "Palace orchids inspire a perfume launch by Ada Fernsby";
+  const at = (outlets: number) => {
+    const groups = listed([...theft.slice(0,3), perfume, ...others]);
+    let key = 1000;
+    const copies = (title: string, count: number) => {
+      for (let i = 1; i < count; i++) groups.add(story(key++,title,"paper" + i + ".example",{lang:en}),0,2);
+    };
+    // Two rows about the theft stand first, so that the event has had its turn.
+    for (const title of theft.slice(0,2)) copies(title,12);
+    copies(perfume,outlets);
+    return groups.ranked().findIndex(row => row.title === perfume);
+  };
+  expect(at(10)).toBe(2);
+  expect(at(9)).toBeGreaterThan(7);
+});
+
+test("the place's own name makes no event", () => {
+  const titles = [...others.slice(0,4).map(title => title + " in Port Ellery, Ruritania"), ...others.slice(4)];
+  const order = (names?: string[]) => listed(titles).ranked(undefined,undefined,undefined,names).map(row => row.title);
+  expect(order(["Port Ellery","Ruritania"])).toEqual(titles);
+  expect(order()).not.toEqual(titles);
+});
+
+test("a name that one outlet puts in all its titles makes no event", () => {
+  const order = (outlet: (i: number) => string) => {
+    const groups = new StoryGroups();
+    const titles = others.map((title,i) => i < 4 ? title + ": Wetherby Almanac" : title);
+    for (const [i,title] of titles.entries()) groups.add(story(100 - i,title,i < 4 ? outlet(i) : "desk" + i + ".example",{lang:en}),0,2);
+    return groups.ranked().map(row => titles.indexOf(row.title));
+  };
+  expect(order(i => "paper" + i + ".example").slice(0,4)).not.toEqual([0,1,2,3]);
+  expect(order(() => "almanac.example")).toEqual([0,1,2,3,4,5,6,7,8]);
+});
+
+test("an event is told apart in a language that writes no spaces", () => {
+  const zh = LANGS.findIndex(lang => lang.tag === "zh");
+  const event = ["宫殿园丁偷窃兰花被警方逮捕","警方逮捕偷窃宫殿兰花的园丁","宫殿兰花失窃 园丁被捕","偷窃兰花的宫殿园丁承认罪行"];
+  const rest = ["渡轮票价下月上涨","灯塔博物馆重新开放","合唱团赢得北方大奖","面包师警告面粉短缺","新电车线通往港口","大雨推迟赛艇决赛","图书馆出借望远镜"];
+  const rows = listed([...event, ...rest],zh).ranked(undefined,["zh"]).map(row => row.title);
+  expect(rows.slice(0,8).filter(title => event.includes(title))).toHaveLength(2);
 });

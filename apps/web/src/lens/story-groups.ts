@@ -1,7 +1,7 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
-import {addedWords, articleUrl, headlineCore, headlineWords, isPageName, mainPart, turned, wording} from "./story-identity";
+import {addedWords, articleUrl, eventMarks, eventStem, headlineCore, headlineWords, isPageName, mainPart, markWeight, sameEvent, turned, wording} from "./story-identity";
 
 export interface RankedTitle extends CityTitle {
   namesPlace?: boolean;
@@ -31,6 +31,76 @@ const DAY = 96;
 const NEARBY_KM = 150;
 
 const phrases = (words: string[]) => new Set(words.slice(1).map((word,i) => words[i] + " " + word));
+
+// A big event fills a place's list in many different words. Of every eight rows, at most two may tell it.
+const SCREEN = 8;
+const PER_EVENT = 2;
+// Rows further down keep their order.
+const LOOK = 200;
+const LISTED = 6 * SCREEN;
+const MANY_OUTLETS = 10;
+
+interface Told { shown: number }
+
+/** The event each row tells, as far as its words show it. */
+function eventsOf(rows: readonly {marks: readonly string[]; outlet: string; outlets: number}[]): Told[] {
+  // Counted by outlet, because one outlet can put its own name in every title.
+  const usedBy = new Map<string, Set<string>>();
+  for (const {marks, outlet} of rows) for (const mark of marks) {
+    const users = usedBy.get(mark);
+    if (users) users.add(outlet); else usedBy.set(mark, new Set([outlet]));
+  }
+  const sizes = rows.map(({marks}) => marks.reduce((sum,mark) => sum + markWeight(mark), 0));
+  const events: Told[] = [];
+  const byMark = new Map<string, number[]>();
+  rows.forEach(({marks, outlets}, row) => {
+    const shared = new Map<number, {all: number; often: number}>();
+    for (const mark of marks) {
+      const others = byMark.get(mark);
+      const weight = markWeight(mark);
+      const often = (usedBy.get(mark)?.size ?? 0) >= 3 ? weight : 0;
+      for (const other of others ?? []) {
+        const have = shared.get(other) ?? {all:0, often:0};
+        have.all += weight;
+        have.often += often;
+        shared.set(other, have);
+      }
+      if (others) others.push(row); else byMark.set(mark, [row]);
+    }
+    let event: Told | undefined;
+    let best = 0;
+    for (const [other, {all, often}] of shared) {
+      const alike = sameEvent(all, Math.min(sizes[row] as number, sizes[other] as number));
+      // Two words that keep returning in this list are its big event. That is a weaker sign, so it
+      // can't hold back a story that many outlets carry.
+      const score = alike ? 100 + all : often >= 2 && outlets < MANY_OUTLETS ? all : 0;
+      if (score > best) [best, event] = [score, events[other]];
+    }
+    events.push(event ?? {shown:0});
+  });
+  return events;
+}
+
+/** The same rows in a new order: the third row about an event waits until other stories have had
+ * their turn. A wrong guess only moves a row down, so shared words are enough to tell. */
+function manyStories<T extends {marks: () => string[]; row: {outlet: string; outlets: number}}>(rows: readonly T[]): T[] {
+  const events = eventsOf(rows.slice(0,LOOK).map(item => ({marks:item.marks(), outlet:item.row.outlet, outlets:item.row.outlets})));
+  const waiting = [...events.keys()];
+  const ordered: number[] = [];
+  let screen: Told[] = [];
+  while (waiting.length && ordered.length < LISTED) {
+    // When nothing else is left to tell, the event goes on.
+    const [row] = waiting.splice(Math.max(0, waiting.findIndex(at => (events[at] as Told).shown < PER_EVENT)),1) as [number];
+    const event = events[row] as Told;
+    event.shown++;
+    ordered.push(row);
+    screen.push(event);
+    if (screen.length < SCREEN) continue;
+    for (const told of screen) told.shown = 0;
+    screen = [];
+  }
+  return [...[...ordered, ...waiting].map(at => rows[at] as T), ...rows.slice(LOOK)];
+}
 
 function newest(a: CityTitle, b: CityTitle) {
   return b.t - a.t || b.iv - a.iv || b.key - a.key;
@@ -126,8 +196,10 @@ export class StoryGroups {
     return best;
   }
 
-  ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[], mentionsCountry?: (text: string) => boolean): RankedTitle[] {
-    const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets}) => ({
+  ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[], mentionsCountry?: (text: string) => boolean,
+    placeNames: readonly string[] = []): RankedTitle[] {
+    const ownNames = new Set(placeNames.flatMap(name => wording(name,"und")).map(eventStem));
+    const rows = [...this.#groups].map(({representative, proximity, distanceKm, count, languages, outlets, first}) => ({first, row:{
       ...representative, proximity, ...(distanceKm !== undefined && {distanceKm}), copies:count - 1, outlets:outlets.size - Number(outlets.has("")),
       languages:[...languages].sort((a,b) => a-b),
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
@@ -135,35 +207,37 @@ export class StoryGroups {
         .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
           ...(linked.row.gloss && {gloss:linked.row.gloss}),
           lang:headlineLanguage(linked.row.title, langByIndex(linked.row.lang)?.tag ?? "und")}} : copy)}),
-    }));
+    }}));
     const preferred = new Set(preferredLanguages?.map(tag => tag.toLowerCase().split("-")[0]));
-    const ranked = rows.map(row => {
+    const ranked = rows.map(({first,row}) => {
       const mentions = (match?: (text:string) => boolean) =>
         Boolean(match && (match(row.title) || (row.gloss && !row.gloss.rough && match(row.gloss.text))));
       const namesPlace = row.proximity === 0 && mentions(mentionsPlace);
-      const evidence = namesPlace ? 2 : Number(mentions(mentionsCountry));
+      const namesCountry = mentions(mentionsCountry);
       const tag = headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und");
       const readable = preferred.has(tag.split("-")[0]) || (preferred.has("en") && !!row.gloss && !row.gloss.rough);
-      return {row:{...row, namesPlace}, evidence, readable, previous:0};
+      return {row:{...row, namesPlace}, supported:namesPlace || namesCountry, readable, previous:0, marks:() => eventMarks(first.words, ownNames)};
     });
-    ranked.sort((a,b) => b.evidence - a.evidence || a.row.proximity - b.row.proximity ||
-      b.row.outlets - a.row.outlets || newest(a.row,b.row));
+    const byPlace = (a: typeof ranked[number], b: typeof ranked[number]) => Number(b.row.namesPlace) - Number(a.row.namesPlace);
+    ranked.sort((a,b) => byPlace(a,b) || a.row.proximity - b.row.proximity || b.row.outlets - a.row.outlets ||
+      Number(b.supported) - Number(a.supported) || newest(a.row,b.row));
 
     // Diversify each reading-language tier within the available geographic evidence.
     // A duplicate from a new outlet cannot turn an unsupported map tag into a lead.
     if (preferred.size) {
       const seen = new Map<string, number>();
       for (const item of ranked) {
-        const source = [item.evidence, item.readable, item.row.outlet.trim().toLowerCase()].join("/");
+        const source = [item.row.namesPlace, item.readable, item.row.outlet.trim().toLowerCase()].join("/");
         item.previous = seen.get(source) ?? 0;
         seen.set(source, item.previous + 1);
       }
-      ranked.sort((a,b) => b.evidence - a.evidence || Number(b.readable) - Number(a.readable) || a.previous - b.previous);
-      // The place decides the order, but the first row is the one a visitor reads. It gives way
-      // to the next that names the city or the country in a language they know.
-      const lead = ranked[0]?.readable === false ? ranked.findIndex(item => item.readable && item.evidence > 0) : -1;
-      if (lead > 0) ranked.unshift(...ranked.splice(lead,1));
+      ranked.sort((a,b) => byPlace(a,b) || Number(b.readable) - Number(a.readable) || a.previous - b.previous);
     }
-    return ranked.map(item => item.row);
+    // The first row is the one a visitor reads: it names the city or the country, if it can in a
+    // language they know. A country's name is weak evidence for a city, so it moves no other row.
+    const readableLead = ranked.findIndex(item => item.readable && item.supported);
+    const lead = readableLead < 0 ? ranked.findIndex(item => item.supported) : readableLead;
+    if (lead > 0) ranked.unshift(...ranked.splice(lead,1));
+    return manyStories(ranked).map(item => item.row);
   }
 }

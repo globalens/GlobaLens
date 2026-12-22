@@ -59,10 +59,12 @@ function namesakeQualifier(country: string): RegExp {
   return qualifier;
 }
 
+const spellings = (name: string, country: string) => [name, ...(variants.get(name + ", " + country) ?? [])];
+
 /** Positive geographic language in a headline. A city in a masthead, company or song title
  * alone says little about the location of its story. Keep unrecognized phrasing in normal order. */
 export function localityMatcher(city: string, country: string): (text: string) => boolean {
-  const names = [city, ...(variants.get(city + ", " + country) ?? [])];
+  const names = spellings(city, country);
   const name = "(?:" + names.map(escape).join("|") + ")";
   const boundary = "(?<!" + word + ")";
   const end = "(?!" + word + "|[-‐‑])";
@@ -102,6 +104,7 @@ export async function localityForCap(cap: LensCap) {
   const degrees = 180 / Math.PI;
   const radius = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(cap.chordSquared) / 2));
   const place = nearbyCity(Math.atan2(y,x) * degrees, Math.atan2(z,Math.hypot(x,y)) * degrees, Math.min(radius,28));
-  return place ? {city:localityMatcher(place.city, place.country),
+  return place ? {names:[...spellings(place.city, place.country), ...spellings(place.country, place.country)],
+    city:localityMatcher(place.city, place.country),
     country:ambiguousCountries.has(place.country) ? undefined : localityMatcher(place.country, place.country)} : undefined;
 }

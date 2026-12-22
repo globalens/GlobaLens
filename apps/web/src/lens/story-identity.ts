@@ -205,3 +205,44 @@ export function addedWords(a: readonly string[], b: readonly string[]): number |
   }
   return at === shorter.length ? added : null;
 }
+
+// Frequent words that say nothing about an event, in the languages with the most reports.
+const everyday = new Set(wording("the and for with from after over says said that this will have has was are not but his her its who how why what when all new one two " +
+  "out off can may now get got more than about into first year years week today news live latest update updates amid could would should " +
+  "been they your here there during before between while where which most best make makes made take takes back " +
+  "que los las del una por con sin más para como esta este tras sobre pero desde hasta entre también dos sus fue ser " +
+  "uma dos das não com mais pelo pela são foi após les des une par sur aux dans avec pour plus après sont cette leur qui son " +
+  "che per non gli dei nel della delle degli dopo alla sono come anche oltre nella più dal " +
+  "der die das den dem und von mit für auf ist nach über einer eine einen beim wird sind auch nicht mehr aus bei zum zur " +
+  "pentru după este sunt care peste din mai nie dla się przez jest oraz что как для под при его это после через может более від про " +
+  "της την τον των στο στη στην στις για που και από με bir için olan daha ile yang dengan untuk dari pada akan dalam " +
+  "được trong những người của với không các", "und"));
+const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+
+/** Cut so that "arrest" and "arrested", "Russia" and "Russian" agree. */
+export const eventStem = (word: string) => word.replace(/^ال/,"").slice(0,5);
+
+/** One word gives several pairs of characters, so a pair counts half. */
+export const markWeight = (mark: string) => unspaced.test(mark) ? .5 : 1;
+
+/** What can tell an event: its longer words, a short word with its neighbour ("Web
+ * Summit"), and pairs of characters where a language writes no spaces. The place's own names tell
+ * nothing: every report in its list can have them. */
+export function eventMarks(words: readonly string[], placeNames: ReadonlySet<string>): string[] {
+  const marks = new Set<string>();
+  let before = "";
+  for (const word of words) {
+    if (unspaced.test(word)) for (let at = 0; at < word.length - 1; at++) marks.add(word.slice(at,at + 2));
+    // Numbers and the countries that `wording` has found are in too many reports.
+    if (word.length < 3 || /^\p{N}|_/u.test(word) || unspaced.test(word) || everyday.has(word)) continue;
+    const stem = eventStem(word);
+    if (placeNames.has(stem)) continue;
+    if (stem.length > 3) marks.add(stem);
+    if (before && Math.min(stem.length,before.length) === 3 && stem.length !== before.length) marks.add(before + " " + stem);
+    before = stem;
+  }
+  return [...marks];
+}
+
+/** Whether two headlines share enough marks to tell one event. `fewer` counts those of the one with fewer. */
+export const sameEvent = (shared: number, fewer: number) => shared >= (fewer <= 4 ? 2 : Math.max(3, fewer / 4));
