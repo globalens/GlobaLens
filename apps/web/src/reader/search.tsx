@@ -32,9 +32,13 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
   useEffect(() => {
     latest.current = text;
     const failed = () => {/* What has arrived still works. */};
-    // The cities are a small file and answer first. Their spellings must not replace the full list.
-    placeNames(text)?.then(known => {setNames(shown => shown?.towns && shown.cities === known.cities ? shown : known);}, failed);
-    const every = [placeTowns().then(setTowns), allPlaceNames(text)?.then(setNames)];
+    // A slow file for one script must not replace the names of the script typed since.
+    const show = (known: PlaceNames) => {
+      // The cities are a small file and answer first. They must not replace the full list.
+      if (latest.current === text) setNames(shown => !known.towns && shown?.towns && shown.cities === known.cities ? shown : known);
+    };
+    placeNames(text)?.then(show, failed);
+    const every = [placeTowns().then(setTowns), allPlaceNames(text)?.then(show)];
     void Promise.allSettled(every).then(() => {if (latest.current === text) setSettled(text);});
     return () => {latest.current = "";};
   }, [text]);
