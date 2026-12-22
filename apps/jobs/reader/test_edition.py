@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+import subprocess
 import tarfile
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -214,3 +215,70 @@ def test_the_builder_never_writes_into_the_source(plane: Path, maps: Path, tmp_p
     before = {p: p.read_bytes() for p in plane.rglob("*") if p.is_file()}
     build_bundle(plane, maps, pins(), tmp_path / "day.tar.gz", DAY, Selection())
     assert {p: p.read_bytes() for p in plane.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize(
+    ("outlet", "url", "stays"),
+    [
+        ("kept.example", "https://kept.example/a", True),
+        # GDELT's name for the outlet, the link's host, and any host below either one.
+        ("dropped.example", "https://kept.example/a", False),
+        ("WWW.Dropped.example", "https://kept.example/a", False),
+        ("kept.example", "https://dropped.example/a", False),
+        ("kept.example", "https://www.dropped.example/a", False),
+        ("kept.example", "https://news.dropped.example/a", False),
+        ("news.dropped.example", None, False),
+        # A name that only ends the same way is another outlet.
+        ("notdropped.example", "https://notdropped.example/a", True),
+        # A link nobody can read could be anyone's.
+        ("kept.example", "https://[dropped.example/a", False),
+    ],
+)
+def test_an_outlet_that_objected_is_left_out_under_every_name(
+    outlet: str, url: str | None, stays: bool
+):
+    assert Selection(drop=frozenset({"dropped.example"})).keeps(outlet, url) is stays
+
+
+def test_an_allowed_outlet_may_be_named_by_its_link_or_a_host_below_it():
+    only = Selection(only=frozenset({"kept.example"}))
+    assert only.keeps("news.kept.example", None)
+    assert only.keeps("other.example", "https://kept.example/a")
+    assert not only.keeps("other.example", "https://other.example/a")
+    # The list of those who objected wins.
+    both = Selection(drop=frozenset({"kept.example"}), only=frozenset({"kept.example"}))
+    assert not both.keeps("kept.example", "https://kept.example/a")
+
+
+def test_a_misspelt_name_to_leave_out_stops_the_run(plane: Path, maps: Path, tmp_path: Path):
+    drop = frozenset({"dropped.example", "droped.example"})
+    with pytest.raises(ValueError, match=r"from droped\.example: check the spelling"):
+        build_bundle(plane, maps, pins(), tmp_path / "day.tar.gz", DAY, Selection(drop=drop))
+    assert not (tmp_path / "day.tar.gz").exists()
+
+
+def test_the_run_says_how_many_headlines_each_listed_outlet_had(
+    plane: Path, maps: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    receipt = build_bundle(
+        plane, maps, pins(), tmp_path / "day.tar.gz", DAY,
+        Selection(
+            drop=frozenset({"dropped.example"}),
+            only=frozenset({"kept.example", "absent.example"}),
+        ),
+    )  # fmt: skip
+    said = capsys.readouterr()
+    # An allowed outlet that is not in this day is no mistake, so it is only counted.
+    assert said.err.splitlines() == [
+        "absent.example: 0 headlines listed to keep",
+        "dropped.example: 2 headlines left out",
+        "kept.example: 2 headlines listed to keep",
+    ]
+    assert not said.out and "example" not in json.dumps(receipt)
+
+
+def test_git_ignores_a_packed_day_wherever_it_is_written():
+    root = Path(__file__).resolve().parents[3]
+    for name in ("day-2026-11-14.tar.gz", "apps/web/day-2026-11-14.tar.gz"):
+        done = subprocess.run(["git", "check-ignore", "--quiet", name], cwd=root, check=False)
+        assert done.returncode == 0, f"git would offer to commit {name}"

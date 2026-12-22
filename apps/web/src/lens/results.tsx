@@ -5,6 +5,7 @@ import { headlineLanguage, langByIndex, ListRow, strings, readerStrings } from "
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
+import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { selectTopic, useTopic } from "../reader/use-topic";
 import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
@@ -56,7 +57,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [page, setPage] = useState<LensPage | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
     language == null || row.lang === language), [page, language]);
-  const [status, setStatus] = useState<"busy" | "ready" | "error">("busy");
+  const [status, setStatus] = useState<"busy" | "ready" | "error" | "limit">("busy");
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLUListElement>(null);
@@ -89,10 +90,10 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         setClock(Date.now());
         setStatus("ready");
       }
-    } catch {
+    } catch (error) {
       if (!selection.abort.signal.aborted) {
         if (topic && !area) { setPage(null); setTopicPage(null); }
-        setStatus("error");
+        setStatus(error instanceof DayLimit ? "limit" : "error");
       }
     } finally {
       selection.busy = false;
@@ -104,7 +105,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, fetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, dayFetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -145,6 +146,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           ))}
         </ul>
       )}
+      {!moving && status === "limit" && <p role="status">{strings.globe.dayLimit}</p>}
       {!moving && status === "error" && (
         <div className={styles.actions}>
           <span role="status">{display.length ? copy.failedShowing : copy.failed}</span>

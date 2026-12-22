@@ -8,9 +8,11 @@ and the two maps. The receipt printed at the end carries counts and a hash, neve
 outlet: it is what `apps/web/free-preview/edition.json` records in the public repository.
 
 Headlines come out as an outlet, a title and a link. `--drop-outlets` leaves out every outlet a file
-names (an outlet that asked us to stop), and `--only-outlets` keeps only those a file names. English
-lines are left out unless `--english-policies` names a folder of reviewed outlet policies that are
-still in date today (apps/jobs/translation/policy.py).
+names (an outlet that asked us to stop), and `--only-outlets` keeps only those a file names. How
+many headlines each listed outlet had is printed beside the receipt, not in it. A name to leave out
+that no headline carries stops the run, since it is probably misspelt. English lines are left out
+unless `--english-policies` names a folder of reviewed outlet policies that are still in date today
+(apps/jobs/translation/policy.py).
 """
 
 import argparse
@@ -18,8 +20,10 @@ import gzip
 import hashlib
 import json
 import re
+import sys
 import tarfile
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -49,20 +53,25 @@ class Selection:
     english: Callable[[Title], bool] | None = None
 
     def keeps(self, outlet: str, url: str | None) -> bool:
-        hosts = {outlet.lower().removeprefix("www.")}
         try:
-            hosts.add((urlsplit(url or "").hostname or "").removeprefix("www."))
+            hosts = _hosts(outlet, url)
         except ValueError:
             return False
-        if any(_under(host, self.drop) for host in hosts):
+        if _listed(hosts, self.drop):
             return False
-        return self.only is None or any(_under(host, self.only) for host in hosts)
+        return self.only is None or bool(_listed(hosts, self.only))
 
 
-def _under(host: str, names: frozenset[str]) -> bool:
-    """True for a listed host and for any host below it."""
-    parts = host.split(".")
-    return any(".".join(parts[i:]) in names for i in range(len(parts)))
+def _hosts(outlet: str, url: str | None) -> set[str]:
+    """Whose headline this is: the outlet GDELT names, and the host its link goes to."""
+    link = urlsplit(url or "").hostname or ""
+    return {outlet.lower().removeprefix("www."), link.removeprefix("www.")}
+
+
+def _listed(hosts: set[str], names: frozenset[str]) -> set[str]:
+    """The listed names these hosts fall under: the host itself, or one it is below."""
+    parts = [host.split(".") for host in hosts]
+    return {".".join(part[i:]) for part in parts for i in range(len(part))} & names
 
 
 def hosts_file(path: Path) -> frozenset[str]:
@@ -131,6 +140,26 @@ def build_bundle(
             for ref in (*index.cells.values(), *([index.country] if index.country else [])):
                 found[ref.key] = ref
         return found
+
+    listed = selection.drop | (selection.only or frozenset())
+    if listed:
+        rows: Counter[str] = Counter()
+        for key in refs():
+            for row in read_titles(replay.read(key)):
+                try:
+                    rows.update(_listed(_hosts(row.outlet, row.url), listed))
+                except ValueError:
+                    continue
+        unknown = sorted(name for name in selection.drop if not rows[name])
+        if unknown:
+            raise ValueError(
+                f"no headline of this day is from {', '.join(unknown)}: check the spelling, or take"
+                " the name off the list if the outlet is not in this day"
+            )
+        # Beside the receipt and not in it: the receipt is public, and this says who objected.
+        for name in sorted(listed):
+            what = "left out" if name in selection.drop else "listed to keep"
+            print(f"{name}: {rows[name]} headlines {what}", file=sys.stderr)
 
     if selection.english is not None:
         for key in refs():

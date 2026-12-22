@@ -50,9 +50,10 @@ export interface Pieces {
   out: string;
   day: string;
   maps?: readonly PinnedFile[];
+  maxFiles?: number;
 }
 
-export function assemble({ site, edition, out, day, maps = [PINS.basemap, PINS.geo] }: Pieces): { files: number; bytes: number } {
+export function assemble({ site, edition, out, day, maps = [PINS.basemap, PINS.geo], maxFiles = MAX_FILES }: Pieces): { files: number; bytes: number } {
   const mapKeys = new Set(maps.map((pin) => pin.key));
   const named = walk(edition);
   for (const file of named) {
@@ -83,7 +84,7 @@ export function assemble({ site, edition, out, day, maps = [PINS.basemap, PINS.g
 
   const problems = checkHeadersFile(readFileSync(join(out, "_headers"), "utf8"));
   const files = walk(out);
-  if (files.length > MAX_FILES) problems.push(`${files.length} files, over Cloudflare's ${MAX_FILES}`);
+  if (files.length > maxFiles) problems.push(`${files.length} files, over Cloudflare's ${maxFiles}`);
   let total = 0;
   for (const file of files) {
     const { size } = lstatSync(join(out, file));

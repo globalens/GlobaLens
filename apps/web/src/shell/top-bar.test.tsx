@@ -1,18 +1,20 @@
+import { strings } from "@globalens/ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
 import { parseNow } from "../data/now";
 import { TopBar } from "./top-bar";
 
+const stage = vi.hoisted(() => ({ atLimit: false }));
 vi.mock("../globe/provider", () => ({
-  useGlobeStage: () => ({ language: null, coverage: { selection: { at: null, span: 24 }, hours: [] } }),
+  useGlobeStage: () => ({ language: null, coverage: { selection: { at: null, span: 24 }, hours: [], atLimit: stage.atLimit } }),
 }));
 
 const stream = { listed_at: "2026-11-10T23:50:00Z", stamp: "2026-11-10T23:45:00Z" };
 const doc = parseNow({ v: 1, seq: 1, manifest: `live/dt=2026-11-10/manifest/${"ab".repeat(16)}.json`, written_at: stream.listed_at, streams: { english: stream, translated: stream } });
-const text = (savedDay: string | null) => renderToStaticMarkup(
+const text = (savedDay: string | null, coverageFailed = false) => renderToStaticMarkup(
   <TopBar savedDay={savedDay} doc={doc} nowMs={Date.parse("2026-12-21T12:00:00Z")} cached={false} warnings={[]}
-    retry={() => {}} coverageFailed={false} retryCoverage={() => {}} />,
+    retry={() => {}} coverageFailed={coverageFailed} retryCoverage={() => {}} />,
 ).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 test("a saved day never speaks of the latest news or of how late it runs", () => {
@@ -25,4 +27,12 @@ test("a saved day never speaks of the latest news or of how late it runs", () =>
 
 test("the live site still says both", () => {
   expect(text(null)).toMatch(/Typical crawl lag.*latest news/);
+});
+
+test("a preview that is out of reads for the day says when it is back, and offers no retry", () => {
+  stage.atLimit = true;
+  expect(text("2026-11-10", true)).toContain(strings.globe.dayLimit);
+  expect(text("2026-11-10", true)).not.toContain(strings.globe.retryCoverage);
+  stage.atLimit = false;
+  expect(text("2026-11-10", true)).toContain(strings.globe.retryCoverage);
 });

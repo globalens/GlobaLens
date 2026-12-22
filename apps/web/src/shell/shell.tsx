@@ -221,7 +221,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         <StateBlocks blocks={panelStatus} onRetry={retry} />
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
-        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} onRetry={coverage.retry} />}
+        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
         {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
           <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}

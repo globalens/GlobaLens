@@ -2,11 +2,12 @@
 # docs/runbooks/site.md). Merging a change to that file is the owner's approval.
 #
 # It builds the site, puts it up, and checks it from outside: pages, headers, script policy, map and
-# headline ranges, and the age of the data. If a check fails, the version that was live before goes
-# back up.
+# headline ranges, and the age of the data. If the site is at fault, the version that was live before
+# goes back up. Old news turns the run red and leaves the site alone, because the version before
+# would show the same news.
 #
-# Until the repository variable SITE_DEPLOY is "on" and a release names a site that knows its own
-# address, the first job says what is missing and the rest is skipped.
+# Until the repository variable SITE_DEPLOY is "on", main is protected and a release names a site
+# that knows its own address, the first job says what is missing and the rest is skipped.
 name: site
 
 on:
@@ -16,11 +17,6 @@ on:
       - .github/workflows/site.yml
       - deploy/prod.lock
   workflow_dispatch:
-    inputs:
-      stale:
-        description: The data is known to be old, so do not check its age
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -44,6 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # to see how the environment is protected
       contents: read
     outputs:
       source: ${{ steps.release.outputs.source }}
@@ -55,11 +52,15 @@ jobs:
           egress-policy: block
           disable-telemetry: true
           allowed-endpoints: >-
+            api.github.com:443
             github.com:443
 
+      # Today's main, not the commit that started the run: "Re-run" on an older run would otherwise
+      # put an older release up.
       - name: Check out main and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -69,11 +70,16 @@ jobs:
           SWITCH: ${{ vars.SITE_DEPLOY }}
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SITE_DEPLOY to on")
           [ -n "${ACCOUNT}" ] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:production)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          fi
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
               echo "::notice title=site::Skipped: ${item} (docs/runbooks/site.md)."
@@ -157,7 +163,7 @@ jobs:
     name: put it up and check it
     needs: [ready, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     environment:
       name: production
       url: https://${{ needs.ready.outputs.host }}/
@@ -219,7 +225,7 @@ jobs:
         id: before
         working-directory: apps/web
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if mise exec -- pnpm exec wrangler deployments status --json > "${RUNNER_TEMP}/live.json" 2> "${RUNNER_TEMP}/live.err"; then
@@ -233,36 +239,80 @@ jobs:
             exit 1
           fi
 
+      # "Re-run failed jobs" starts here with what the first job found then.
+      - name: Make sure main still names this release
+        env:
+          SOURCE: ${{ needs.ready.outputs.source }}
+        run: |
+          git fetch --quiet --depth=1 origin main
+          named=$(git show FETCH_HEAD:deploy/prod.lock \
+            | python3 -I -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["release"]["source"])')
+          if [ "${named}" != "${SOURCE}" ]; then
+            echo "::error title=site::deploy/prod.lock names ${named} by now, so ${SOURCE} was not put up. Start a new run instead of re-running this one."
+            exit 1
+          fi
+
       - name: Put the release up
         id: deploy
         working-directory: apps/web
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           SOURCE: ${{ needs.ready.outputs.source }}
         run: mise exec -- pnpm exec wrangler deploy --message "${SOURCE}"
 
+      # The checks end with 3 when the site is sound and only the news is old.
       - name: Check it from outside
+        id: check
+        timeout-minutes: 10 # so that a check that hangs fails here, with time left to go back
         env:
           HOST: ${{ needs.ready.outputs.host }}
           SOURCE: ${{ needs.ready.outputs.source }}
-          MAX_AGE: ${{ inputs.stale && '5256000' || '90' }}
         run: |
+          code=0
           mise exec -- node apps/web/scripts/smoke.ts --site "https://${HOST}" \
-            --commit "${SOURCE}" --wait 300 --max-age-minutes "${MAX_AGE}"
+            --commit "${SOURCE}" --wait 300 --max-age-minutes 90 || code=$?
+          if [ "${code}" = "3" ]; then
+            echo "old=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          exit "${code}"
 
+      # A check that was cancelled or ran out of time has not passed either.
       - name: Go back to the version before, when a check failed
-        if: failure() && steps.deploy.outcome != 'skipped'
-        working-directory: apps/web
+        if: (failure() || cancelled()) && steps.deploy.outcome != 'skipped'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BEFORE: ${{ steps.before.outputs.version }}
+          HOST: ${{ needs.ready.outputs.host }}
           SOURCE: ${{ needs.ready.outputs.source }}
         run: |
           if [ -z "${BEFORE}" ]; then
-            echo "::error title=site::The first deploy failed its checks. There is no earlier version, so it is still up."
+            echo "::error title=site::The first deploy did not pass its checks. There is no earlier version, so ${SOURCE} is still up."
             exit 1
           fi
-          mise exec -- pnpm exec wrangler rollback "${BEFORE}" --yes --message "Checks failed for ${SOURCE}"
-          echo "::error title=site::${SOURCE} failed its checks. The version before it, ${BEFORE}, is live again."
+          live=""
+          if mise exec -- pnpm --dir apps/web exec wrangler rollback "${BEFORE}" --yes --message "Checks failed for ${SOURCE}"; then
+            live=$(mise exec -- pnpm --dir apps/web exec wrangler deployments status --json \
+              | jq --raw-output '.versions | max_by(.percentage) | .version_id') || live=""
+          fi
+          if [ "${live}" != "${BEFORE}" ]; then
+            echo "::error title=site::${SOURCE} did not pass its checks, and going back failed too: it is probably STILL LIVE. Go back by hand before the next release (docs/runbooks/site.md)."
+            exit 1
+          fi
+          # The version before can be a bad one too, when an earlier return failed. 3 means old news.
+          code=0
+          mise exec -- node apps/web/scripts/smoke.ts --site "https://${HOST}" --wait 120 --max-age-minutes 90 || code=$?
+          if [ "${code}" != "0" ] && [ "${code}" != "3" ]; then
+            echo "::error title=site::${SOURCE} did not pass its checks. The version up before it, ${BEFORE}, is back, and does not pass them either. Look at the site now (docs/runbooks/site.md)."
+            exit 1
+          fi
+          echo "::error title=site::${SOURCE} did not pass its checks. The version up before it, ${BEFORE}, is back and passes them."
+
+      # Last, so that it never sends a sound site back.
+      - name: Turn the run red when the news is old
+        if: steps.check.outputs.old == 'true'
+        run: |
+          echo "::error title=site::The site is up and sound, but its news is old. The server is behind (docs/runbooks/site.md)."
+          exit 1

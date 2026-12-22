@@ -65,7 +65,7 @@ const headers = (response: Response, change: (headers: Headers) => void, status 
 
 test("a healthy live site passes every check", async () => {
   expect(await failures(live)).toEqual([]);
-  expect((await smoke(live, host(), NOW)).length).toBe(11);
+  expect((await smoke(live, host(), NOW)).length).toBe(12);
 });
 
 test("a healthy saved day passes, on its own address", async () => {
@@ -76,6 +76,19 @@ test("a healthy saved day passes, on its own address", async () => {
   expect(await failures(saved, { data, stamp: "2026-11-10T23:45:00Z", html: (h) => h.replace("data-saved", "data-other") })).toEqual([
     expect.stringMatching(/does not name 2026-11-10/),
   ]);
+  const spoil = (_: string, r: Response) => headers(r, (h) => h.delete("x-robots-tag"));
+  expect(await failures(saved, { data, stamp: "2026-11-10T23:45:00Z", spoil })).toEqual([expect.stringMatching(/search engines are not told to stay away/)]);
+});
+
+test("old news is told apart from a site at fault, because the version before would show it too", async () => {
+  const faults = async (options: Options) => (await smoke(live, host(options), NOW)).filter((check) => check.problem !== null);
+  // 90 minutes is the limit that site.yml sets.
+  expect(await faults({ stamp: "2026-12-21T10:30:00Z" })).toEqual([]);
+  expect(await faults({ stamp: "2026-12-21T10:29:00Z" })).toEqual([{ name: "fresh data", problem: expect.stringContaining("91 minutes"), news: true }]);
+  // A pointer that cannot be read may be the site's fault: a wrong address, or a missing permission.
+  const unreadable = await faults({ spoil: (p, r) => (p.endsWith("now.json") ? headers(r, () => {}, 500) : r) });
+  expect(unreadable.length).toBeGreaterThan(0);
+  expect(unreadable.filter((check) => check.news)).toEqual([]);
 });
 
 test.each<[string, Options, RegExp]>([

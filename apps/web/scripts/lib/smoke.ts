@@ -22,6 +22,8 @@ export interface Target {
 export interface Check {
   name: string;
   problem: string | null;
+  /** True when a failure is about the news and not the site: another version would fail it too. */
+  news?: true;
 }
 
 type Get = (url: string, init?: RequestInit) => Promise<Response>;
@@ -47,12 +49,12 @@ export async function smoke(target: Target, get: Get = fetch, nowMs = Date.now()
   const checks: Check[] = [];
   const ask = (url: string, headers: Record<string, string> = {}) =>
     get(url, { headers: { "User-Agent": AGENT, ...headers }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  const check = async (name: string, run: () => Promise<void>) => {
+  const check = async (name: string, run: () => Promise<void>, about: { news?: true } = {}) => {
     try {
       await run();
-      checks.push({ name, problem: null });
+      checks.push({ name, problem: null, ...about });
     } catch (error) {
-      checks.push({ name, problem: error instanceof Error ? error.message : String(error) });
+      checks.push({ name, problem: error instanceof Error ? error.message : String(error), ...about });
     }
   };
 
@@ -87,19 +89,22 @@ export async function smoke(target: Target, get: Get = fetch, nowMs = Date.now()
   if (!data) return checks;
 
   let pointer: { manifest: string } | undefined;
-  await check(savedDay ? "the saved day in the data" : "fresh data", async () => {
+  let newest = NaN;
+  await check(savedDay ? "the saved day in the data" : "the news it points to", async () => {
     const response = await ask(`${data}now.json`);
     must(response.status === 200, `now.json: status ${response.status}`);
     const doc = (await response.json()) as { manifest: string; streams: Record<string, { stamp: string } | null> };
     pointer = doc; // the later checks follow it whatever its age
-    const newest = Math.max(...Object.values(doc.streams).map((stream) => (stream ? Date.parse(stream.stamp) : -Infinity)));
+    newest = Math.max(...Object.values(doc.streams).map((stream) => (stream ? Date.parse(stream.stamp) : -Infinity)));
     must(Number.isFinite(newest), "now.json names no interval");
     if (savedDay) must(new Date(newest).toISOString().startsWith(savedDay), `the data is from ${new Date(newest).toISOString()}`);
-    else {
+  });
+  if (!savedDay && Number.isFinite(newest)) {
+    await check("fresh data", async () => {
       const minutes = Math.floor((nowMs - newest) / 60_000);
       must(minutes <= target.maxAgeMinutes, `the newest interval is ${minutes} minutes old, over ${target.maxAgeMinutes}`);
-    }
-  });
+    }, { news: true });
+  }
 
   const ranged = async (url: string, start: number, end: number, size: number) => {
     // A browser on the site's origin sends no Origin for its own data, and one for another host.

@@ -4,9 +4,11 @@
 #
 # - merged a pull request that names the day in apps/web/free-preview/edition.json;
 # - set the repository variable FREE_PREVIEW to "on";
-# - approved the run in the protected environment `free-preview`, which holds the two keys.
+# - approved the run in the protected environment `free-preview`, which holds the two keys;
+# - protected main, so that merging a day means the owner approved it.
 #
-# Until then the first job says what is missing and the rest is skipped.
+# Until then the first job says what is missing and the rest is skipped. "Take down" needs none of
+# that but the approval, and it fails loudly when it cannot act.
 name: free-preview
 
 on:
@@ -37,6 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # to see how the environment is protected
       contents: read
     outputs:
       publish: ${{ steps.look.outputs.publish }}
@@ -49,6 +52,7 @@ jobs:
           egress-policy: block
           disable-telemetry: true
           allowed-endpoints: >-
+            api.github.com:443
             github.com:443
 
       - name: Check out the code
@@ -64,16 +68,31 @@ jobs:
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
           EDITIONS: ${{ vars.PREVIEW_EDITION_REPO }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
-          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable FREE_PREVIEW to on")
-          [ -n "${ACCOUNT}" ] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
+          [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           [[ "${SUBDOMAIN}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || missing+=("set the repository variable CLOUDFLARE_WORKERS_SUBDOMAIN")
-          if [ "${ACTION}" = "publish" ]; then
-            [[ "${EDITIONS}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || missing+=("set the repository variable PREVIEW_EDITION_REPO")
-            jq -e '.day and .sha256 and .bytes' apps/web/free-preview/edition.json > /dev/null \
-              || missing+=("merge a pull request that names the approved day in apps/web/free-preview/edition.json")
+          host="globalens-preview.${SUBDOMAIN}.workers.dev"
+          # Taking the headlines down never waits for a switch. Green must mean that they are gone.
+          if [ "${ACTION}" = "take down" ]; then
+            if [ "${#missing[@]}" -gt 0 ]; then
+              for item in "${missing[@]}"; do
+                echo "::error title=free-preview::NOT taken down: ${item}, or delete it by hand (docs/runbooks/free-preview.md)."
+              done
+              exit 1
+            fi
+            { echo "host=${host}"; echo "remove=true"; } >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable FREE_PREVIEW to on")
+          [[ "${EDITIONS}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || missing+=("set the repository variable PREVIEW_EDITION_REPO")
+          jq -e '.day and .sha256 and .bytes' apps/web/free-preview/edition.json > /dev/null \
+            || missing+=("merge a pull request that names the approved day in apps/web/free-preview/edition.json")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            open=$(python3 -I infra/ci/guard.py main only-main:free-preview asks:free-preview)
+            while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
           fi
           if [ "${#missing[@]}" -gt 0 ]; then
             for item in "${missing[@]}"; do
@@ -81,9 +100,7 @@ jobs:
             done
             exit 0
           fi
-          echo "host=globalens-preview.${SUBDOMAIN}.workers.dev" >> "${GITHUB_OUTPUT}"
-          if [ "${ACTION}" = "publish" ]; then echo "publish=true" >> "${GITHUB_OUTPUT}"; fi
-          if [ "${ACTION}" = "take down" ]; then echo "remove=true" >> "${GITHUB_OUTPUT}"; fi
+          { echo "host=${host}"; echo "publish=true"; } >> "${GITHUB_OUTPUT}"
 
   build:
     # No key reaches this job, and no news: it builds the pages and runs their usual checks.
@@ -224,18 +241,32 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/edition"
           gh release download "day-${day}" --repo "${EDITIONS}" --pattern "day-${day}.tar.gz" \
             --output "${RUNNER_TEMP}/day.tar.gz"
-          echo "$(jq -r .sha256 "${pin}")  ${RUNNER_TEMP}/day.tar.gz" | sha256sum --check --quiet
+          found=$(sha256sum < "${RUNNER_TEMP}/day.tar.gz" | cut -d ' ' -f 1)
+          if [ "${found}" != "$(jq -r .sha256 "${pin}")" ]; then
+            echo "::error title=free-preview::This is not the file that the merged pull request approved, so nothing was published."
+            exit 1
+          fi
           tar --extract --gzip --file "${RUNNER_TEMP}/day.tar.gz" --directory "${RUNNER_TEMP}/edition" \
             --no-same-owner --no-same-permissions
 
       - name: Put the pages, the day and the map together
         run: mise exec -- node apps/web/free-preview/assemble.ts --edition "${RUNNER_TEMP}/edition"
 
+      # "Re-run" uses the old commit. It must not bring back a day, or an outlet, that main has
+      # taken out since.
+      - name: Make sure main still approves this day
+        run: |
+          git fetch --quiet --depth=1 origin main
+          if ! git diff --quiet HEAD FETCH_HEAD -- apps/web/free-preview/edition.json; then
+            echo "::error title=free-preview::main approves another day by now. Start a new run instead of re-running this one."
+            exit 1
+          fi
+
       - name: Publish
         id: deploy
         working-directory: apps/web
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: mise exec -- pnpm exec wrangler deploy --config free-preview/wrangler.json --message "${GITHUB_SHA}"
 
@@ -244,18 +275,25 @@ jobs:
           HOST: ${{ needs.ready.outputs.host }}
         run: mise exec -- node apps/web/scripts/smoke.ts --site "https://${HOST}" --commit "${GITHUB_SHA}" --wait 300
 
-      # A preview that fails its checks might show the wrong day, or look live. It comes down.
+      # A preview that fails its checks might show the wrong day, or look live. It comes down. When
+      # the upload itself failed nothing has changed, so what was up before stays.
       - name: Take it down when a check failed
-        if: failure() && steps.deploy.outcome != 'skipped'
-        working-directory: apps/web
+        if: >-
+          (failure() || cancelled())
+          && contains(fromJSON('["success", "cancelled"]'), steps.deploy.outcome)
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          mise exec -- pnpm exec wrangler delete --config free-preview/wrangler.json --force
-          echo "::error title=free-preview::The preview failed its checks and was taken down."
+          if python3 -I infra/ci/workers.py delete globalens-preview; then
+            echo "::error title=free-preview::The preview did not pass its checks and was taken down."
+          else
+            echo "::error title=free-preview::The preview did not pass its checks and is STILL UP. Delete it by hand (docs/runbooks/free-preview.md)."
+            exit 1
+          fi
 
   remove:
+    # It installs nothing, so that it takes seconds.
     name: take the preview down
     needs: ready
     if: needs.ready.outputs.remove == 'true'
@@ -273,22 +311,7 @@ jobs:
           disable-telemetry: true
           allowed-endpoints: >-
             api.cloudflare.com:443
-            api.github.com:443
-            api.npmjs.org:443
-            api.osv.dev:443
-            endevco.github.io:443
-            files.pythonhosted.org:443
             github.com:443
-            mise-versions.jdx.dev:443
-            mise.jdx.dev:443
-            nodejs.org:443
-            npm.jsr.io:443
-            objects.githubusercontent.com:443
-            pypi.org:443
-            registry.npmjs.org:443
-            release-assets.githubusercontent.com:443
-            releases.astral.sh:443
-            tuf-repo-cdn.sigstore.dev:443
             *.workers.dev:443
 
       - name: Check out the code
@@ -296,31 +319,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install mise and the tools pinned in mise.toml
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: ${{ env.MISE_VERSION }}
-          cache: false
-
-      - name: Install the dependencies exactly as locked
-        run: mise run install
-
-      - name: Delete the preview and every copy Cloudflare holds of it
-        working-directory: apps/web
+      - name: Delete the preview and every file in it
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: mise exec -- pnpm exec wrangler delete --config free-preview/wrangler.json --force
+        run: python3 -I infra/ci/workers.py delete globalens-preview
 
+      # Only "there is nothing here" counts. No answer at all could be a network fault.
       - name: Make sure it is gone
         env:
           HOST: ${{ needs.ready.outputs.host }}
         run: |
           for _ in $(seq 1 30); do
             code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 \
-              --user-agent "Mozilla/5.0 (compatible; site-smoke-test/1.0)" "https://${HOST}/data/now.json" || true)
-            if [ "${code}" != "200" ]; then echo "The preview no longer answers (${code})."; exit 0; fi
+              --user-agent "Mozilla/5.0 (compatible; site-smoke-test/1.0)" "https://${HOST}/" || true)
+            if [ "${code}" = "404" ]; then echo "The preview is gone."; exit 0; fi
             sleep 10
           done
-          echo "::error title=free-preview::The preview still answers after five minutes."
+          echo "::error title=free-preview::Nobody can say yet that the preview is gone (last answer: ${code}). Open https://${HOST}/ to see, and delete it by hand if it is there (docs/runbooks/free-preview.md)."
           exit 1
