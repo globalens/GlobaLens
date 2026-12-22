@@ -274,6 +274,7 @@ class Published:
         for seq in range(1, 8):
             previous = self.names[-1] if self.names else None
             record = {"v": 1, "seq": seq, "after": seq - 1, "previous": previous}
+            record["manifest"] = a_manifest(seq)
             data = json.dumps(record).encode()
             name = f"journal/dt=2026-12-21/{hashlib.sha256(data).hexdigest()[:32]}.json"
             self.objects[name] = data
@@ -283,7 +284,7 @@ class Published:
             "v": 1,
             "seq": 7,
             "written_at": "2026-12-21T10:06:00Z",
-            "manifest": f"live/dt=2026-12-21/manifest/{'a' * 32}.json",
+            "manifest": a_manifest(7),
             "streams": {"english": clock, "translated": clock},
             "journal": self.names[-1],
         }
@@ -296,22 +297,37 @@ class Published:
         subprocess.run(made, check=True, capture_output=True, timeout=30)
         world.server.secrets = SECRETS | {"backup_key": self.key.read_text().splitlines()[-1]}
         for day, seq in ((20, 2), (21, 5)):
-            name = backup.name_at(datetime(2026, 12, day, 2, 40, tzinfo=UTC))
-            self.kept.put(name, backup.seal(a_backup(seq), self.key))
+            self.keep(day, a_backup(seq))
+
+    def keep(self, day: int, data: bytes) -> None:
+        """The backup of one night."""
+        name = backup.name_at(datetime(2026, 12, day, 2, 40, tzinfo=UTC))
+        self.kept.put(name, backup.seal(data, self.key))
 
 
-def a_backup(seq: int) -> bytes:
+def a_manifest(seq: int, history: str = "a") -> str:
+    return f"live/dt=2026-12-21/manifest/{history}{seq:031x}.json"
+
+
+def a_backup(seq: int, history: str = "a") -> bytes:
+    """A backup with every pass up to `seq`, and one that was reserved and not finished."""
     out = io.BytesIO()
-    empty: dict[str, Any] = {"columns": [], "rows": 0, "sha256": hashlib.sha256(b"").hexdigest()}
-    header: dict[str, Any] = {
-        "v": 1,
-        "taken_at": "-",
-        "last_seq": seq,
-        "tables": dict.fromkeys(backup.TABLES, empty),
+    passes = (
+        "".join(f"cdn/{a_manifest(n, history)},{n}\n" for n in range(1, seq + 1)) + f",{seq + 1}\n"
+    )
+    files = dict.fromkeys(backup.TABLES, b"") | {"ingest.publish_pass": passes.encode()}
+    tables: dict[str, Any] = {
+        name: {
+            "columns": ["manifest_key", "seq"],
+            "rows": 0,
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        for name, data in files.items()
     }
+    header = {"v": 1, "taken_at": "-", "last_seq": seq, "tables": tables}
     with zipfile.ZipFile(out, "w") as archive:
-        for name in backup.TABLES:
-            archive.writestr(f"{name}.csv", b"")
+        for name, data in files.items():
+            archive.writestr(f"{name}.csv", data)
         archive.writestr("header.json", json.dumps(header))
     return out.getvalue()
 
@@ -345,6 +361,16 @@ def _lose_backups(past: Published) -> None:
     shutil.rmtree(past.world.server.root / "exports")
 
 
+def _another_history(*passes: int) -> Any:
+    """Newer backups of another ledger, whose pass numbers are in the journal too."""
+
+    def change(past: Published) -> None:
+        for day, seq in enumerate(passes, 22):
+            past.keep(day, a_backup(seq, "b"))
+
+    return change
+
+
 def _another_key(past: Published) -> None:
     past.key.unlink()
     made = ["age-keygen", "-o", str(past.key)]
@@ -371,6 +397,9 @@ def _damage(past: Published) -> None:
         ((_damage_newest,), "a backup up to pass 2, and the journal has the other 5"),
         ((_lose_backups,), "no backup opens, and the journal has the other 7"),
         ((_another_key,), "no backup opens, and the journal has the other 7"),
+        # The new server refuses these too, and goes on to the next older one.
+        ((_another_history(6),), "a backup up to pass 5, and the journal has the other 2"),
+        ((_another_history(6, 7),), "a backup up to pass 5, and the journal has the other 2"),
     ],
 )
 def test_either_source_may_be_worse_than_it_should_be(
@@ -390,6 +419,8 @@ def test_either_source_may_be_worse_than_it_should_be(
         (_damage,),
         (_lose_backups, _drop(1)),  # neither goes back far enough
         (_another_key, _drop(3)),
+        (_lose_backups, _another_history(6), _drop(1)),  # the only backup is another ledger's
+        (_lose_backups, _another_history(7), _drop(1)),
     ],
 )
 def test_a_ledger_that_could_not_come_back_is_never_erased(past: Published, changes: Any) -> None:
