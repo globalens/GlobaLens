@@ -2,6 +2,15 @@
 
 Status: proposed · 2026-11-25 · Phase 1 (task 7, local half) · Spine: none
 
+> **Amended 21 December 2026 (task 16).** The program now finishes the job. `install` runs after `run`:
+> 2 GB of swap, Docker from Docker's own repository, a clone of main, and the deployer
+> ([ADR-0035](0035-pull-deployer.md)). Docker's own packages were chosen over Debian's `docker.io`
+> because the project needs one known version on both architectures, and over the
+> `get.docker.com` script because that takes whatever is newest. The signing key is pinned by
+> digest, the four packages by version. The bundle now holds every credential of the data plane and
+> two settings; only the tunnel token, the analytics token and the deployer's alarm are optional.
+> A change to the firewall reaches a node with a rebuild, not with a release.
+
 ## Context: the requirement or measurement that forces a decision (link the metric/ledger entry)
 
 The plan gives the paid node "a first-boot bootstrap with a one-time token and no long-lived

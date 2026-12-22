@@ -1,0 +1,279 @@
+"""The run that erases the server, against stand-ins for OVH, R2 and the public pointer."""
+
+import base64
+import gzip
+import hashlib
+import io
+import json
+import re
+import urllib.error
+import urllib.request
+from email.message import Message
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+from worker.prodlock import IMAGE_PREFIX, IMAGES, Release
+
+from deploy.firstboot.firstboot import BUNDLE_SECRETS, BUNDLE_SETTINGS, parse_bundle, parse_token
+from deploy.rebuild import server as rebuild
+from deploy.rebuild.server import Server, Stop, Unclear
+from deploy.release import proposal
+
+ROOT = Path(__file__).resolve().parents[3]
+SETTINGS = {"GL_NOW_JSON": "https://cdn.example/now.json", "GL_R2_ACCOUNT_ID": "0" * 32}
+SECRETS = {name: f"private-{name}" for name in BUNDLE_SECRETS}
+SERVICE = "vps-private.example"
+
+
+class Store:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {"server/left-by-a-killed-run.json": b"old", "p1/x": b"-"}
+        self.uploaded: list[bytes] = []
+
+    def list_objects_v2(self, Bucket: str, Prefix: str) -> dict[str, Any]:
+        found = [{"Key": key} for key in self.objects if key.startswith(Prefix)]
+        return {"Contents": found} if found else {}
+
+    def delete_object(self, Bucket: str, Key: str) -> None:
+        del self.objects[Key]
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes) -> None:
+        assert Bucket == "globalens-exports" and Key.startswith("server/")
+        self.objects[Key] = Body
+        self.uploaded.append(Body)
+
+    def generate_presigned_url(self, method: str, target: dict[str, str], seconds: int) -> str:
+        assert method == "get_object" and seconds <= 1800
+        return f"https://r2.example/{target['Key']}?signature=private"
+
+
+class World:
+    """OVH and the public pointer. `states` are the task's answers, one for each question."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.states = ["todo", "doing", "done"]
+        self.busy: list[int] = []
+        self.systems = {"id-12": "Debian 12", "id-13": "Debian 13"}
+        self.pointers: list[dict[str, Any] | None] = [None, None, {"seq": 1}]
+        self.posts: list[dict[str, Any]] = []
+        self.lost = False
+        self.closed: set[str] = set()
+        self.now = 0.0
+        self.store = Store()
+        for name in (
+            "deploy/rebuild/post-install.sh.in",
+            "deploy/firstboot/firstboot.py",
+            "deploy/firstboot/firewall.nft",
+        ):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+        self.lock = tmp_path / "deploy/prod.lock"
+        images = {name: f"{IMAGE_PREFIX}{name}@sha256:{'b' * 64}" for name in IMAGES}
+        self.lock.write_text(proposal('primary = "paid"\n', Release("a" * 40, images)))
+        self.server = Server(
+            SERVICE, SETTINGS, SECRETS, self.call, self.store,
+            published=lambda url: self.pointers.pop(0) if self.pointers[1:] else self.pointers[0],
+            pullable=lambda reference: reference not in self.closed,
+            sleep=self.sleep, clock=lambda: self.now, root=tmp_path,
+        )  # fmt: skip
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def call(self, method: str, route: str, body: dict[str, Any] | None = None) -> Any:
+        route = route.removeprefix(f"/vps/{SERVICE}")
+        if method == "POST":
+            assert route == "/rebuild" and body is not None
+            self.posts.append(body)
+            if self.lost:
+                raise TimeoutError
+            return {"id": 7, "state": "todo", "type": "reinstallVm"}
+        if route.startswith("/tasks?"):
+            return self.busy
+        if route == "/tasks/7":
+            state = self.states.pop(0) if self.states[1:] else self.states[0]
+            if state == "a dropped connection":
+                raise ConnectionResetError
+            return {"state": state}
+        if route == "/images/available":
+            return list(self.systems)
+        image = route.removeprefix("/images/available/")
+        return {"id": image, "name": self.systems[image]}
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+def test_it_installs_once_waits_for_the_pointer_and_leaves_nothing(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.server.rebuild()
+    (body,) = world.posts
+    assert body["imageId"] == "id-13" and set(body) == {"imageId", "postInstallScript"}
+    script = body["postInstallScript"]
+    assert '/firstboot.py" install' in script
+
+    encoded = re.search(r"<<'INPUT' > \"\$bootstrap/token\"\n(.+)\nINPUT", script)
+    assert encoded
+    token = parse_token(base64.b64decode(encoded[1]).decode())
+    (uploaded,) = world.store.uploaded
+    assert token.url.startswith("https://r2.example/server/")
+    assert parse_bundle(uploaded, token.sha256).secrets == SECRETS
+    assert set(world.store.objects) == {"p1/x"}  # its own file and the old one; nothing else
+
+    # Neither OVH's copy of the script nor the public log holds a secret.
+    parts = [gzip.decompress(base64.b64decode(p)) for p in re.findall(r"^H4sI.+$", script, re.M)]
+    assert len(parts) == 2
+    assert not any(value in script for value in SECRETS.values())
+    said = capsys.readouterr().out
+    assert "private" not in said and "r2.example" not in said and "the server publishes" in said
+
+
+def _busy(world: World) -> None:
+    world.busy = [3]
+
+
+def _published(world: World) -> None:
+    world.pointers = [{"seq": 9}]
+
+
+def _other_system(world: World) -> None:
+    world.systems = {"id-12": "Debian 12"}
+
+
+def _closed(world: World) -> None:
+    world.closed = {f"{IMAGE_PREFIX}worker@sha256:{'b' * 64}"}
+
+
+def _no_release(world: World) -> None:
+    world.lock.write_text('primary = "paid"\n')
+
+
+def _not_primary(world: World) -> None:
+    world.lock.write_text(world.lock.read_text().replace('"paid"', '"free"'))
+
+
+def _no_secret(world: World) -> None:
+    world.server.secrets = {k: v for k, v in SECRETS.items() if k != "healthcheck_url"}
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (_busy, "still working"),
+        (_published, "published before"),
+        (_other_system, "Debian 13 is needed"),
+        (_closed, "not public in GitHub's registry: worker"),
+        (_no_release, "merge the release pull request first"),
+        (_not_primary, "names free primary"),
+        (_no_secret, "healthcheck_url"),
+    ],
+)
+def test_it_erases_nothing_when_something_is_not_ready(world: World, change: Any, why: str) -> None:
+    change(world)
+    with pytest.raises(Stop, match=why):
+        world.server.rebuild()
+    assert world.posts == [] and world.store.uploaded == []
+    assert set(world.store.objects) == {"p1/x"}  # not even what a killed run left
+
+
+def test_a_lost_answer_is_never_sent_again(world: World) -> None:
+    world.lost = True
+    with pytest.raises(Stop, match="no answer to POST /rebuild"):
+        world.server.rebuild()
+    assert len(world.posts) == 1
+    assert set(world.store.objects) == {"p1/x"}
+
+
+@pytest.mark.parametrize("state", ["error", "cancelled", "blocked", "paused", "waitingAck"])
+def test_a_failed_installation_ends_the_run(world: World, state: str) -> None:
+    world.states = ["doing", state]
+    with pytest.raises(Stop, match=state):
+        world.server.rebuild()
+    assert set(world.store.objects) == {"p1/x"}
+
+
+def test_a_dropped_connection_does_not_end_a_wait(world: World) -> None:
+    # Ending here would delete the bundle while the server may still need it.
+    world.states = ["doing", "a dropped connection", "done"]
+    answers: list[Any] = [None, Unclear("the public pointer answers HTTP 503"), None, {"seq": 1}]
+
+    def published(url: str) -> dict[str, Any] | None:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    world.server.published = published
+    world.server.rebuild()
+    assert answers == [] and len(world.posts) == 1
+
+
+def test_neither_wait_is_endless(world: World) -> None:
+    world.states = ["doing"]
+    with pytest.raises(Stop, match="do not start this again yet"):
+        world.server.rebuild()
+    world.states = ["done"]
+    world.pointers = [None]
+    with pytest.raises(Stop, match="published nothing"):
+        world.server.rebuild()
+
+
+def test_a_pointer_that_cannot_be_read_is_not_an_absent_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def answer(code: int) -> Any:
+        def urlopen(request: urllib.request.Request, timeout: float) -> Any:
+            raise urllib.error.HTTPError(request.full_url, code, "", Message(), io.BytesIO())
+
+        return urlopen
+
+    monkeypatch.setattr("urllib.request.urlopen", answer(404))
+    assert rebuild.published("https://cdn.example/now.json") is None
+    monkeypatch.setattr("urllib.request.urlopen", answer(403))
+    with pytest.raises(Stop, match="HTTP 403"):
+        rebuild.published("https://cdn.example/now.json")
+
+
+def test_requests_to_ovh_are_signed_as_its_client_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[Any] = []
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        if isinstance(request, str):
+            return io.BytesIO(b"1797904092")
+        sent.append(request)
+        return io.BytesIO(b"[]")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    keys = {"OVH_APPLICATION_KEY": "ak", "OVH_APPLICATION_SECRET": "as", "OVH_CONSUMER_KEY": "ck"}
+    assert rebuild.ovh(keys)("GET", "/vps/x/tasks") == []
+    text = "as+ck+GET+https://api.us.ovhcloud.com/1.0/vps/x/tasks++1797904092"
+    assert sent[0].get_header("X-ovh-signature") == "$1$" + hashlib.sha1(text.encode()).hexdigest()
+    assert sent[0].data is None
+
+
+def test_the_settings_come_from_the_protected_environment_and_missing_ones_are_named() -> None:
+    with pytest.raises(Stop) as stopped:
+        rebuild.from_environment({"OVH_SERVICE": SERVICE})
+    assert "NODE_R2_CDN_ACCESS_KEY_ID" in str(stopped.value)
+    assert "NODE_TUNNEL_TOKEN" not in str(stopped.value)  # optional
+    assert SERVICE not in str(stopped.value)
+
+
+def test_the_workflow_hands_over_every_secret_and_setting_the_bundle_knows() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/rebuild.yml").read_text())
+    job = workflow["jobs"]["rebuild"]
+    assert job["environment"] == {"name": "production"}
+    install, tidy = job["steps"][-2:]
+    env = cast("dict[str, str]", install["env"])
+    for name in BUNDLE_SECRETS:
+        key = f"NODE_{name.upper()}"
+        assert env[key] == f"${{{{ secrets.{key} }}}}"
+    assert set(BUNDLE_SETTINGS) <= set(env)
+    assert json.dumps(job["steps"][:-2]).count("secrets.") == 0
+    assert tidy["if"] == "always()" and "server clear" in tidy["run"]
+    assert set(tidy["env"]) == {"BUNDLE_KEY_ID", "BUNDLE_KEY_SECRET", "GL_R2_ACCOUNT_ID"}

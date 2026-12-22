@@ -185,3 +185,17 @@ A changed authority record, lock or origin, failed restore or lost response leav
 If a restore may have committed, preserve its database for independent read-only reconciliation.
 The firstboot receipt, inspection of the actual guest and images, owner approval to start
 services and evidence of publication advancing remain separate steps.
+
+## Amendment, 21 December 2026: the workflow that uses it
+
+Proposed. `rebuild.yml` installs the server, or starts it again from nothing. It keeps this ADR's request (`contract.py`) and one of its rules, that the destructive POST is sent once and never repeated.
+
+**It does not use the durable journal** (`journal.py`, `receipts.py`, `cutover.py`, `guest.py`). The journal lets a second runner take over a rebuild that has to lose no data. Here a person starts one run, GitHub allows one at a time, and a run that loses OVH's answer stops and says so. Those files stay as they are, on hold with the drill they were written for.
+
+**It refuses a server that has published before.** Restoring the ledger onto a new server is not connected yet, and without it the role guard would refuse to publish anyway.
+
+**The order is made by hand, and imported.** `infra/live/node-paid` uses the provider `ovh/ovh` 2.27.0 (MPL-2.0), pinned with its checksums. That provider can place an order, cancel it on a destroy, and reinstall on a new `image_id`. So the stack holds one imported server with `prevent_destroy` and `ignore_changes = all`, and `infra/policy` refuses the stack without both. The alternatives were to let OpenTofu place the order, which needs a key that can spend money, and to reinstall through `image_id`, which cannot pass a first-boot script.
+
+**The key in CI is the stronger protection.** It has two rights: look at this server, and reinstall it. No plan and no mistake in a workflow can cancel the order with it.
+
+**Only a real server can show** that OVH accepts a script of about 17,000 characters, runs it once as root on its Debian 13 image, and finishes inside the 30 minutes the bundle's address lives. The endpoint is still marked beta.

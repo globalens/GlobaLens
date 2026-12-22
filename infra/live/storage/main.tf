@@ -171,7 +171,18 @@ resource "cloudflare_r2_bucket" "exports" {
 resource "cloudflare_r2_bucket_lifecycle" "exports" {
   account_id  = var.cloudflare_account_id
   bucket_name = cloudflare_r2_bucket.exports.name
-  rules       = [local.abort_incomplete_uploads]
+  rules = [
+    local.abort_incomplete_uploads,
+    {
+      # The rebuild deletes its file of secrets itself. This is for the day it cannot.
+      id         = "delete-first-boot-secrets-after-a-day"
+      enabled    = true
+      conditions = { prefix = "server/" }
+      delete_objects_transition = {
+        condition = { type = "Age", max_age = 86400 }
+      }
+    },
+  ]
 
   lifecycle {
     prevent_destroy = true

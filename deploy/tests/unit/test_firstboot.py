@@ -43,8 +43,23 @@ def token_for(bundle: bytes, url: str = BUNDLE_URL) -> str:
     return "glboot1." + base64.urlsafe_b64encode(body).decode().rstrip("=")
 
 
-def bundle_of(**found: str) -> bytes:
-    return json.dumps({"v": 1, "secrets": found}).encode()
+REQUIRED = {
+    "healthcheck_url": "https://health.example/check",
+    **{
+        f"r2_{scope}_{field}": "synthetic"
+        for scope in ("raw", "lake_read", "lake_write", "cdn")
+        for field in ("secret_access_key", "access_key_id")
+    },
+}
+SETTINGS = {
+    "GL_NOW_JSON": "https://cdn.example/now.json",
+    "GL_R2_ACCOUNT_ID": "0123456789abcdef0123456789abcdef",
+}
+
+
+def bundle_of(settings: object = SETTINGS, **found: object) -> bytes:
+    """A bundle with what a node must have, and `found` on top."""
+    return json.dumps({"v": 1, "secrets": REQUIRED | found, "settings": settings}).encode()
 
 
 BUNDLE = bundle_of(tunnel_token=TUNNEL_TOKEN)
@@ -218,9 +233,16 @@ def test_a_token_file_must_be_readable_by_its_owner_alone(tmp_path: Path) -> Non
 
 
 def test_a_bundle_gives_the_secrets_it_holds() -> None:
-    assert fb.parse_bundle(BUNDLE, hashlib.sha256(BUNDLE).hexdigest()) == {
-        "tunnel_token": TUNNEL_TOKEN
-    }
+    bundle = fb.parse_bundle(BUNDLE, hashlib.sha256(BUNDLE).hexdigest())
+    assert bundle.secrets == REQUIRED | {"tunnel_token": TUNNEL_TOKEN}
+    assert bundle.settings == SETTINGS
+    assert TUNNEL_TOKEN not in repr(bundle)
+
+
+def test_a_bundle_may_hold_what_the_reports_and_the_deployer_need() -> None:
+    extra = {"r2_analytics_token": "fake", "deploy_ping_url": "https://monitor.example/x"}
+    data = bundle_of(**extra)
+    assert fb.parse_bundle(data, hashlib.sha256(data).hexdigest()).secrets == REQUIRED | extra
 
 
 @pytest.mark.parametrize(
@@ -228,18 +250,24 @@ def test_a_bundle_gives_the_secrets_it_holds() -> None:
     [
         b"not json",
         b"[]",
-        json.dumps({"v": 2, "secrets": {"tunnel_token": "x"}}).encode(),
-        json.dumps({"secrets": {"tunnel_token": "x"}}).encode(),
-        json.dumps({"v": 1, "secrets": {"tunnel_token": "x"}, "note": "x"}).encode(),
-        json.dumps({"v": 1, "secrets": ["tunnel_token"]}).encode(),
-        bundle_of(),  # the tunnel token is required
+        json.dumps({"v": 2, "secrets": REQUIRED, "settings": SETTINGS}).encode(),
+        json.dumps({"secrets": REQUIRED, "settings": SETTINGS}).encode(),
+        json.dumps({"v": 1, "secrets": REQUIRED}).encode(),
+        json.dumps({"v": 1, "secrets": REQUIRED, "settings": SETTINGS, "note": "x"}).encode(),
+        json.dumps({"v": 1, "secrets": sorted(REQUIRED), "settings": SETTINGS}).encode(),
+        json.dumps({"v": 1, "secrets": {"tunnel_token": "x"}, "settings": SETTINGS}).encode(),
+        bundle_of(settings={}),
+        bundle_of(settings=SETTINGS | {"GL_NODE": "free"}),
+        bundle_of(settings=SETTINGS | {"GL_NOW_JSON": "http://cdn.example/now.json"}),
+        bundle_of(settings=SETTINGS | {"GL_NOW_JSON": "https://cdn.example/x\nGL_NODE=free"}),
+        bundle_of(settings=SETTINGS | {"GL_R2_ACCOUNT_ID": "../"}),
         bundle_of(tunnel_token="x", postgres_password="x"),  # generated on the node, never sent
         bundle_of(tunnel_token="x", shell="x"),
         bundle_of(tunnel_token="two words"),
         bundle_of(tunnel_token="line\nbreak"),
         bundle_of(tunnel_token=""),
         bundle_of(tunnel_token="x" * 4097),
-        json.dumps({"v": 1, "secrets": {"tunnel_token": 1}}).encode(),
+        bundle_of(tunnel_token=1),
     ],
 )
 def test_a_bundle_that_is_not_exactly_what_a_node_takes_is_refused(data: bytes) -> None:
@@ -256,7 +284,7 @@ def test_an_unknown_bundle_field_is_refused_without_echoing_its_name() -> None:
     data = bundle_of(tunnel_token=TUNNEL_TOKEN, **{"synthetic-private-field": "placeholder"})
     with pytest.raises(fb.BootError) as failure:
         fb.parse_bundle(data, hashlib.sha256(data).hexdigest())
-    assert str(failure.value) == "the bundle contains an unrecognized credential field"
+    assert str(failure.value) == "the bundle contains an unrecognized field"
 
 
 # --- fetching it -----------------------------------------------------------------------------
@@ -391,12 +419,16 @@ def test_a_first_boot_locks_the_node_then_takes_its_secrets(
     assert f"Requires={fb.CHECK_UNIT}" in dropin and f"After={fb.CHECK_UNIT}" in dropin
 
     env = (root / "etc/globalens/node.env").read_text(encoding="utf-8")
-    assert "GL_NODE=paid\n" in env and "GL_SECRETS_DIR=/etc/globalens/secrets\n" in env
+    assert dict(line.split("=", 1) for line in env.splitlines() if line[0] != "#") == {
+        "GL_NODE": "paid",
+        "GL_SECRETS_DIR": "/etc/globalens/secrets",
+        **SETTINGS,
+    }
 
     folder = root / "etc/globalens/secrets"
     assert mode(folder) == 0o700
     names = sorted(path.name for path in folder.iterdir())
-    assert names == sorted([*fb.LOCAL_SECRETS, "tunnel_token"])
+    assert names == sorted([*fb.LOCAL_SECRETS, *REQUIRED, "tunnel_token"])
     for name in names:
         assert mode(folder / name) == 0o444, name
     for name in fb.LOCAL_SECRETS:
@@ -407,7 +439,7 @@ def test_a_first_boot_locks_the_node_then_takes_its_secrets(
     done = root / fb.DONE
     assert mode(done) == 0o600
     record = json.loads(done.read_text(encoding="utf-8"))
-    assert record["secrets_from_bundle"] == ["tunnel_token"]
+    assert record["secrets_from_bundle"] == sorted([*REQUIRED, "tunnel_token"])
     assert TUNNEL_TOKEN not in done.read_text(encoding="utf-8")
     assert not token.exists()
     assert server.requests == [BUNDLE_URL]
@@ -483,12 +515,107 @@ def test_the_program_refuses_to_run_as_anyone_but_root(
     assert "root" in capsys.readouterr().err
 
 
-def test_bundle_accepts_the_scoped_r2_credentials_and_private_ping() -> None:
-    values = {
-        f"r2_{scope}_{field}": "synthetic"
-        for scope in ("raw", "lake_read", "lake_write", "cdn")
-        for field in ("secret_access_key", "access_key_id")
-    }
-    values.update(tunnel_token=TUNNEL_TOKEN, healthcheck_url="https://health.example/check")
-    data = bundle_of(**values)
-    assert fb.parse_bundle(data, hashlib.sha256(data).hexdigest()) == values
+# --- install ---------------------------------------------------------------------------------
+
+KEY = b"synthetic key"
+
+
+class Installer:
+    """Records the commands of `install`; `git clone` makes the folder it would make."""
+
+    def __init__(self, failures: int = 0) -> None:
+        self.commands: list[list[str]] = []
+        self.failures = failures
+        self.swaps = ""
+
+    def __call__(self, command: Sequence[str]) -> str:
+        command = list(command)
+        self.commands.append(command)
+        if command[:2] == ["swapon", "--show=NAME"]:
+            return self.swaps
+        if command[0] == "swapon":
+            self.swaps = command[1] + "\n"
+        if "install" in command and self.failures:
+            self.failures -= 1
+            raise fb.BootError("env exited with status 100")
+        if command[:2] == ["git", "clone"]:
+            Path(command[-1]).mkdir(parents=True)
+        return ""
+
+    def index(self, *words: str) -> int:
+        return next(i for i, c in enumerate(self.commands) if all(w in c for w in words))
+
+
+@pytest.fixture
+def locked(root: Path, token: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A node on which `run` has finished."""
+    boot(root, token, Node(), Server())
+    (root / "etc/os-release").write_text('NAME="Debian"\nVERSION_CODENAME=trixie\n')
+    monkeypatch.setattr(fb, "DOCKER_KEY_SHA256", hashlib.sha256(KEY).hexdigest())
+    return root
+
+
+def install(root: Path, machine: Installer, key: bytes = KEY, **options: Any) -> None:
+    server = Server({fb.DOCKER_KEY_URL: key})
+    fb.install(root=root, runner=machine, fetch=server, sleep=options.pop("sleep", no_wait))
+
+
+def test_install_brings_swap_docker_the_checkout_and_the_deployer(locked: Path) -> None:
+    (locked / "etc/fstab").write_text("/dev/sda1 / ext4 defaults 0 1")
+    machine = Installer()
+    install(locked, machine)
+    swap = str(locked / fb.SWAP_FILE)
+    order = [
+        machine.index("mkswap", swap),
+        machine.index("swapon", swap),
+        machine.index("apt-get", "update"),
+        machine.index("apt-get", "install", "git", "docker-ce=5:29.10.2-1~debian.13~trixie"),
+        machine.index("apt-mark", "hold", *fb.DOCKER_PACKAGES),
+        machine.index("git", "clone", "https://github.com/globalens/GlobaLens.git"),
+        machine.index("bootstrap", str(locked / "opt/globalens/deploy/deployer/deploy.py")),
+    ]
+    assert order == sorted(order)
+    assert (locked / "etc/fstab").read_text().splitlines() == [
+        "/dev/sda1 / ext4 defaults 0 1",
+        "/var/lib/globalens/swapfile none swap sw 0 0",
+    ]
+    assert (locked / fb.DOCKER_KEY).read_bytes() == KEY
+    source = (locked / fb.DOCKER_SOURCE).read_text()
+    assert "Signed-By: /etc/apt/keyrings/docker.asc\n" in source and "Suites: trixie\n" in source
+    assert (locked / "opt/globalens").is_dir() and (locked / fb.REPORT_INPUT).is_dir()
+
+
+def test_a_second_install_makes_no_second_swap_or_clone(locked: Path) -> None:
+    machine = Installer()
+    install(locked, machine)
+    machine.commands.clear()
+    install(locked, machine)
+    names = [command[0] for command in machine.commands]
+    assert "mkswap" not in names and "git" not in names
+    assert (locked / "etc/fstab").read_text().count("swapfile") == 1
+
+
+def test_install_waits_out_a_network_that_comes_late(locked: Path) -> None:
+    waits: list[float] = []
+    machine = Installer(failures=2)
+    install(locked, machine, sleep=waits.append)
+    assert waits == [5.0, 10.0] and machine.index("bootstrap")
+    with pytest.raises(fb.BootError):
+        install(locked, Installer(failures=6))
+
+
+def test_docker_is_not_installed_with_another_key_or_on_another_debian(locked: Path) -> None:
+    machine = Installer()
+    with pytest.raises(fb.BootError, match="signing key"):
+        install(locked, machine, key=b"another key")
+    (locked / "etc/os-release").write_text("VERSION_CODENAME=bookworm\n")
+    with pytest.raises(fb.BootError, match="Debian 13"):
+        install(locked, machine)
+    assert not any("apt-get" in command for command in machine.commands)
+
+
+def test_nothing_is_installed_on_a_node_that_is_not_locked_down(root: Path) -> None:
+    machine = Installer()
+    with pytest.raises(fb.BootError, match="has not finished"):
+        install(root, machine)
+    assert machine.commands == []

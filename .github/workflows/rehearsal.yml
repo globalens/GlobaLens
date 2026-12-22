@@ -1,0 +1,88 @@
+# The server path, rehearsed on a bare machine: first boot, a release, a second one, a broken
+# third one that undoes itself, a planned stop, a reboot (deploy/tests/rehearsal). Both
+# architectures, because the paid node is x86-64 and the free node arm64.
+#
+# It runs when something the server gets has changed. Nothing is pushed and no secret is used.
+name: rehearsal
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/rehearsal.yml
+      - apps/jobs/**
+      - apps/worker/**
+      - db/**
+      - deploy/**
+      - docker-bake.hcl
+      - packages/gdelt/**
+      - packages/glcore/**
+      - uv.lock
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # The same version as ci.yml.
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+
+concurrency:
+  group: rehearsal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: the server path (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            auth.docker.io:443
+            deb.debian.org:80
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            download.docker.com:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            pypi.org:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise and uv
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: uv
+          cache: false
+
+      - name: Install the Python dependencies exactly as locked
+        run: uv sync --locked
+
+      - name: Rehearse
+        run: uv run --no-sync pytest -x -v --durations=0 deploy/tests/rehearsal

@@ -37,30 +37,31 @@ as root. A rebuild reinstalls the node and makes all of them anew.
 | `r2_exports_read_{access_key_id,secret_access_key}` | Reading those backups when the database was lost | Owner, in Cloudflare: Object Read only on that bucket only | The publisher's start-up check | Owner through the protected rebuild bundle | Read encrypted backups | As above |
 | `backup_key` | The age key that encrypts and decrypts the ledger's backups | Owner: `age-keygen`, then the one line that starts with `AGE-SECRET-KEY-` | The nightly backup and the publisher's start-up check | Owner through the protected rebuild bundle. Backups made with the old key need the old key, so keep it until seven newer backups exist | With the bucket's credential, read the ledger: file names, sizes, checksums and times | Make a new key, and delete the old backups once a new one exists |
 | `backup_ping_url` | Private address that hears whether last night's backup is good | Owner, in Healthchecks.io | The nightly backup | Owner through the protected rebuild bundle | Hide a missing backup | Rotate the check's ping key |
+| `deploy_ping_url` | Private ping destination of the deployer: a release runs, waits or failed | Owner, in Healthchecks.io (a second check) | The deployer, on the host | Owner through the protected rebuild bundle | Send a false signal about releases | Rotate the check's ping key |
 | `healthcheck_url` | Private address that hears whether both streams still arrive | Owner, in Healthchecks.io | Publisher | Owner through the protected rebuild bundle | Send a false liveness signal | Rotate the check's ping key |
 
-Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint belongs in node settings. The protected workflow must supply the public pointer URL and the four image digests with it.
+Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint and the public pointer's URL are settings, not secrets: the bundle carries them and the first boot writes them to `/etc/globalens/node.env`. The image digests come from `deploy/prod.lock`.
 
 The four database passwords never leave the node: no copy exists anywhere else, and none is
 needed, because a rebuild restores the ledger from its backup and the public journal (ADR-0039), and
 the new server makes new passwords. `backup_key` is the opposite: **it must outlive the server.** The
-owner keeps a copy in a password manager. They are base64url so that `db/migrate.sh` can place them in SQL and in a URL without
+owner keeps a copy in a password manager. The four passwords are base64url so that `db/migrate.sh` can place them in SQL and in a URL without
 quoting; it refuses any other character.
 
 ### Daily reporting credentials
 
-The protected deployer must provision these two files before enabling the reports timer. It also supplies a readonly directory holding optional project-only USD evidence. See [ADR-0028](adr/0028-cost-evidence.md).
+`r2_analytics_token` comes with the first boot's bundle and is optional: without it the usage figures stay empty. `report_session` is made on the server just before each run, by `deploy/systemd/report-session.py`, and nobody has to renew it. The first boot also makes `/etc/globalens/report-input`, a directory for optional project-only USD evidence. See [ADR-0028](adr/0028-cost-evidence.md).
 
 | Mount | Reader | Scope and rotation |
 |---|---|---|
 | `r2_analytics_token` | Reporting observer | Account Analytics Read permits activity queries for the account. The observer queries the six configured buckets. The protected environment rotates or revokes this token. |
-| `report_session` | Report sender | A short-lived R2 access key ID, secret and session token authorize GET and PUT on exactly `stats.json` and `cost.json` in the CDN bucket. Protected issuance keeps the parent key off the reporting containers. The issuer replaces the session file atomically before expiry and validates its scope. Stop the sender and issuance during an incident, revoke the parent, and confirm the effective cutoff with the provider. |
+| `report_session` | Report sender | A temporary R2 credential, signed on the server from the publisher's `r2_cdn_*` key. It can GET and PUT exactly `stats.json` and `cost.json` in the CDN bucket, for one hour. The publisher's key stays off the reporting containers. Revoking that key ends every session made from it. |
 
 ### The one-time token
 
 | Secret | For | Made by | Read by | Lives | Someone holding it could | Revoke |
 |---|---|---|---|---|---|---|
-| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | The rebuild workflow (the rest of task 7): it builds the bundle, stores it privately, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (in Phase 1, the tunnel token) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
+| The first-boot token (`glboot1.…`) | Fetching the node's bundle once, at first boot | `deploy/rebuild/server.py`, in the rebuild workflow: it stores the bundle in a private bucket, and puts a short-lived HTTPS address for it and the bundle's SHA-256 into the token | The first boot, once | In the provider's user-data (served by its metadata service for the life of the instance) and in `/run/globalens/firstboot.token` until the first boot deletes it | Fetch the bundle (the node's bucket credentials and ping addresses) until the address expires (at most 30 minutes) or the bundle is deleted (once the node is up), whichever comes first | Delete the bundle. After first boot the token is spent, and containers cannot reach the metadata address (the firewall's forward chain) |
 
 The bundle itself is never committed, logged or kept: it exists only between the rebuild
 workflow minting it and the node fetching it.
@@ -75,4 +76,7 @@ names below are the ones those tasks use.
 | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude review of each pull request | A GitHub Actions secret of the repository | Task 5 (pull request 14) |
 | The OpenTofu state passphrase (`state_passphrase`) | Encrypting OpenTofu state and plans client-side | With the owner, escrowed | Task 6 |
 | Cloudflare API tokens | OpenTofu's `storage`, `edge` and `web` stacks | With the owner for the one-time bootstrap; then secrets of CI's protected `production` environment (plan §9) | Task 6 |
-| OVH API credentials | The `node-paid` stack and the rebuild workflow | A secret of the protected `production` environment | The rest of task 7 |
+| `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | The rebuild workflow. Its rights are `GET /vps/<server>/*` and `POST /vps/<server>/rebuild` alone, so it can erase the server and cannot order, pay or cancel. Revoke it in OVH's API console | Secrets of the protected `production` environment, read by `rebuild.yml` | The rest of task 7 |
+| `OVH_SERVICE` | The server's name at OVH. Its address follows from it, so it stays out of the public logs | The same environment | The rest of task 7 |
+| `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | Storing the first boot's bundle for as long as a rebuild runs. An R2 token for `globalens-exports` alone, read and write. Someone holding it could read or delete the exports there | The same environment | The rest of task 7 |
+| `NODE_*` | The originals of the secrets the first boot's bundle carries: `NODE_R2_CDN_ACCESS_KEY_ID` becomes `r2_cdn_access_key_id`, and so on. The table above says what each one is for | The same environment | The rest of task 7 |
