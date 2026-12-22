@@ -75,6 +75,7 @@ export function useCoverage(now: NowDoc | null) {
         const next = await loadPointWindow({
           base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
           maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decoder?.decode ?? decodeLocally,
+          ...(decoder && {fetcher:decoder.fetcher}),
         });
         if (signal.aborted || current !== version) return;
         // Validate and normalize before publishing a window for queries or rendering.
