@@ -200,7 +200,8 @@ test("reduced motion cuts straight to a search result", async ({page}) => {
   await openMap(page, "/?ll=20,30&r=900");
   const before = (await trail(page)).length;
   await searchTokyo(page);
-  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+  // The trail is noted once a frame, so wait for its last step rather than for the label.
+  await expect.poll(async () => (await trail(page)).at(-1)?.radius).toBe("≈ 150 km");
   expect((await trail(page)).length - before).toBe(1);
 });
 
