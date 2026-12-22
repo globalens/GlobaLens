@@ -29,7 +29,7 @@ SECRET_NAMES = {
     "backup_ping_url",
     *(
         f"r2_{scope}_{field}"
-        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for field in ("access_key_id", "secret_access_key")
     ),
 }
@@ -188,7 +188,12 @@ def test_no_credential_is_written_into_the_stack(
             assert not USER_AND_PASSWORD.search(str(value)), (name, key)
 
 
-EXPORTS = ("r2_exports_access_key_id", "r2_exports_secret_access_key")
+def exports(level: str) -> dict[str, str]:
+    """The backups' credential in a container: the name it is mounted under, and its source."""
+    return {
+        f"r2_exports_{field}": f"r2_exports_{level}_{field}"
+        for field in ("access_key_id", "secret_access_key")
+    }
 
 
 def test_the_backup_runs_only_when_the_timer_asks(services: dict[str, dict[str, Any]]) -> None:
@@ -196,12 +201,11 @@ def test_the_backup_runs_only_when_the_timer_asks(services: dict[str, dict[str, 
     assert backup["profiles"] == ["backup"] and backup["command"] == ["backup"]
     assert "entrypoint" not in backup  # the image's entrypoint asks the role guard
     assert backup["environment"]["GL_DATABASE_URL"].startswith("postgresql://readonly@")
-    assert set(backup["secrets"]) == {
-        "readonly_password",
-        "backup_key",
-        "backup_ping_url",
-        *EXPORTS,
-    }
+    plain = [item for item in backup["secrets"] if isinstance(item, str)]
+    assert set(plain) == {"readonly_password", "backup_key", "backup_ping_url"}
+    assert {
+        item["target"]: item["source"] for item in backup["secrets"] if not isinstance(item, str)
+    } == exports("write")
     assert all("profiles" not in services[name] for name in SERVICES - {"backup"})
 
 
@@ -226,8 +230,8 @@ def test_each_service_gets_only_the_secrets_it_uses(services: dict[str, dict[str
             expected[f"r2_{bucket}_{field}"] = f"r2_{bucket}_{field}"
             expected[f"r2_lake_{field}"] = f"r2_lake_{level}_{field}"
         if role == "publish":
-            for secret in ("healthcheck_url", "backup_key", *EXPORTS):
-                expected[secret] = secret
+            expected |= {"healthcheck_url": "healthcheck_url", "backup_key": "backup_key"}
+            expected |= exports("read")  # it can read backups, never replace or delete one
         assert mounted == expected
         assert "GL_STORE_DIR" not in services[role]["environment"]
     for role in ("poll", "work", "publish"):

@@ -27,13 +27,16 @@ Two mechanisms carry it:
 | `tier1.py` | `walk`: one lease taking one file through fetch, verify and load |
 | `publish.py` | The publisher: its lock, its pass number, the ready rule, `run_pass`, the commit that names the pass, and `set_aside` |
 | `aside.py` | `mend`: one lease rebuilding the lake files of one file that was set aside |
+| `journal.py` | `entry`: what a pass writes about itself outside the database. `replay`: a lost ledger, rebuilt from those entries |
 
 Outside this folder, and not part of the kernel: `worker/poller.py` (enqueues files),
 `worker/feed.py` (GDELT's listings, HTTP), `worker/lake.py` (the Parquet bytes),
 `worker/store.py` (the object store), `worker/__main__.py` (the processes), and for the
 publisher `worker/dataplane.py` (what a pass writes), `worker/shards.py` and
 `worker/manifest.py` (the bytes of the shards and the JSON), `worker/cells.py` (H3 base cells)
-and `worker/publisher.py` (the process that runs the passes).
+and `worker/publisher.py` (the process that runs the passes). For a lost database:
+`worker/backup.py` (the nightly file) and `worker/recovery.py` (which sources are tried, in one
+transaction each).
 
 ## The row and its states
 
@@ -324,6 +327,12 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
 
 ## Known limits
 
+- **A journal chain broken on purpose or by an older release stays broken.** A release from before the
+  journal publishes passes with no entry. A backup made after them starts a whole chain again.
+- **A recovery forgets numbers that never became public.** A pass that took a number and died before
+  `now.json` leaves no trace outside the database, so its number is used again. That is safe because
+  its process died with the connection to that database, and a request it left in flight still has to
+  match the pointer's ETag.
 - **Takeover and restore.** P1 protects a single ledger with increasing pass numbers. The P2
   epoch still fences a restored or promoted ledger. Before changing between conditional and
   older unconditional publishers, stop writers and drain in-flight requests. The wire format
@@ -336,7 +345,7 @@ uses its usual retry schedule. Owner-approved hosted tests must confirm these R2
 - **More than eight damaged files stop publishing**, on purpose (`ASIDE_LIMIT`): that many at once
   is a broken store or a broken release.
 - **Repeated failures can exhaust a write allowance.** A planned stamp costs at most 70
-  healthy PUTs including raw and lake, and a scheduled compaction costs at most 63. These
+  healthy PUTs including raw and lake, and a scheduled compaction costs at most 63, the journal included in both. These
   leave room for two additional attempts under the plan's 72 and 65. A lost response,
   conditional refusal, crash or forced restart can spend more. The signed fixture replay in
   `tests/pg/replay_late_writes.py` counts every returned status at the origin. The receipts
@@ -420,10 +429,11 @@ sets the stricter level on the connection and shows the fence still refusing.
    Each object names only objects before it. Each key must end in the hash of its bytes (`is_content_key`); a key that
    does not is refused before anything is written. An object already in the store is not PUT
    again: `exists` is a HEAD, a PUT is a Class A write.
-5. Read the pointer and ETag from one GET, check `is_newest`, then pause at `CHECKED`.
+5. PUT the journal entry (`journal.entry`, below), and put its key into `now.json`'s bytes.
+6. Read the pointer and ETag from one GET, check `is_newest`, then pause at `CHECKED`.
    Conditionally write `now.json` against that version. The test scheduler can hold a request
    here while a second publisher exposes and commits a later pass.
-6. `commit`: in one transaction, READ COMMITTED, `SERIAL`, then the ready intervals become
+7. `commit`: in one transaction, READ COMMITTED, `SERIAL`, then the ready intervals become
    `published` with `seq` and `published_at`, and the pass row gets `manifest_key`,
    `finished_at` and `objects` (its PUTs by object class, its HEADs, the objects it skipped).
    If the first statement changes fewer rows than there are intervals, or the second changes no
@@ -485,6 +495,36 @@ while is still published once, under its first number.
 | Before a PUT | the mark and a lease | after 5 minutes another worker starts again |
 | Between the PUTs, or before the commit | good objects, the mark and a lease | the same; the PUTs repeat with the same bytes |
 | After the commit | nothing | the next pass shows the interval |
+
+## `journal.py`
+
+The ledger is the only thing on the node that cannot be fetched or computed again, so each pass
+leaves a copy of its part outside: the rows it publishes, its own row in `publish_pass`, and
+`previous`, the key of the entry of the last pass that committed.
+
+**Why the chain is the ledger's own history.** The entry is written after the pass took its number,
+and it reads "the last committed pass" from the ledger then. No lower number can commit any more, and
+if a higher one exists this pass will not move the pointer. So `previous` is right in every entry the
+pointer ever names. A pass that dies between `now.json` and its commit is the interesting case. While
+the pointer names it, the chain includes it, and a recovery then publishes its rows under its number,
+which is what the public files say. Once a later pass exists, that one links past it, and it publishes
+the same rows under the later number, which is what the ledger says.
+
+**`replay`** walks from the pointer back to the ledger's last committed pass, or to the start, and
+inserts each pass and its rows as it goes. It refuses (`Broken`) in every other case: an entry that is
+missing or is not its hash, a chain that goes past the ledger's last pass without meeting it, a row
+that an older pass has published already. The caller holds one transaction, so a refusal leaves
+nothing behind. Entries are read one at a time, because without a backup there is one for every pass
+since the first.
+
+Then it lists the holes: every quarter hour between the oldest and the newest known file of a stream
+that has no row and is not a known gap. The poller asks for stamps after the newest it knows, so
+these would be lost. They are listed without size or checksum, and the poller completes such a row
+when it next sees the listing (`fence.enlist`).
+
+**What the replayed rows keep:** number, state, size, checksum, row count, keys, listing and load times,
+and the pass's start, which decides which hourly compaction an interval belongs to. `published_at`
+becomes the pass's own time, which is a moment earlier than the commit's.
 
 ## The questions of §7.8
 
@@ -568,6 +608,7 @@ the next pass.
 | `tests/pg/test_histories.py` | The property test, below |
 | `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
 | `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result |
+| `tests/pg/test_recovery.py` | A database that was lost, through the role guard as a process: an older backup and the journal, a damaged newest backup, no backup, an older copy, another history, a broken chain |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.
@@ -604,7 +645,8 @@ the hourly cut, starts publishers, steps their passes, holds a request after the
 kills publishers anywhere, between `now.json` and the commit included, and lets a PUT fail in a
 process that then goes on with what it remembers. It also loses and damages lake files, of new and
 of published intervals, and runs repairs step by step beside the publishers, some abandoned half
-way. Proper publishers take
+way. It makes backups, and it loses the whole database with every publisher on it, then rebuilds it
+from the newest backup or from the journal alone and goes on. Proper publishers take
 the lock, and a second one must be refused while the first lives. Rogue publishers skip the
 lock, as a bug or a second process with another key would: the pass number has to make them
 harmless. After every step it checks invariant 5 of the design note and what follows from it:
@@ -619,6 +661,9 @@ harmless. After every step it checks invariant 5 of the design note and what fol
   manifests, and nothing that was never loaded is. The exceptions are rows that are set aside, and
   rows repaired so recently that no pass has committed since.
 - 5f. Every published interval names a pass that finished.
+- 5g. A rebuilt ledger has every published interval, with the same number and columns. The only ones it
+  may add are those of the pass that `now.json` names. Every file between the oldest and the newest
+  that it does not have as published is there to be fetched again.
 
 At the end one clean publisher and one clean repairer finish everything: nothing is aside, every loaded interval must be published
 exactly once, and a fresh publisher given the final ledger must write the same pass manifest and

@@ -33,13 +33,18 @@ as root. A rebuild reinstalls the node and makes all of them anew.
 | `tunnel_token` | cloudflared's credential for the node's Cloudflare Tunnel | Cloudflare, when the edge stack (task 6) creates the tunnel; delivered by the first boot's bundle | `cloudflared` (`TUNNEL_TOKEN_FILE`) | The edge stack from CI rotates the tunnel's secret; then a rebuild delivers the new token (from Phase 2 the deployer can) | Run a connector for our tunnel and receive the traffic of its public hostnames. Phase 1 has none, so: nothing, until the API arrives in Phase 3 | Rotate the tunnel's secret in Cloudflare (through the edge stack). That a rotation cuts off a connector still holding the old token is confirmed in Phase 2 task 17 |
 | `r2_raw_{access_key_id,secret_access_key}` and `r2_lake_write_{access_key_id,secret_access_key}` | Independent bucket credentials for raw and lake objects | Owner, in Cloudflare | Tier-1 worker | Owner through the protected rebuild bundle | Read and write the named bucket under its lock policy | Revoke that R2 key and replace its two files |
 | `r2_lake_read_{access_key_id,secret_access_key}` and `r2_cdn_{access_key_id,secret_access_key}` | Lake reads and public writes | Owner, in Cloudflare | Publisher | Owner through the protected rebuild bundle | Read the lake, or write the public bucket, depending on the credential | Revoke the affected R2 key and replace its two files |
+| `r2_exports_write_{access_key_id,secret_access_key}` | Storing the ledger's backups in `globalens-exports` (ADR-0039) | Owner, in Cloudflare: Object Read & Write on that bucket only | The nightly backup, which exists for a minute a night | Owner through the protected rebuild bundle | Read encrypted backups, replace or delete them | Revoke that R2 key and replace its two files |
+| `r2_exports_read_{access_key_id,secret_access_key}` | Reading those backups when the database was lost | Owner, in Cloudflare: Object Read only on that bucket only | The publisher's start-up check | Owner through the protected rebuild bundle | Read encrypted backups | As above |
+| `backup_key` | The age key that encrypts and decrypts the ledger's backups | Owner: `age-keygen`, then the one line that starts with `AGE-SECRET-KEY-` | The nightly backup and the publisher's start-up check | Owner through the protected rebuild bundle. Backups made with the old key need the old key, so keep it until seven newer backups exist | With the bucket's credential, read the ledger: file names, sizes, checksums and times | Make a new key, and delete the old backups once a new one exists |
+| `backup_ping_url` | Private address that hears whether last night's backup is good | Owner, in Healthchecks.io | The nightly backup | Owner through the protected rebuild bundle | Hide a missing backup | Rotate the check's ping key |
 | `healthcheck_url` | Private address that hears whether both streams still arrive | Owner, in Healthchecks.io | Publisher | Owner through the protected rebuild bundle | Send a false liveness signal | Rotate the check's ping key |
 
 Compose mounts each role's lake pair under `r2_lake_*` inside that container. The account ID for the R2 endpoint belongs in node settings. The protected workflow must supply the public pointer URL and the four image digests with it.
 
 The four database passwords never leave the node: no copy exists anywhere else, and none is
-needed, because a rebuild restores the ledger from its export (`exports/`), not from a copy of the
-database. They are base64url so that `db/migrate.sh` can place them in SQL and in a URL without
+needed, because a rebuild restores the ledger from its backup and the public journal (ADR-0039), and
+the new server makes new passwords. `backup_key` is the opposite: **it must outlive the server.** The
+owner keeps a copy in a password manager. They are base64url so that `db/migrate.sh` can place them in SQL and in a URL without
 quoting; it refuses any other character.
 
 ### Daily reporting credentials

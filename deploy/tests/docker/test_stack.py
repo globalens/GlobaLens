@@ -145,7 +145,7 @@ def stack(images: dict[str, str], tmp_path_factory: pytest.TempPathFactory) -> I
     for name in PASSWORDS:
         (secrets_dir / f"{name}_password").write_text(secrets.token_urlsafe(32), encoding="utf-8")
     (secrets_dir / "tunnel_token").write_text("not-a-real-tunnel-token", encoding="utf-8")
-    for scope in ("raw", "lake_write", "lake_read", "cdn", "exports"):
+    for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write"):
         (secrets_dir / f"r2_{scope}_access_key_id").write_text(scope)
         (secrets_dir / f"r2_{scope}_secret_access_key").write_text(secrets.token_hex(20))
     (secrets_dir / "healthcheck_url").write_text("https://public.test/ping")

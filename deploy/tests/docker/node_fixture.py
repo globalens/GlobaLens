@@ -85,7 +85,9 @@ class Fixture(BaseHTTPRequestHandler):
             if self.command == "PUT"
             else {"lake_write", "lake_read"},
             "globalens-cdn": {"cdn"},
-            "globalens-exports": {"exports"},
+            "globalens-exports": {"exports_write"}
+            if self.command == "PUT"
+            else {"exports_write", "exports_read"},
         }
         if role not in allowed.get(bucket, set()):
             self.reply(403)

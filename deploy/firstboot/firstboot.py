@@ -86,7 +86,7 @@ BUNDLE_SECRETS = {
     "backup_ping_url": False,
     **{
         f"r2_{scope}_{field}": False
-        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for field in ("access_key_id", "secret_access_key")
     },
 }

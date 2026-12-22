@@ -69,6 +69,10 @@ sh db/rebuild/restore.sh "$PRIVATE_EXPORT_DIR/$key" "$RETAINED_NOW_JSON"
 
 Before the first publication, use `--empty` in place of the pointer file. Retain the original pointer independently when there has been a publication. A populated target, seed mismatch or conflicting pointer stops recovery. Integration with protected CI, the private R2 exports bucket and the provider reinstall follows this local procedure. [Rebuild export contract](../docs/adr/0026-p1-rebuild-export.md)
 
+This procedure is for a planned rebuild, with the writers stopped. A database that was simply lost is
+rebuilt by the node itself from a nightly backup and the public journal:
+[ADR-0039](../docs/adr/0039-database-recovery.md), [what an operator does](../docs/runbooks/database-lost.md).
+
 ## Changing a seed
 
 `0001` is the original bootstrap. `0002` advances the four reviewed source dates from 28 October to 30 November. A database created from the basemap preview already has those dates and can apply `0002`. Rolling back `0002` returns the four November dates to the canonical `0001` dates. Both directions preserve other source IDs, later review dates and independently changed licence, flags or attribution.

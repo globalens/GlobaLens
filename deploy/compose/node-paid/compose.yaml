@@ -149,8 +149,10 @@ services:
       GL_BACKUP_KEY_FILE: /run/secrets/backup_key
     secrets:
       - backup_key
-      - r2_exports_access_key_id
-      - r2_exports_secret_access_key
+      - source: r2_exports_read_access_key_id
+        target: r2_exports_access_key_id
+      - source: r2_exports_read_secret_access_key
+        target: r2_exports_secret_access_key
       - healthcheck_url
       - worker_password
       - source: r2_lake_read_access_key_id
@@ -182,8 +184,10 @@ services:
       - readonly_password
       - backup_key
       - backup_ping_url
-      - r2_exports_access_key_id
-      - r2_exports_secret_access_key
+      - source: r2_exports_write_access_key_id
+        target: r2_exports_access_key_id
+      - source: r2_exports_write_secret_access_key
+        target: r2_exports_secret_access_key
     volumes:
       - ../../prod.lock:/etc/globalens/prod.lock:ro
 
@@ -238,10 +242,14 @@ secrets:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_access_key_id
   r2_cdn_secret_access_key:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_cdn_secret_access_key
-  r2_exports_access_key_id:
-    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_access_key_id
-  r2_exports_secret_access_key:
-    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_secret_access_key
+  r2_exports_read_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_read_access_key_id
+  r2_exports_read_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_read_secret_access_key
+  r2_exports_write_access_key_id:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_write_access_key_id
+  r2_exports_write_secret_access_key:
+    file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/r2_exports_write_secret_access_key
   backup_key:
     file: ${GL_SECRETS_DIR:?the folder of the node's secret files}/backup_key
   backup_ping_url:

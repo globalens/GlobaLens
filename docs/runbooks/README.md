@@ -10,3 +10,5 @@ a pull request that CI deploys, reboot it in the provider's control panel, or re
 |---|---|
 | Healthchecks.io says the **feed** check is down | [Ingest stalled](ingest-stalled.md) |
 | The **feed** check says that a file is damaged and its repair fails, or `/stats` counts damaged files | [Damaged file](damaged-file.md) |
+| The server's disk or database is gone, or the server was rebuilt | [Database lost](database-lost.md) |
+| Healthchecks.io says the **backup** check is down | [Backup failed](backup-failed.md) |

@@ -89,7 +89,7 @@ writes below the design ceiling of 65 allow a bounded retry."""
 # A split stamp can have two separate passes. Each may need its own point, country,
 # index, hourly manifest, pass manifest, journal and pointer.
 _SINGLE_STREAM_TITLE_SHARDS = 25
-_PAIRED_TITLE_SHARDS = 58
+_PAIRED_TITLE_SHARDS = 57
 
 _HOUR = timedelta(hours=1)
 _STREAMS = tuple(Stream)
