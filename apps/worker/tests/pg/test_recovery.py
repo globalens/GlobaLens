@@ -98,6 +98,7 @@ class Node:
             "GL_DATABASE_URL": self.database.dsn("worker"),
             "GL_STORE_DIR": str(self.root / "store"),
             "PATH": os.environ["PATH"],
+            "PYTHONPATH": os.environ.get("PYTHONPATH", ""),  # the same code as this process
             **more,
         }
 

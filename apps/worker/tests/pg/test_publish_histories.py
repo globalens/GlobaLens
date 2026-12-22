@@ -403,7 +403,16 @@ class Histories(RuleBasedStateMachine):
         self.insert_loaded(key)
         self.loaded.add(key)
 
+    def forget(self, key: Key) -> None:
+        """A recovery may have listed this file already. Tier 1 would lease that row and finish it;
+        here the finished row takes its place."""
+        self.env.admin.execute(
+            "delete from ingest.interval where (stream, stamp) = (%s::ingest.stream, %s)",
+            (key[0].value, key[1]),
+        )
+
     def insert_loaded(self, key: Key) -> None:
+        self.forget(key)
         stream, file = key[0], self.env.file(*key)
         self.env.admin.execute(
             """
@@ -437,6 +446,7 @@ class Histories(RuleBasedStateMachine):
         self.finished[key] = state
 
     def insert_finished(self, key: Key, state: str) -> None:
+        self.forget(key)
         self.env.admin.execute(
             "insert into ingest.interval (stream, stamp, url, state, listed_at)"
             " values (%s::ingest.stream, %s, 'https://gdelt.test/x', %s::ingest.state, %s)",
@@ -646,10 +656,6 @@ class Histories(RuleBasedStateMachine):
             state = self.finished.get(key, "loaded")
             if key in published or (key in after and after[key]["state"] == state):
                 continue
-            self.env.admin.execute(
-                "delete from ingest.interval where (stream, stamp) = (%s::ingest.stream, %s)",
-                (key[0].value, key[1]),
-            )
             if state == "loaded":
                 self.insert_loaded(key)
             else:
