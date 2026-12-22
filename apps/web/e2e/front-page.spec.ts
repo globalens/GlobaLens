@@ -29,7 +29,14 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
       !execFileSync("fc-list", [":lang=ja", "family"], {encoding:"utf8"}).trim()) {
     platformSuffix = "-linux-no-ja";
   }
-  await expect(plate).toHaveScreenshot(`synthetic-reader-${info.project.name}${platformSuffix}.png`, {
+  // Temporary: CI keeps no files, so print what its browser draws. Synthetic titles only.
+  const print = async (name:string) => {
+    if (!process.env["CI"]) return;
+    const data = (await plate.screenshot({scale:"css", animations:"disabled"})).toString("base64");
+    for (let i = 0; i * 4000 < data.length; i++) console.log(`PICTURE ${name} ${i} ${data.slice(i * 4000, (i + 1) * 4000)}`);
+  };
+  await print(`synthetic-reader-${info.project.name}${platformSuffix}.png`);
+  await expect.soft(plate).toHaveScreenshot(`synthetic-reader-${info.project.name}${platformSuffix}.png`, {
     scale: "css", animations: "disabled", threshold: 0.22, maxDiffPixelRatio: 0.013,
   });
   if (info.project.name === "phone") {
@@ -38,7 +45,8 @@ test("the synthetic newspaper fits the reader in visual and keyboard order", asy
     await more.press("Space");
     await expect(plate.getByRole("button", {name: "More map", exact: true})).toBeFocused();
     await plate.getByRole("combobox").focus();
-    await expect(plate).toHaveScreenshot(`synthetic-reader-expanded${platformSuffix}.png`, {scale:"css", animations:"disabled", threshold:0.22, maxDiffPixelRatio:0.013});
+    await print(`synthetic-reader-expanded${platformSuffix}.png`);
+    await expect.soft(plate).toHaveScreenshot(`synthetic-reader-expanded${platformSuffix}.png`, {scale:"css", animations:"disabled", threshold:0.22, maxDiffPixelRatio:0.013});
   }
   const filter = plate.getByRole("combobox", {name: "Source language"});
   await filter.focus();
