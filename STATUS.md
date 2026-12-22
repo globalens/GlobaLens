@@ -12,7 +12,7 @@ The merge ran `images.yml` for the first time. It built the server's four progra
 
 **Next, in this order:**
 
-1. **The second landing:** one pull request that joins [#130](https://github.com/globalens/GlobaLens/pull/130) (the look, with [#127](https://github.com/globalens/GlobaLens/pull/127) inside), [#132](https://github.com/globalens/GlobaLens/pull/132) (the order of the headline list), [#128](https://github.com/globalens/GlobaLens/pull/128) (before the first server), [#129](https://github.com/globalens/GlobaLens/pull/129) (right places in the search), [#131](https://github.com/globalens/GlobaLens/pull/131) (a phone's map files) and this page. In a trial, only #129 conflicted with the look, in `locality.test.ts`.
+1. **The second landing:** one pull request that joins [#130](https://github.com/globalens/GlobaLens/pull/130) (the look, with [#127](https://github.com/globalens/GlobaLens/pull/127) inside), [#132](https://github.com/globalens/GlobaLens/pull/132) (the order of the headline list), [#128](https://github.com/globalens/GlobaLens/pull/128) (before the first server), [#129](https://github.com/globalens/GlobaLens/pull/129) (right places in the search), [#131](https://github.com/globalens/GlobaLens/pull/131) (a phone's map files), [#135](https://github.com/globalens/GlobaLens/pull/135) (GitHub's tests in four parts) and this page. #129 and #132 build on #130, so take #130 first.
 2. **[#126](https://github.com/globalens/GlobaLens/pull/126), the free preview,** once the owner has done its steps and approves showing that day's headlines.
 3. **The server,** by the steps in `docs/runbooks/README.md`. Order none before #128 has merged.
 
@@ -34,14 +34,19 @@ Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would
 | 1F · English at scale | [#123](https://github.com/globalens/GlobaLens/pull/123) | Merged. ADR-0045 ends with six questions for the owner |
 | 1H · Hazard data check | [#124](https://github.com/globalens/GlobaLens/pull/124) | Merged. 19 of 27 listed crises can be measured *(research)*, if two more sources join (ADR-0046, proposed). Three letters about reuse are drafted for the owner to send |
 | 1I · Landing | [#125](https://github.com/globalens/GlobaLens/pull/125) | Merged on 22 December. The second landing is next |
-| 1K · The look | [#130](https://github.com/globalens/GlobaLens/pull/130) | Every page has one calm look and plain words. GitHub's tests pass. A separate chat reviews it as a first-time visitor |
-| 1L · One story, one row | [#127](https://github.com/globalens/GlobaLens/pull/127), [#132](https://github.com/globalens/GlobaLens/pull/132) | #127 is reviewed and part of #130. With it, one big story could fill a place's first screen, because every headline that says "in UK" came first. #132 lets at most two of every eight rows tell the same event. In review |
-| 1M · Before the first server | [#128](https://github.com/globalens/GlobaLens/pull/128) | Built. The reviews found holes in replacing a server; all are closed, and the last fixes are being read again |
-| Right places | [#129](https://github.com/globalens/GlobaLens/pull/129) | The search knows more large cities and stays silent instead of suggesting a wrong one. Waits for the owner's answer about a larger city list |
-| A phone's map files | [#131](https://github.com/globalens/GlobaLens/pull/131) | Reviewed, ready. A phone starts its decoding worker only when there is a file to decode, which also ends a random red test |
+| 1K · The look | [#130](https://github.com/globalens/GlobaLens/pull/130) | Every page has one calm look and plain words. The review found no blocker. Its fixes are under way, among them a pin that covered the city's name and map credits that the zoom buttons hid on a phone |
+| 1L · One story, one row | [#127](https://github.com/globalens/GlobaLens/pull/127), [#132](https://github.com/globalens/GlobaLens/pull/132) | #127 is reviewed and part of #130. With it, one big story could fill a place's first screen, because every headline that says "in UK" came first. #132 lets at most two of every eight rows tell the same event. The review confirms the gain and found two faults, now being fixed: unrelated Thai headlines, or a place's own name, could count as one event |
+| 1M · Before the first server | [#128](https://github.com/globalens/GlobaLens/pull/128) | Reviewed, ready. The guide gets one more paragraph about replacing a server |
+| Right places | [#129](https://github.com/globalens/GlobaLens/pull/129) | The search stays silent instead of suggesting a wrong place. On 22 December the owner approved one download, Natural Earth's larger city list (public domain). A new chat builds thousands more towns into the search from it |
+| A phone's map files | [#131](https://github.com/globalens/GlobaLens/pull/131) | Reviewed, ready. A phone starts its decoding worker only when there is a file to decode, which also ends a random red test. Two small tests are being added |
+| 1J · Faster answers | [#135](https://github.com/globalens/GlobaLens/pull/135) | Built. The browser suite runs in four parts with the same tests, so a pull request has its answer in about 12 minutes instead of about 25 *(research)*. `ci-ok` now also fails when a part is skipped |
 
 - **Random browser failures.** Five browser tests went red at random until 22 December, each for a fault that a reader could meet. `main` holds the fixes, and #131 brings one more. An older branch can still go red, so read the failing test before you run it again.
 - **Kernel files:** an independent chat read every changed line of the ledger in #109, #115, #120 and #122, then the fixes, and found it sound. It took four rules out one by one, and a test caught each. On 22 December the owner accepted this in place of their own line-by-line review. Ask again for the next change to a kernel.
+- **Small tasks after the second landing:**
+  - "Show older headlines" sorts the whole list again, so some rows disappear, and Back can return to a shorter list. Keep the rows already shown and add the older ones below.
+  - The page's first layout is slow on a slow phone.
+  - Two builds of one commit can differ in `404.html`, so `mise run web:repro` fails now and then.
 
 ### Still open from the 10 December goal
 
@@ -62,7 +67,6 @@ The reader uses the cartography it already credits. When the rendered map has no
 
 ## What needs the owner
 
-- Say whether a chat may download Natural Earth's larger city list (`ne_10m_populated_places.geojson`, 19.4 MB, public domain, from the project's GitHub). It is needed once, to build the site's own list, and the search would then find several times as many towns. #129 waits for the answer.
 - Answer the six questions at the end of ADR-0045 ([#123](https://github.com/globalens/GlobaLens/pull/123)) about English lines. They hold up track 2F, not the next landing.
 - Decide §17 question 30 of the master plan before Wave 4: Press E shows one harm at a time, and two more sources join. Track 1H has drafted three letters, to IPC, GDACS and UNHCR. Send them once the free preview is up, so that the agencies have something to look at.
 - For more reviewed English lines, use the existing pinned CPU models and private review worksheet on the next batch of eligible headlines that visitors actually see. Draft exact-title adequacy labels and ask the owner to spot-check names, numbers and meaning in languages they read. Keep failed or unreviewed pairs unpublished. This uses the existing Mac with no API fees or new service, plus review time. The private opening audit identifies which publishers need a fresh policy check before drafting.
