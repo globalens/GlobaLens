@@ -1,7 +1,8 @@
 // Other spellings of the places in the offline index: 東京, Kiev, Deutschland. City spellings come in
 // one small file for each script (gen-places.py), read when someone first types in that script.
 // Country names come from the browser, which already knows them in every language.
-import {countryCodes, foldPlace, type PlaceNames} from "../globe/places";
+// The towns and their spellings are in files of their own, so that a city is found without waiting for them.
+import {countryCodes, foldPlace, prepareNames, readTowns, type PlaceNames, type TownFile, type Towns} from "../globe/places";
 
 interface Script { letters: RegExp; file?: string; languages: string }
 const scripts: readonly Script[] = [
@@ -24,7 +25,31 @@ const everyday: Readonly<Record<string, readonly string[]>> = {
 // Foreign country names that are everyday English words: Granada in French, Sweden in French, and so on.
 const words = new Set(["grenade", "suede", "chili", "island", "swiss", "chine", "inde"]);
 
-const loaded = new Map<Script, Promise<PlaceNames>>();
+/** Read once and kept. A failed read is tried again next time. */
+function once<Key, Value>(read: (key: Key) => Promise<Value>) {
+  const loaded = new Map<Key, Promise<Value>>();
+  return (key: Key) => {
+    let value = loaded.get(key);
+    if (!value) {
+      value = read(key);
+      loaded.set(key, value);
+      value.catch(() => loaded.delete(key));
+    }
+    return value;
+  };
+}
+
+async function json(file: string): Promise<unknown> {
+  const response = await fetch("/place-names/" + file + ".json", {credentials:"omit", redirect:"error"});
+  if (!response.ok) throw new Error("Place names could not load");
+  return response.json();
+}
+
+async function rows(file: string): Promise<string[]> {
+  const list = await json(file);
+  if (!Array.isArray(list) || !list.every(row => typeof row === "string")) throw new Error("Unexpected place names");
+  return list;
+}
 
 function countries({languages, file}: Script): PlaceNames["countries"] {
   const names = new Map<string,string[]>();
@@ -42,25 +67,26 @@ function countries({languages, file}: Script): PlaceNames["countries"] {
   return names;
 }
 
-async function read(script: Script): Promise<PlaceNames> {
-  const names = {cities:[] as string[], countries:countries(script)};
-  if (!script.file) return names;
-  const response = await fetch("/place-names/" + script.file + ".json", {credentials:"omit", redirect:"error"});
-  if (!response.ok) throw new Error("Place names could not load");
-  const cities: unknown = await response.json();
-  if (!Array.isArray(cities) || !cities.every(row => typeof row === "string")) throw new Error("Unexpected place names");
-  return {...names, cities};
+const cityNames = once(async (script: Script): Promise<PlaceNames> =>
+  prepareNames({cities:script.file ? await rows(script.file) : [], countries:countries(script)}));
+const allNames = once(async (script: Script): Promise<PlaceNames> => {
+  const [known, towns] = await Promise.all([cityNames(script), script.file ? rows("towns-" + script.file) : []]);
+  return prepareNames({...known, towns});
+});
+const towns = once(async (file: string) => readTowns(await json(file) as TownFile));
+const scriptOf = (text: string) => scripts.find(({letters}) => letters.test(text));
+
+/** The other spellings of the cities and countries, for the script this text is written in. */
+export function placeNames(text: string): Promise<PlaceNames> | null {
+  const script = scriptOf(text);
+  return script ? cityNames(script) : null;
 }
 
-/** The other spellings for the script this text is written in. A failed read is tried again next time. */
-export function placeNames(text: string): Promise<PlaceNames> | null {
-  const script = scripts.find(({letters}) => letters.test(text));
-  if (!script) return null;
-  let names = loaded.get(script);
-  if (!names) {
-    names = read(script);
-    loaded.set(script, names);
-    names.catch(() => loaded.delete(script));
-  }
-  return names;
+/** The same, with the spellings of the towns. */
+export function allPlaceNames(text: string): Promise<PlaceNames> | null {
+  const script = scriptOf(text);
+  return script ? allNames(script) : null;
 }
+
+/** The towns themselves. The search box asks for them when it opens. */
+export const placeTowns = (): Promise<Towns> => towns("towns");

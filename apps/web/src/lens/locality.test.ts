@@ -98,6 +98,12 @@ test("a country name that is mostly a US state in English is no evidence for its
   expect((await localityForCap(createLensCap(31.24, 30.04, 25 / 6371)))?.country).toBeTypeOf("function");
 });
 
+test("a city that stands without a country gives no country to look for", async () => {
+  const berbera = await localityForCap(createLensCap(45.02,10.44,25/6371));
+  expect(berbera?.city("Harbour lights return in Berbera")).toBe(true);
+  expect(berbera?.country).toBeUndefined();
+});
+
 test("a country is named by its everyday names too", () => {
   const uk = localityMatcher("United Kingdom", "United Kingdom");
   for (const title of ["Violin maker held in Britain", "Violin maker held in UK on suspicion of forgery", "Rail strike ends across the U.K.",

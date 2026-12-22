@@ -1,3 +1,5 @@
+import {PICKED_PLACE, type PickedPlace} from "../globe/picked-place";
+
 // Only the return address for a worldwide result belongs to its history entry.
 // The URL remains a shareable lens, and publisher text stays out of browser history.
 export interface WorldSearchReturn {
@@ -44,10 +46,23 @@ export function dismissListPlace() {
   if (next !== current) history.replaceState(next,"");
 }
 
-export function pushPlace(next:URL, source?:WorldSearchReturn) {
-  if (next.href === location.href && !source) return;
+/** The globe has left the place that was chosen in the search. */
+export function dismissPickedPlace() {
+  const current = history.state;
+  const next = without(current,PICKED_PLACE);
+  if (next !== current) history.replaceState(next,"");
+}
+
+/** Without `picked` the view stays where it is, and so does the name of a chosen place. */
+export function pushPlace(next:URL, source?:WorldSearchReturn, picked?:PickedPlace | null) {
+  const named = (state:unknown) => picked === undefined ? state : picked
+    ? {...state as object | null,[PICKED_PLACE]:picked} : without(state,PICKED_PLACE);
+  if (next.href === location.href && !source) {
+    if (picked !== undefined) history.replaceState(named(history.state),"");
+    return;
+  }
   // The new entry starts at the top of its own list.
-  const destination = without(without(history.state,"glWorldSearch"),LIST_PLACE);
+  const destination = named(without(without(history.state,"glWorldSearch"),LIST_PLACE));
   if (source) history.replaceState({...history.state,glWorldSearch:source},"");
   history.pushState(destination,"",next);
 }

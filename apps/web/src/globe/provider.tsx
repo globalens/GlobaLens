@@ -13,7 +13,8 @@ import { useNowFeed } from "../data/use-now";
 import { dropCamera, readView, replaceView, withCamera, withLanguage } from "./view-state";
 import { nearestNewsPoint } from "./news-point";
 import type { StoryId } from "./story-point";
-import {pushPlace, type WorldSearchReturn} from "../reader/world-history";
+import {pickedPlace, staysAt, type PickedPlace} from "./picked-place";
+import {dismissPickedPlace, pushPlace, type WorldSearchReturn} from "../reader/world-history";
 import {storyCollectionHour, writeEdition} from "../reader/edition";
 import {selectTopic} from "../reader/use-topic";
 import {storyId as sharedStory, withReaderState} from "../reader/share";
@@ -65,7 +66,9 @@ export interface GlobeStageApi {
   view: { lon: number; lat: number };
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
-  goToPlace(longitude: number, latitude: number, story?: StoryId, source?:WorldSearchReturn): void;
+  /** `name` is what the search called the place. The page keeps it until the globe moves away. */
+  goToPlace(longitude: number, latitude: number, to?: {name?: string | undefined; story?: StoryId; source?: WorldSearchReturn}): void;
+  picked: string | null;
   /** The view, language and hour a first visit opens with. */
   goHome(): void;
   requestedStory: StoryRequest | null;
@@ -136,6 +139,14 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const map = useRef<ReturnType<typeof mountMap> | null>(null);
   const lastSettled = useRef<CameraSample | null>(null);
   const [detent, setDrawer] = useState<Detent>("peek");
+  // The place chosen in the search, and the last view that still counts as being there.
+  const chosen = useRef<{place: PickedPlace; view: {longitude:number; latitude:number; radiusKm:number}} | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const choose = useCallback((place: PickedPlace | null, center: readonly [number, number] | null, radiusKm: number | null) => {
+    const view = center && radiusKm !== null ? {longitude:center[0], latitude:center[1], radiusKm} : null;
+    chosen.current = place && view && staysAt(place, view, view) ? {place, view} : null;
+    setPicked(chosen.current?.place.name ?? null);
+  }, []);
   const drawerRevision = useRef(0);
   const setDetent = useCallback((next: Detent) => {
     drawerRevision.current++;
@@ -163,6 +174,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       requestStory(story ? {id:story, keepCamera:view.radiusKm !== null} : null);
       setShared(view.center);
       setSharedRadiusKm(view.radiusKm);
+      choose(pickedPlace(history.state), view.center, view.radiusKm);
       const drawer = url.searchParams.get("drawer");
       setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
     };
@@ -170,6 +182,8 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     const navigate = () => {
       dropCamera();
       forgetPress(document);
+      // The map answers at once with the new view, which must not count as leaving the old place.
+      chosen.current = null;
       // Clear the outgoing pin and apply the camera before requesting the destination story.
       map.current?.restoreHistory();
       setNavigationRevision(revision => revision + 1);
@@ -177,7 +191,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [setDetent]);
+  }, [setDetent, choose]);
   const feed = useNowFeed();
   const now = feed.data.phase === "ready" ? feed.data.now : feed.data.phase === "failed" ? feed.data.lastGood : null;
   const coverage = useCoverage(now);
@@ -214,7 +228,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     setPinOrigin(origin => story && origin?.id.iv === story.iv && origin.id.key === story.key ? origin : null);
   }, []);
   const {selectEdition} = coverage;
-  const goToPlace = useCallback((longitude: number, latitude: number, story?:StoryId, source?:WorldSearchReturn) => {
+  const goToPlace = useCallback((longitude: number, latitude: number, {name, story, source}: Parameters<GlobeStageApi["goToPlace"]>[2] = {}) => {
     // A place search is a new destination. Preserve the outgoing view before clearing its
     // topic or changing editions. Ordinary camera movement continues to replace this entry.
     replaceView(url => withReaderState(url, detent, pickedStory ?? requestedStory?.id ?? null));
@@ -231,7 +245,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       withLanguage(next, null);
       writeEdition(next, edition);
     }
-    pushPlace(next, source);
+    const place = name ? {name, longitude, latitude} : null;
+    pushPlace(next, source, place);
+    choose(place, [longitude, latitude], SEARCH_RADIUS_KM);
 
     selectTopic("");
     if (edition) { setLanguage(null); selectEdition(edition, false); }
@@ -240,10 +256,10 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     setShared([longitude, latitude]);
     setSharedRadiusKm(SEARCH_RADIUS_KM);
     map.current?.goToPlace();
-  }, [detent, pickedStory, requestedStory, selectEdition]);
+  }, [detent, pickedStory, requestedStory, selectEdition, choose]);
   const goHome = useCallback(() => {
     replaceView(url => withReaderState(url, detent, pickedStory ?? requestedStory?.id ?? null));
-    pushPlace(new URL("/", location.href));
+    pushPlace(new URL("/", location.href), undefined, null);
     // Everything that Back and Forward restore from the address now starts afresh from the bare one.
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, [detent, pickedStory, requestedStory]);
@@ -297,6 +313,13 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     if (!moving) {
       lastSettled.current = next;
       setSettled(changed);
+      const at = chosen.current;
+      if (at && staysAt(at.place, at.view, next)) at.view = next;
+      else if (at) {
+        chosen.current = null;
+        setPicked(null);
+        dismissPickedPlace();
+      }
     }
   }, []);
 
@@ -305,9 +328,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, flying, setFlying, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
-    [topicPage, lon, opening, attachMap, goToPlace, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
+    [topicPage, lon, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (

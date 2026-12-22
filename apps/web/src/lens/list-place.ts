@@ -13,15 +13,30 @@ export interface ListPlace {
   rows: number;
   /** The language, topic and hours the place belongs to. */
   view: string;
+  /** The part of the world it belongs to, as the address gave it. */
+  area: string;
   drawer: Detent;
 }
 const DRAWERS = ["peek","half","full"];
 
-export function savedPlace(state: unknown, view: string): ListPlace | null {
+/** The centre and the radius of the Lens in an address. */
+export function areaOf(search: string): string {
+  const address = new URLSearchParams(search);
+  return (address.get("ll") ?? "") + "/" + (address.get("r") ?? "");
+}
+/** An address without a radius gets one when the layout changes, so a missing one says nothing. The
+ * map itself is exact to a few metres. */
+function sameArea(a: string, b: string): boolean {
+  const [center, radius] = a.split("/"), [otherCenter, otherRadius] = b.split("/");
+  return center === otherCenter && (!radius || !otherRadius || Math.abs(Number(radius) - Number(otherRadius)) <= 0.01);
+}
+
+export function savedPlace(state: unknown, view: string, area: string): ListPlace | null {
   if (!state || typeof state !== "object" || !(LIST_PLACE in state)) return null;
   const place = state[LIST_PLACE] as Partial<ListPlace> | null;
   return place && typeof place.story === "string" && /^\d{1,10}\.\d{1,10}$/.test(place.story) &&
     typeof place.top === "number" && Number.isFinite(place.top) && typeof place.rows === "number" && place.view === view &&
+    typeof place.area === "string" && sameArea(place.area, area) &&
     typeof place.drawer === "string" && DRAWERS.includes(place.drawer) ? place as ListPlace : null;
 }
 
@@ -50,13 +65,13 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
   const returning = useRef<ListPlace | null>(null);
   const latest = useRef({rows, view, detent, more});
   latest.current = {rows, view, detent, more};
-  const save = useRef<(() => void) | null>(null);
+  const save = useRef<{now(): void; soon(): void} | null>(null);
 
   useLayoutEffect(() => {
     if (view === null) return;
     // A click on the still globe, made before this list was there, is newer than the saved place.
     if (pressedGround(document)) dismissListPlace();
-    const place = savedPlace(history.state, view);
+    const place = savedPlace(history.state, view, areaOf(location.search));
     // From here on, the reader decides where the list is, and the browser keeps it there.
     const end = () => {
       returning.current = null;
@@ -87,14 +102,17 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
         return;
       }
       const next: ListPlace = {story:row.iv + "." + row.key, top:Math.round(top - line), rows:items.length,
-        view, drawer:latest.current.detent};
+        view, area:areaOf(location.search), drawer:latest.current.detent};
       history.replaceState({...history.state as object | null, [LIST_PLACE]:next}, "");
     };
-    save.current = write;
-    const scrolled = ({target}: Event) => {
-      if (!(target instanceof Element) || !list.current || !target.contains(list.current)) return;
+    const soon = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(write, SAVE_MS);
+    };
+    save.current = {now:write, soon};
+    const scrolled = ({target}: Event) => {
+      if (!(target instanceof Element) || !list.current || !target.contains(list.current)) return;
+      soon();
     };
     // A link may leave this page before the timer runs.
     const leaving = () => { if (timer !== undefined) write(); };
@@ -117,7 +135,10 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
   }, [section, list, view, setDetent]);
 
   // The drawer is part of the place.
-  useEffect(() => { if (view !== null && savedPlace(history.state, view)) save.current?.(); }, [detent, view]);
+  useEffect(() => { if (view !== null && savedPlace(history.state, view, areaOf(location.search))) save.current?.now(); }, [detent, view]);
+
+  // Other headlines under the same scroll position, as after a click on the globe, are another place.
+  useEffect(() => { save.current?.soon(); }, [rows]);
 
   // The list can arrive in parts, and its rows can change height as fonts and the map load.
   // The place is found again after each change, until the reader moves the list.

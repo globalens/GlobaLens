@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
 import { fromWater, viewName } from "../globe/geographic-name";
+import { headingName } from "../globe/picked-place";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
@@ -51,7 +52,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const gripStart = useRef<{x:number; y:number} | null>(null);
   const wasSwipe = useRef(false);
@@ -122,7 +123,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
   }, [mapPlace, nameLon, nameLat]);
-  const placeName = mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
+  const placeName = (picked && headingName(picked)) || mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
     ? fallbackPlace.name : null);
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
@@ -175,8 +176,8 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
   // The city large, its country beside or below it. The heading still reads as one name.
   const [town = "", ...country] = placeName?.split(", ") ?? [];
-  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm;
-  const water = fromWater(placeName);
+  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
+  const water = picked ? null : fromWater(placeName);
   // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
   const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
     : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : strings.panel.reach.replace("{radius}", readableKm(reachKm));

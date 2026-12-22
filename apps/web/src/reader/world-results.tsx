@@ -69,8 +69,8 @@ export function WorldResults({root,query,input,position,done}:{
     const dialog = button.closest("dialog");
     const open = [...(dialog?.querySelectorAll("details[open][data-world-group]") ?? [])]
       .map(details => details.getAttribute("data-world-group") ?? "");
-    goToPlace(row.longitude,row.latitude,{iv:row.iv,key:row.key},
-      {query:input,story:story(row),edition,top:dialog?.scrollTop ?? 0,open});
+    goToPlace(row.longitude,row.latitude,{story:{iv:row.iv,key:row.key},
+      source:{query:input,story:story(row),edition,top:dialog?.scrollTop ?? 0,open}});
     done();
   }
   function headline(row:WorldHit) {

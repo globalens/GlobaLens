@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
-import { distanceKm, nearestCity, nearestPlace, searchPlaces, zoneAnchor, nearbyCity } from "./places";
+import { distanceKm, nearestCity, nearestPlace, readTowns, searchPlaces, zoneAnchor, nearbyCity, type TownFile } from "./places";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 import index from "./place-index.json";
+import townFile from "../../public/place-names/towns.json";
 
 test("place search accepts accents, city and country names, and excludes blank queries", () => {
   expect(searchPlaces(" ")).toEqual([]);
@@ -47,7 +48,12 @@ test("coordinates identify both hemispheres for points outside the city catalogu
   expect(formatCoordinates(-45.123, -144.567)).toBe("45.12° S 144.57° W");
 });
 
-const read = (script: string) => JSON.parse(readFileSync(new URL("../../public/place-names/" + script + ".json", import.meta.url), "utf8")) as string[];
+const files = new Map<string, string[]>();
+const read = (script: string) => {
+  const rows = files.get(script) ?? JSON.parse(readFileSync(new URL("../../public/place-names/" + script + ".json", import.meta.url), "utf8")) as string[];
+  files.set(script, rows);
+  return rows;
+};
 const scripts = ["arabic", "bengali", "cyrillic", "devanagari", "greek", "han", "hangul", "hebrew", "latin"];
 
 test("words that are not a place name never answer as one", () => {
@@ -57,7 +63,7 @@ test("words that are not a place name never answer as one", () => {
   }
   expect(searchPlaces("oil", names)).toEqual([]);
   expect(searchPlaces("ai", names).map(place => place.name).join()).not.toContain("Taiwan");
-  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India"]);
+  expect(searchPlaces("war", names).map(place => place.name)).toEqual(["Warsaw, Poland", "Warri, Nigeria", "Varanasi, India", "Varna, Bulgaria"]);
 });
 
 test("a small place whose name is an everyday word is listed, but Enter does not go there", () => {
@@ -90,13 +96,57 @@ test("a slip of one letter offers the nearest place, and a short or distant word
   const names = {cities:read("latin"), countries:new Map<string,string[]>()};
   for (const [typed, name] of [["Berln","Berlin, Germany"], ["Pariss","Paris, France"], ["Lodnon","London, United Kingdom"], ["Germny","Germany"]] as const) {
     expect(searchPlaces(typed, names), typed).toEqual([]);
-    expect(nearestPlace(typed, names)?.name, typed).toBe(name);
+    expect(nearestPlace(typed)?.name, typed).toBe(name);
   }
-  for (const word of ["oik", "tariffs", "Lnodno"]) expect(nearestPlace(word, names), word).toBeNull();
+  for (const word of ["oik", "tariffs", "Lnodno"]) expect(nearestPlace(word), word).toBeNull();
+});
+
+test("a real place that is not in the list gets no other place offered", () => {
+  // Each is one letter from a listed place, or from its name in another language.
+  for (const word of ["Taos", "Davos", "Okhla", "Nile", "Shap", "Hubei", "Rampur", "Greene", "Hainan", "Samaria",
+    "Charlestown", "Montpelier", "Rayleigh", "Chiang Rai", "Zhangjiang"]) expect(nearestPlace(word), word).toBeNull();
+  // One letter from Niger is a slur, so that country is never offered.
+  expect(nearestPlace("Nigerr")?.name).not.toBe("Niger");
+});
+
+test("a city carries the country that GDELT gives it, so that the heading and the headlines agree", () => {
+  for (const [longitude, latitude, name] of [[33.46,44.6,"Sevastopol, Ukraine"], [34.17,44.5,"Yalta, Ukraine"], [36.47,45.36,"Kerch, Ukraine"],
+    [-13.2,27.15,"Laayoune, Western Sahara"], [44.07,9.56,"Hargeisa, Somalia"], [35.21,31.78,"Jerusalem, Israel"],
+    // The one exception to the rule: Palestinian cities say Palestine, as the United Nations lists them.
+    [34.45,31.5,"Gaza City, Palestine"], [35.1,31.53,"Hebron, Palestine"],
+    // GDELT names no place at these two, so they stand alone.
+    [45.02,10.44,"Berbera"], [-9.65,26.12,"Bir Lehlou"],
+    // Natural Earth says Senegal and France.
+    [-13.5,16.15,"Kaédi, Mauritania"], [55.45,-20.88,"Saint-Denis, Réunion"]] as const) {
+    expect(nearbyCity(longitude,latitude)?.name).toBe(name);
+  }
+  expect(searchPlaces("Berbera")).toEqual([expect.objectContaining({name:"Berbera", exact:true})]);
+  expect(searchPlaces("Sevastopol, Russia")).toEqual([]);
+});
+
+test("large cities and places in the news that Natural Earth's list lacks are found", () => {
+  const latin = {cities:read("latin"), countries:new Map<string,string[]>()};
+  for (const [typed, name, longitude, latitude] of [["Cologne","Cologne, Germany",6.96,50.94], ["Köln","Cologne, Germany",6.96,50.94],
+    ["Giza","Giza, Egypt",31.21,30.01], ["Haifa","Haifa, Israel",35,32.82], ["Luhansk","Luhansk, Ukraine",39.3,48.57], ["Lugansk","Luhansk, Ukraine",39.3,48.57],
+    ["Jenin","Jenin, Palestine",35.3,32.46], ["Liverpool","Liverpool, United Kingdom",-2.99,53.41], ["Yokohama","Yokohama, Japan",139.64,35.44],
+    ["Rafah","Rafah, Palestine",34.25,31.29], ["Lodz","Łódź, Poland",19.46,51.76]] as const) {
+    const [first] = searchPlaces(typed, latin);
+    expect(first, typed).toMatchObject({name, exact:true});
+    expect(Math.abs((first?.longitude ?? 0) - longitude), typed).toBeLessThan(0.1);
+    expect(Math.abs((first?.latitude ?? 0) - latitude), typed).toBeLessThan(0.1);
+  }
+  for (const [script, typed, name] of [["hebrew","חיפה","Haifa, Israel"], ["arabic","رفح","Rafah, Palestine"], ["cyrillic","Луганськ","Luhansk, Ukraine"], ["han","横浜","Yokohama, Japan"]] as const) {
+    expect(searchPlaces(typed, {cities:read(script), countries:new Map<string,string[]>()})[0], typed).toMatchObject({name, exact:true});
+  }
+  for (const word of ["nice", "mobile", "van", "split", "cork", "flint", "providence"]) {
+    expect(searchPlaces(word)[0], word).toMatchObject({exact:false});
+    expect(searchPlaces(word)[0]?.name.toLowerCase(), word).toMatch(new RegExp("^" + word + ", "));
+  }
 });
 
 test("two cities with one name in one country show their province", () => {
-  expect(searchPlaces("suzhou").map(place => place.name)).toEqual(["Suzhou, Anhui, China", "Suzhou, Jiangsu, China"]);
+  // The larger one, in Jiangsu, comes first.
+  expect(searchPlaces("suzhou").map(place => place.name)).toEqual(["Suzhou, Jiangsu, China", "Suzhou, Anhui, China"]);
   expect(searchPlaces("niamey").map(place => place.name)).toEqual(["Niamey, Niger"]);
   expect(searchPlaces("maradi")[0]?.name).toBe("Maradi, Niger");
 });
@@ -139,7 +189,7 @@ test("a country can follow the city, and its own names lead to it", () => {
 test("each script's file has one row per city and stays small", () => {
   for (const script of scripts) {
     expect(read(script), script).toHaveLength(index.name.length);
-    expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(24_000);
+    expect(gzipSync(JSON.stringify(read(script))).length, script).toBeLessThan(28_000);
   }
 });
 
@@ -149,4 +199,77 @@ test("every point on the map has a nearest city and the distance to it", () => {
   expect(nearestCity(-130.08, -25.07).km).toBeGreaterThan(1000);
   expect(distanceKm(0, 0, 180, 0)).toBeCloseTo(Math.PI * 6371, 0);
   expect(distanceKm(179.5, 0, -179.5, 0)).toBeCloseTo(111.2, 0);
+});
+
+const towns = readTowns(townFile as TownFile);
+const everyName = (script: string) => ({cities:read(script), towns:read("towns-" + script), countries:new Map<string,string[]>()});
+
+test("the search finds towns that name no area", () => {
+  for (const [typed, name, longitude, latitude] of [["Reading","Reading, United Kingdom",-0.98,51.47], ["Key West","Key West, United States",-81.78,24.56],
+    ["Bergamo","Bergamo, Italy",9.67,45.7], ["Chiang Rai","Chiang Rai, Thailand",99.83,19.91], ["Los Alamos","Los Alamos, United States",-106.3,35.89]] as const) {
+    expect(searchPlaces(typed), typed).toEqual([]);
+    const [first] = searchPlaces(typed, null, towns);
+    expect(first?.name, typed).toBe(name);
+    expect(distanceKm(first?.longitude ?? 0, first?.latitude ?? 0, longitude, latitude), typed).toBeLessThan(10);
+  }
+  // The headings are made from the cities alone.
+  expect(nearbyCity(-81.78,24.56)).toBeNull();
+});
+
+test("a name that a city and a town share goes to the city", () => {
+  for (const [typed, name] of [["London","London, United Kingdom"], ["Paris","Paris, France"], ["Cambridge","Cambridge, United Kingdom"], ["Birmingham","Birmingham, United Kingdom"],
+    ["San José","San Jose, United States"], ["Santiago","Santiago, Chile"], ["Hyderabad","Hyderabad, India"], ["York","York, United Kingdom"]] as const) {
+    expect(searchPlaces(typed, everyName("latin"), towns)[0], typed).toMatchObject({name, exact:true});
+  }
+});
+
+test("places with one name show their state or province, and it can be typed", () => {
+  const names = searchPlaces("Springfield", null, towns).map(place => place.name);
+  expect(names[0]).toBe("Springfield, Illinois, United States");
+  expect(names).toEqual(expect.arrayContaining(["Springfield, Massachusetts, United States", "Springfield, Missouri, United States"]));
+  expect(new Set(names).size).toBe(names.length);
+  for (const typed of ["Portland, Maine", "Portland Maine", "Portland, Maine, United States of America"]) {
+    expect(searchPlaces(typed, null, towns)[0], typed).toMatchObject({name:"Portland, Maine, United States", exact:true});
+  }
+  expect(searchPlaces("Key West", null, towns)[0]?.name).toBe("Key West, United States");
+});
+
+test("no two places in the list look the same", () => {
+  const shown = towns.rows.map(([name, country, , , , , area]) => [name, area, country].join("|"));
+  expect(shown.filter((name, i) => shown.indexOf(name) !== i)).toEqual([]);
+});
+
+test("a town whose name is a word is listed, but Enter does not go there", () => {
+  for (const word of ["reading", "price", "independence", "marathon", "hail", "progress"]) {
+    const [first] = searchPlaces(word, everyName("latin"), towns);
+    expect(first, word).toMatchObject({exact:false});
+    expect(first?.name.toLowerCase(), word).toMatch(new RegExp("^" + word + ", "));
+  }
+  for (const word of ["strike", "flood", "come", "save", "human", "war", "oil", "fire", "vote"]) {
+    expect(searchPlaces(word, everyName("latin"), towns).filter(place => place.exact), word).toEqual([]);
+  }
+  // With its country it is no word.
+  expect(searchPlaces("Reading, United Kingdom", null, towns)[0]).toMatchObject({name:"Reading, United Kingdom", exact:true});
+});
+
+test("a town answers to its native spelling, and carries GDELT's country", () => {
+  for (const [script, typed, name] of [["greek","Καβάλα","Kavala, Greece"], ["cyrillic","Ковель","Kovel, Ukraine"], ["hangul","여수","Yeosu, South Korea"]] as const) {
+    expect(searchPlaces(typed, everyName(script), towns)[0], typed).toMatchObject({name, exact:true});
+  }
+  // Natural Earth puts Saint-Louis in Mauritania and Mandera in Somalia, and Yevpatoria in Russia.
+  for (const [typed, name] of [["Saint-Louis, Senegal","Saint-Louis, Senegal"], ["Mandera","Mandera, Kenya"], ["Yevpatoria","Yevpatoria, Ukraine"]] as const) {
+    expect(searchPlaces(typed, null, towns)[0], typed).toMatchObject({name, exact:true});
+  }
+});
+
+test("the towns' files have one row per town and stay small", () => {
+  for (const column of ["country","area","longitude","latitude"] as const) expect(townFile[column], column).toHaveLength(townFile.name.length);
+  expect(townFile.cityAreas).toHaveLength(index.name.length);
+  expect(gzipSync(JSON.stringify(townFile)).length).toBeLessThan(110_000);
+  for (const script of scripts) {
+    expect(read("towns-" + script), script).toHaveLength(townFile.name.length);
+    expect(gzipSync(JSON.stringify(read("towns-" + script))).length, script).toBeLessThan(100_000);
+    // places.ts joins each list with semicolons to fold it at once.
+    expect([...read(script), ...read("towns-" + script)].filter(row => row.includes(";")), script).toEqual([]);
+  }
 });
