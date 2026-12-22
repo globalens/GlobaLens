@@ -53,6 +53,7 @@ stateDiagram-v2
   fetched --> listed: release, when the size or MD5 differs
   listed --> gap: to_gap, when it still fails 7 days after it was listed
   verified --> dead: to_dead, when it cannot be opened or over 10% of its lines fail
+  verified --> loaded: to_aside, when it was checked and cannot be finished now. Set aside
   loaded --> published: publish.commit, by the newest pass, after its now.json
 ```
 
@@ -62,13 +63,15 @@ published` is the publisher's (`publish.py`, below), and nothing moves a row out
 
 A `loaded` or `published` row can also be **set aside** (`aside_at` is not null; a check constraint
 allows it in those two states only). That is a mark beside the state, not a state: the row goes on
-from where it was when the mark is cleared.
+from where it was when the mark is cleared. A pass sets it on a file whose lake files are damaged, and
+tier 1 on a file whose lake files it cannot make. Only the second kind has no `parquet_key`.
 
 | Transition | Done first, outside the database | Written by the commit |
 |---|---|---|
 | `listed → fetched` | The zip is PUT under the MD5 of its own bytes | `raw_key`; the lease runs 5 more minutes |
 | `fetched → verified` | The stored bytes have the listed size and MD5 | The lease runs 5 more minutes |
 | `verified → loaded` | Both lake files are PUT | `parquet_key`, `rows`, `loaded_at`; the token is cleared |
+| `verified → loaded`, set aside | Nothing | `loaded_at`, `aside_at`, `aside_reason`, the repair's count at 0; the token is cleared. `parquet_key` and `rows` stay empty |
 | `listed → listed`, `fetched → listed` | Nothing | `next_attempt_at`, `last_error`; `raw_key` and the token are cleared |
 | `listed → gap` | Nothing | `last_error`, and one `ingest.known_gap` row in the same transaction; the token is cleared |
 | `verified → dead` | Nothing (the zip stays where it is) | `last_error`; the token is cleared |
@@ -97,8 +100,10 @@ on conflict (stream, stamp) do update
    and excluded.md5 is not null
 ```
 
-This is the only write to an existing row of tier 1 that names no token. It is safe because it
-applies only where there is no token to name:
+While the services run, this is the only write to an existing row of tier 1 that names no token. (The
+other is `journal.replay`, which rebuilds a lost ledger. It rewrites rows in any state, tokens
+included, in the recovery's one transaction. A worker that still held a lease then finds its token
+gone.) This one is safe because it applies only where there is no token to name:
 
 - **A listing never changes under a lease.** A worker checks its download against the size and
   MD5 its lease returned. While its token is in the row, this statement changes nothing, and that
@@ -159,8 +164,8 @@ holder can change nothing, whenever it wakes.
    and state = %(from)s               -- the expected state
 ```
 
-`_commit` puts one of six `set` clauses in front of it and returns whether exactly one row
-changed. The six are the transitions of the table above. `False` means the row was not touched:
+`_commit` puts one of seven `set` clauses in front of it and returns whether exactly one row
+changed. The seven are the transitions of the table above. `False` means the row was not touched:
 either a newer lease exists, or the step had already been committed. The worker stops and does
 not look for the reason. If its commit had landed after all, the row has moved on; if not, the
 lease runs out and another worker repeats the step. Both are safe.
@@ -187,8 +192,10 @@ of such rows; nothing merges them, because that would be a write that depends on
   were read. A file that was cut short, swapped or emptied is caught by its name, before Parquet
   gets to misread it.
 - **A second name for the same content.** `lake_keys(…, copy=n)` puts `copy{n}-` before the hash.
-  Only a repair asks for it, when the usual name holds a damaged object. `holds` reads the hash at
-  the end, so it proves a copy the same way.
+  `free_keys` picks the name, for tier 1 and for a repair: the first of eight where each of the two
+  objects is absent or already right. It depends only on what the store holds, so a worker that starts
+  again after a crash comes to the same name. `holds` reads the hash at the end, so it proves a copy
+  the same way.
 
 ## `backoff.py`
 
@@ -202,12 +209,17 @@ is cleared and `next_attempt_at` is set, so nothing sleeps while holding a lease
 `walk` takes a lease and starts from whatever state the row is in. That is how a crash is
 resumed: from the last commit, not from the start.
 
-1. **`listed`.** Download the zip. PUT it under its own MD5. Commit `fetched`.
+1. **`listed`.** Download the zip. PUT it under its own MD5, unless an object is there already. The
+   store refuses to replace a damaged one, on every try, and the walk does not need it replaced: it
+   has the bytes. Commit `fetched`.
 2. **`fetched`.** If this walk did not download the zip itself, read it back from the store.
    Compare its size and MD5 with the listing. Equal: commit `verified`. Not equal, or not in
    the store: release to `listed` with backoff.
-3. **`verified`.** Unzip and parse (`gdelt.parse_gkg`). Build the two Parquet files. PUT
-   display, PUT facts. Commit `loaded`.
+3. **`verified`.** If this walk did not check the zip itself, read it back and check it again: the
+   store may have lost or damaged it since. If it did, download it again. If that fails, or GDELT now
+   serves other bytes, `to_aside`. Then unzip and parse (`gdelt.parse_gkg`), build the two Parquet
+   files, take a free name (`keys.free_keys`), PUT display, PUT facts. Commit `loaded`. With no free
+   name left, `to_aside`.
 
 Inside each step the order is always **effect, then commit**. The row never names an object
 that was not written; an object can exist that no row names, which is harmless.
@@ -233,8 +245,9 @@ What happens when something goes wrong (§7.6 of the design note, as built):
 | More than 10% of the non-blank lines fail the 27-column contract | `to_dead`, as above |
 | 10% or fewer fail | The failing lines are left out and counted; the rest is loaded |
 | A commit returns `False` | The walk ends with `FENCED` |
-| The row is `verified` and its zip is not in the store | `MissingObject` is raised. The row stays; the lease runs out; someone has to look |
-| Anything else raises | The same: the worker logs it, and the lease runs out |
+| The row is `verified`, and its zip is lost or damaged in the store | Downloaded again. If that fails, `to_aside`: `loaded` and set aside, and `aside.py` goes on with waits up to 6 hours |
+| A damaged object has the name of a lake file | The good files get a second name. After eight damaged names, `to_aside` |
+| Anything else raises | The worker logs it, the row stays, and the lease runs out |
 
 **Broken lines.** Decided by the owner on 20 November 2026: quarantine and count the lines that
 fail the contract, load the rest, and park a file only when it cannot be opened or more than 10%
@@ -253,7 +266,8 @@ each has a test. They are listed so that the review can disagree with them.
    7 days without a listing it becomes a gap.
 3. On the last try of an overdue file, a download that does not match its listing is not stored.
 4. A `fetched` row whose zip is not in the store is treated as a mismatch.
-5. A `verified` row whose zip is not in the store raises, and is not repaired.
+5. A `verified` row whose zip is lost or damaged is downloaded again, and set aside if that fails. It
+   does not go back to `listed`: its listing was right, and after 7 days it would become a gap.
 6. `known_gap` gets one row per file.
 7. The alarm for a `dead` file is a log line until the deploy task gives it somewhere to go.
 8. `overdue` is the file's age since it was listed, not a count of tries. A file listed 7 days
@@ -384,8 +398,8 @@ number. Both statements of its commit end in `PUBLISH_WHERE`:
 ```
 
 A pass whose number is no longer the largest changes 0 rows, exactly as a stale lease token
-does, and for the same reason: the check and the write are one statement. `CLAUDE.md`'s ledger
-rule says this in one clause.
+does, and for the same reason: the check and the write are one statement. The ledger rule in
+`AGENTS.md` says this in one clause.
 
 One difference from tier 1 needs a second lock. Tier 1's check is on the row it writes: if
 another transaction changes that row first, PostgreSQL waits for it and evaluates the `where`
@@ -483,10 +497,8 @@ to the same keys, and a crashed pass's objects are garbage, not corruption.
 3. **Rebuild and PUT**, display first. Parsing and Parquet are deterministic, so the same release
    makes the same bytes. No object under `lake/` is ever replaced: the store refuses other bytes
    under a name it has (`store.write_once`), and the bucket lock planned for `lake/facts/` would
-   too. So `_free_keys` takes the first name where each of the two objects is absent or already
-   right: the usual one if the file was lost, `copy1`, `copy2` and so on if it was damaged. The
-   choice depends only on the store, so a repair that starts again after a crash comes to the same
-   name. The commit stores that key. A damaged object stays where it is, and no row names it.
+   too. So `keys.free_keys` picks the name: the usual one if the file was lost, `copy1`, `copy2` and
+   so on if it was damaged. The commit stores that key. A damaged object stays where it is, and no row names it.
 4. **Read back**, with the same check and the same reader as the publisher's. Without this step a
    file that no release can read would go aside and come back for ever, and each round would cost a
    pass.
@@ -495,6 +507,9 @@ to the same keys, and a crashed pass's objects are garbage, not corruption.
 
 A repair never touches `state`, `seq` or `published_at`. A published interval that was away for a
 while is still published once, under its first number.
+
+A file that tier 1 set aside takes the same path. It has no lake files, so step 3 makes its first ones.
+It counts towards `ASIDE_LIMIT` like any other.
 
 | Dies | What is left | Next |
 |---|---|---|
@@ -529,6 +544,11 @@ never numbered? If so, it lost something. After a backup is loaded the question 
 pass that it has not finished? A backup made between `now.json` and the commit holds the pass's number
 and not its rows. Asking `behind` there would skip the journal, and those rows would be published a
 second time under another number.
+
+**`agree`** is for the case with nothing to replay, when the backup already finished the pass that
+`now.json` names. No chain is followed then, so nothing else would notice a backup of another history
+with the same numbers. It compares that pass's manifest with the pointer's. A backup that is newer than
+the pointer has that pass too, and is held to the same check.
 
 **`relist`** then lists the holes, after a backup with nothing to replay too: every quarter hour
 between the oldest and the newest known file of a stream that has no row and is not a known gap. The poller asks for stamps after the newest it knows, so
@@ -619,7 +639,7 @@ the next pass.
 |---|---|
 | `apps/worker/tests/unit/` | No database, no network; part of `mise run check`. Stamps and file names, the listing parsers, what one poll enqueues, the backoff schedule, the keys, the broken-lines rule and the zip checks, the folder store, and that the same rows give the same Parquet bytes |
 | `tests/pg/test_fence.py` | Each statement against PostgreSQL 18: two connections never lease the same row (also eight at once); a stale token or a wrong state changes 0 rows, for every commit; release with backoff; gap after 7 days with its `known_gap` row |
-| `tests/pg/test_tier1.py` | Whole walks: no faults, 404, mismatch, a death at each point, a pause past the lease at each point, gap, broken lines, dead |
+| `tests/pg/test_tier1.py` | Whole walks: no faults, 404, mismatch, a death at each point, a pause past the lease at each point, gap, broken lines, dead; a stored zip or lake file that the store lost or damaged, with and without GDELT to ask again |
 | `tests/pg/test_poller.py` | The poller against the database, with GDELT as a dict |
 | `tests/pg/test_histories.py` | The property test, below |
 | `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
@@ -645,7 +665,11 @@ every step, and again once a clean worker has finished everything a week later, 
    round: a commit with the current token and the expected state is never rejected.
 4. The store holds what one worker with no faults would have written, key for key and byte for
    byte, plus at most the downloads that differed from their listing, each under its own MD5.
-   No key is ever written twice with different bytes.
+   No key is ever written twice with different bytes. What the store itself harmed is excused.
+5. The store may lose or damage any object of an unfinished file, and GDELT may stop serving the file
+   until the end. It still ends as in 1, with lake files that prove their name, and nothing stays
+   aside. One exception: a broken file that was set aside before anyone had parsed it stays aside,
+   and its reason says that its lines fail.
 
 It also checks that every lease went to the newest row that was ready.
 

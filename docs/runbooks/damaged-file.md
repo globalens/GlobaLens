@@ -8,7 +8,7 @@ rebuilds it by itself, normally within a minute
 ## What you see
 
 - **`/stats`** has two counts: *Damaged files left out now* and *Damaged files repaired in seven
-  days*.
+  days*. A file is counted too if its zip was lost before it was ever loaded.
 - **The `feed` check** goes down and comes back up five minutes later. That is on purpose: the
   message is sent once per file, and only for a file that is still not repaired after an hour. After
   a restart of the publisher it is sent again. The message names the stream, the quarter hour and
@@ -23,7 +23,7 @@ objects: look at Cloudflare's status page and at the R2 bucket's lifecycle rules
 
 | The reason says | Do |
 |---|---|
-| `download failed` | Nothing yet. The stored zip is gone and GDELT does not answer for this file. It is tried again, at most 6 hours apart |
+| `download failed` | Nothing yet. The stored zip is gone or damaged and GDELT does not answer for this file. It is tried again, at most 6 hours apart |
 | `differ from the listing` | The same. GDELT now serves other bytes than it listed |
 | `rebuilt, but …` | The store does not keep what is written. Check Cloudflare's status page, then the lifecycle rules on `lake/` |
 | `every name …` | The store returned damaged bytes for eight names in a row. Treat it as the row above |

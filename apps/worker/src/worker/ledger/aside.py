@@ -2,12 +2,15 @@
 
 The publisher reads the lake files of every interval it shows. When one is missing or damaged it
 marks the row and goes on without it (`publish.set_aside`). The row keeps its state: `loaded`
-waits to be published, `published` stays published. Here a worker takes the marked row under a
-lease, builds the lake files again from the stored zip, or from GDELT's if that is gone too,
-checks that they can be read, and clears the mark. The publisher's next pass shows it again.
+waits to be published, `published` stays published. Tier 1 marks a file too, when its stored zip
+was lost after it was checked and it cannot be downloaded again (`fence.to_aside`). Here a worker
+takes the marked row under a lease, builds the lake files again from the stored zip, or from
+GDELT's if that is gone too, checks that they can be read, and clears the mark. The publisher's
+next pass shows it again.
 
 Both writes at the end of a repair name the token of its lease, as tier 1's do. The two kinds of
-lease never meet: tier 1 leases rows that are not `loaded` yet, a repair only rows set aside.
+lease never meet: tier 1 leases rows that are not `loaded` yet, a repair only rows set aside, and
+those are `loaded` or `published`.
 """
 
 import logging
@@ -90,7 +93,7 @@ class Repair:
     size: int | None
     md5: str | None
     raw_key: str | None
-    parquet_key: str
+    parquet_key: str | None  # None: tier 1 set it aside before it had any lake files
     tries: int  # repairs started on this file since it was set aside, this one included
 
 
@@ -159,24 +162,6 @@ def _fault(held: Repair, facts_key: str, facts: bytes | None, display: bytes | N
     return None
 
 
-_COPIES = 8
-"""How many names one repair looks at. Each damaged name is one time that the store damaged this
-file, so more than a few mean that it is the store."""
-
-
-def _free_keys(
-    store: ObjectStore, held: Repair, facts: bytes, display: bytes
-) -> tuple[str, str] | None:
-    """The first pair of keys where neither object would replace another: each is absent, or has
-    these bytes already. It depends on the store alone, so a repair that starts again after a
-    crash finds the same pair."""
-    for copy in range(_COPIES):
-        facts_key, display_key = keys.lake_keys(held.stream, held.stamp, facts, display, copy=copy)
-        if store.get(facts_key) in (None, facts) and store.get(display_key) in (None, display):
-            return facts_key, display_key
-    return None
-
-
 def mend(
     conn: Connection,
     store: ObjectStore,
@@ -218,9 +203,9 @@ def mend(
     rows = len(parsed.rows)
     facts, display = lake.build(parsed.rows, parsed.stats)
     del parsed
-    free = _free_keys(store, held, facts, display)
+    free = keys.free_keys(store.get, held.stream, held.stamp, facts, display)
     if free is None:
-        return (yield from failed("every name for the rebuilt files holds a damaged file"))
+        return (yield from failed(tier1.NO_NAME))
     facts_key, display_key = free
     store.put(display_key, display)
     yield Step.STORED

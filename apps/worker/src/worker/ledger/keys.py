@@ -6,13 +6,18 @@ worker that loses the lease has changed nothing that matters.
 """
 
 import hashlib
+from collections.abc import Callable
 from datetime import datetime
 
 from gdelt import Stream
 
 from worker.stamps import day, format_stamp
 
-__all__ = ["display_key", "holds", "lake_keys", "raw_key"]
+__all__ = ["display_key", "free_keys", "holds", "lake_keys", "raw_key"]
+
+COPIES = 8
+"""How many names `free_keys` looks at. Each damaged name is one time that the store damaged this
+file, so more than a few mean that it is the store."""
 
 _FACTS = "lake/facts/gkg/v1/"
 _DISPLAY = "lake/display/gkg/v1/"
@@ -45,13 +50,30 @@ def lake_keys(
     ledger's single `parquet_key` column, which stores the facts key, names the pair; and a
     change to either file gives both a new name.
 
-    An object is never replaced. When a damaged one holds the name, a repair stores the good files
+    An object is never replaced. When a damaged one holds the name, the good files are stored
     under the next `copy` of it. The hash stays last, so `holds` proves a copy the same way.
     """
     again = f"copy{copy}-" if copy else ""
     interval = f"{stream.value}-{format_stamp(stamp)}"
     name = f"dt={day(stamp)}/{interval}-{again}{_both(facts, display)}.parquet"
     return _FACTS + name, _DISPLAY + name
+
+
+def free_keys(
+    get: Callable[[str], bytes | None],
+    stream: Stream,
+    stamp: datetime,
+    facts: bytes,
+    display: bytes,
+) -> tuple[str, str] | None:
+    """The first pair of keys where neither object would replace another: each is absent, or has
+    these bytes already. None if every name holds a damaged one. It depends on the store alone, so
+    a worker that starts again after a crash finds the same pair."""
+    for copy in range(COPIES):
+        facts_key, display_key = lake_keys(stream, stamp, facts, display, copy=copy)
+        if get(facts_key) in (None, facts) and get(display_key) in (None, display):
+            return facts_key, display_key
+    return None
 
 
 def display_key(facts_key: str) -> str:
