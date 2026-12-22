@@ -4,20 +4,19 @@
 //   node hosting/serve-free-preview.ts PORT
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PINS } from "@globalens/basemap";
 import { assemble } from "../free-preview/assemble.ts";
+import { sampleDay, writeSample } from "../free-preview/sample.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "globalens-free-preview-"));
 const edition = join(root, "edition");
-const fixture = here("../e2e/fixtures/lens-feed/");
-cpSync(join(fixture, "live"), join(edition, "live"), { recursive: true });
-cpSync(join(fixture, "now.json"), join(edition, "now.json"));
+writeSample(edition);
 const maps = [PINS.basemap, PINS.geo].map((pin) => {
   const body = Buffer.alloc(pin.bytes, "globalens");
   body.write("PMTiles\u0003");
@@ -25,9 +24,7 @@ const maps = [PINS.basemap, PINS.geo].map((pin) => {
   writeFileSync(join(edition, pin.key), body);
   return { ...pin, sha256: createHash("sha256").update(body).digest("hex") };
 });
-const stamps = Object.values(JSON.parse(readFileSync(join(fixture, "now.json"), "utf8")).streams as Record<string, { stamp: string } | null>);
-const day = stamps.flatMap((stream) => (stream ? [stream.stamp.slice(0, 10)] : [])).sort().at(-1) ?? "";
-assemble({ site: here("../out/"), edition, out: join(root, "dist"), day, maps });
+assemble({ site: here("../out/"), edition, out: join(root, "dist"), day: sampleDay(), maps });
 
 const server = spawn(
   "wrangler",

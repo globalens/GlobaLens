@@ -4,12 +4,13 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { PINS } from "@globalens/basemap";
 import { partPath } from "../free-preview/parts";
+import { sampleDay } from "../free-preview/sample";
 import { walk } from "../scripts/lib/files";
 import { connectSources, readSiteConfig } from "../scripts/lib/site";
 import { smoke } from "../scripts/lib/smoke";
 
 const pointer = JSON.parse(readFileSync(new URL("../e2e/fixtures/lens-feed/now.json", import.meta.url), "utf8"));
-const day = pointer.streams.translated?.stamp.slice(0, 10) ?? pointer.streams.english.stamp.slice(0, 10);
+const day = sampleDay();
 
 test("the checks a deployed preview must pass, all but the label only its own build carries", async ({ baseURL }) => {
   const checks = await smoke({

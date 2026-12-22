@@ -10,6 +10,7 @@ import { readSiteConfig } from "../scripts/lib/site.ts";
 import { assemble, previewHeaders } from "./assemble.ts";
 import { approvedDay, previewConfig, readEditionPin } from "./configure.ts";
 import { PART_BYTES, partPath } from "./parts.ts";
+import { sampleDay, writeSample } from "./sample.ts";
 
 const DAY = "2026-11-10";
 const HASH = "c3".repeat(16);
@@ -93,4 +94,14 @@ test("the preview reads its data from its own address and nowhere else", () => {
   for (const bad of ["", "example.com", "a.workers.dev", "x.y.workers.dev/path", "x.y.workers.dev.evil.example"]) {
     expect(() => previewConfig(readSiteConfig(), bad, DAY)).toThrow(/not a workers.dev host/);
   }
+});
+
+test("a pull request's preview is the site with the invented day and no map", () => {
+  writeSample(join(root, "sample"));
+  const out = join(root, "sample-dist");
+  const { files } = assemble({ site: join(root, "site"), edition: join(root, "sample"), out, day: sampleDay(), maps: [] });
+  expect(files).toBeGreaterThan(5);
+  expect(JSON.parse(readFileSync(join(out, "data/now.json"), "utf8"))).toHaveProperty("manifest");
+  const host = "globalens-pr-7.example.workers.dev";
+  expect(previewConfig(readSiteConfig(), host, sampleDay())).toMatchObject({ production: { site: host }, savedDay: sampleDay() });
 });

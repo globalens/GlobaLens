@@ -35,6 +35,7 @@ EXPECTED_WORKFLOWS = {
     "free-preview.yml",
     "infrastructure.yml",
     "release-please.yml",
+    "site-preview.yml",
     "site.yml",
 }
 
@@ -507,3 +508,23 @@ def test_the_site_is_built_from_the_lock_checked_and_put_back_when_it_fails() ->
     ]
     assert names[-4:] == order
     assert expression(listed[-1]["if"]) == "failure() && steps.deploy.outcome != 'skipped'"
+
+
+def test_a_pull_requests_code_never_runs_beside_the_preview_key() -> None:
+    workflow = by_name("site-preview.yml")
+    jobs = workflow.jobs()
+    assert set(jobs) == {"ready", "build", "publish", "remove"}
+    assert set(workflow.triggers()) == {"pull_request"}
+    for name, job in jobs.items():
+        checkout = next(s for s in steps(job, name) if "checkout" in str(s.get("uses")))
+        ref = mapping(checkout["with"], "checkout with").get("ref")
+        holds_key = "secrets." in str(job)
+        assert holds_key == ("environment" in job) == (name in {"publish", "remove"})
+        # Only the job without a key checks out what the pull request brings.
+        assert ref == (None if name == "build" else "main")
+    look = str(steps(jobs["ready"], "ready")[-1]["run"])
+    assert "HEAD_REPO" in look and "AUTHOR" in look and "SENDER" in look
+    # Everything after the first job waits for its word.
+    assert "needs.ready.outputs.host != ''" in expression(jobs["build"]["if"])
+    assert "needs.ready.outputs.host != ''" in expression(jobs["remove"]["if"])
+    assert jobs["publish"]["needs"] == ["ready", "build"] and "if" not in jobs["publish"]

@@ -1,6 +1,7 @@
 // Point a build of the site at the free preview's own address and saved day (ADR-0037).
 //
 //   node free-preview/configure.ts --host globalens-preview.<account>.workers.dev
+//   node free-preview/configure.ts --host globalens-pr-<number>.<account>.workers.dev --sample
 //
 // It writes site.config.json in the working copy that is about to be built. Nothing commits it.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { readSiteConfig, type SiteConfig } from "../scripts/lib/site.ts";
+import { sampleDay } from "./sample.ts";
 
 export interface Edition {
   day: string | null;
@@ -41,9 +43,9 @@ export function previewConfig(config: SiteConfig, host: string, day: string): Si
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { host: { type: "string" } } });
+  const { values } = parseArgs({ options: { host: { type: "string" }, sample: { type: "boolean", default: false } } });
   const target = new URL("../site.config.json", import.meta.url);
-  const day = approvedDay(readEditionPin());
+  const day = values.sample ? sampleDay() : approvedDay(readEditionPin());
   writeFileSync(target, `${JSON.stringify(previewConfig(readSiteConfig(target), values.host ?? "", day), null, 2)}\n`);
   console.log(`configure: the build will show ${day}`);
 }

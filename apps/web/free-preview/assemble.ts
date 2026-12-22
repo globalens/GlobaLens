@@ -1,11 +1,14 @@
 // Put the built site and one saved day together as the free preview's static files (ADR-0037).
 //
 //   node free-preview/assemble.ts --edition DIR
+//   node free-preview/assemble.ts --sample
 //
-// DIR is the unpacked bundle of apps/jobs/reader/edition.py. The result is free-preview/dist.
+// DIR is the unpacked bundle of apps/jobs/reader/edition.py. --sample takes the invented day of the
+// browser tests and no map, for a pull request's preview. The result is free-preview/dist.
 // Nothing is copied that the reader does not ask for, and a wrong day or map stops it.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -15,6 +18,7 @@ import { walk } from "../scripts/lib/files.ts";
 import { checkHeadersFile } from "../scripts/lib/headers.ts";
 import { readSiteConfig } from "../scripts/lib/site.ts";
 import { PART_BYTES, partCount, partPath } from "./parts.ts";
+import { newestDay, writeSample } from "./sample.ts";
 
 /** Workers Static Assets, Free plan (developers.cloudflare.com/workers/platform/limits, 2026-12-21). */
 export const MAX_FILES = 20_000;
@@ -38,11 +42,6 @@ ${keep}
 /data/now.json
   Cache-Control: no-cache
 `;
-}
-
-function newestDay(now: unknown): string {
-  const streams = Object.values((now as { streams: Record<string, { stamp: string } | null> }).streams);
-  return streams.flatMap((stream) => (stream ? [stream.stamp.slice(0, 10)] : [])).sort().at(-1) ?? "none";
 }
 
 export interface Pieces {
@@ -96,12 +95,15 @@ export function assemble({ site, edition, out, day, maps = [PINS.basemap, PINS.g
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { edition: { type: "string" } } });
-  if (!values.edition) throw new Error("--edition names the unpacked bundle");
+  const { values } = parseArgs({ options: { edition: { type: "string" }, sample: { type: "boolean", default: false } } });
+  if (values.sample === (values.edition !== undefined)) throw new Error("name the unpacked bundle with --edition, or take --sample");
+  const edition = values.edition ?? mkdtempSync(join(tmpdir(), "globalens-sample-"));
+  if (values.sample) writeSample(edition);
   const day = readSiteConfig().savedDay;
   if (!day) throw new Error("this build is not a preview: run free-preview/configure.ts, then build the site");
   const site = fileURLToPath(new URL("../out/", import.meta.url));
   const out = fileURLToPath(new URL("./dist/", import.meta.url));
-  const { files, bytes } = assemble({ site, edition: values.edition, out, day });
+  const { files, bytes } = assemble({ site, edition, out, day, ...(values.sample ? { maps: [] } : {}) });
+  if (values.sample) rmSync(edition, { recursive: true });
   console.log(`assemble: ${day}, ${files} files, ${(bytes / 1024 / 1024).toFixed(0)} MiB in ${out}`);
 }
