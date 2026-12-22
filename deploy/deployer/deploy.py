@@ -417,6 +417,7 @@ class Node:
                 shutil.rmtree(old)
 
     def bootstrap(self) -> None:
+        os.umask(0o022)
         state = self.load()
         self.install_deployer()
         self.install_units(state)
@@ -550,6 +551,7 @@ def alone(path: Path) -> Generator[bool]:
 def deploy(node: Node) -> int:
     """One pass, and what the monitor hears of it. A success or a failure changes the monitor's
     mind. "Later" is only noted there: if it lasts, the missing success raises the alarm."""
+    os.umask(0o022)  # the containers do not run as root, and they read the lock and the recipe
     with alone(node.root / "run/globalens.lock") as mine:
         if not mine:
             say("a deployment or a job is running; next time")

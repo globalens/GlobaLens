@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -345,6 +346,18 @@ def test_an_update_replaces_the_release_and_a_quiet_pass_changes_nothing(
     assert machine.one_pass() == 0
     assert json.dumps(machine.containers) == before
     assert not any("pull" in line or "daemon-reload" in line for line in machine.log)
+
+
+def test_containers_can_read_the_recipe_whatever_the_umask(main: Main, machine: Machine) -> None:
+    """The services do not run as root, and the lock and the recipe are mounted into them."""
+    main.release("one", **{"deploy/recipe": "new in this release"})
+    before = os.umask(0o077)
+    try:
+        assert machine.one_pass() == 0
+    finally:
+        os.umask(before)
+    for name in ("deploy/prod.lock", "deploy/recipe"):
+        assert (machine.tree / name).stat().st_mode & 0o444 == 0o444, name
 
 
 def test_only_what_changed_restarts(main: Main, machine: Machine, running: str) -> None:

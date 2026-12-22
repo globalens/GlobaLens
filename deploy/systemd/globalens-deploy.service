@@ -9,4 +9,3 @@ Type=oneshot
 # A copy outside the checkout, so a release cannot break the program that has to undo it.
 ExecStart=/usr/bin/python3 -I -B /var/lib/globalens/deployer/current/deploy/deployer/deploy.py run
 TimeoutStartSec=45min
-UMask=0077
