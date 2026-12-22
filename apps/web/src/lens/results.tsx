@@ -9,7 +9,9 @@ import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
 import { coordinatesAt, formatCoordinates, nearestNewsPoint } from "../globe/news-point";
-import { nearbyCity } from "../globe/places";
+import { readableKm } from "../globe/geometry";
+import { NEARBY_KM, nearbyCity } from "../globe/places";
+import { findStoryPoint } from "../globe/story-point";
 import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
@@ -152,16 +154,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     const [x,y,z] = cap.center;
     const here = nearbyCity(Math.atan2(y,x)*180/Math.PI, Math.atan2(z,Math.hypot(x,y))*180/Math.PI)?.name;
     return display.map(row => {
-      for (const entry of entries) {
-        const {key, iv} = entry.data.points;
-        for (let at = key.indexOf(row.key); at !== -1; at = key.indexOf(row.key, at + 1)) {
-          if (iv[at] !== row.iv) continue;
-          const {longitude, latitude} = coordinatesAt(vectorsFor(entry), at);
-          const city = nearbyCity(longitude, latitude);
-          return city && city.name !== here ? city.city : undefined;
-        }
-      }
-      return undefined;
+      const point = findStoryPoint(entries, row);
+      if (!point) return undefined;
+      const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+      const city = nearbyCity(longitude, latitude);
+      if (city) return city.name === here ? undefined : city.city;
+      // Too small for the list of cities. Its distance still says that it is not the heading's place.
+      return row.distanceKm !== undefined && row.distanceKm > NEARBY_KM
+        ? readerStrings.placeAway.replace("{distance}", readableKm(row.distanceKm)) : undefined;
     });
   }, [display, entries, vectorsFor, cap, area]);
 

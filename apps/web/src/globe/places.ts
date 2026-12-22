@@ -144,9 +144,11 @@ const radians = Math.PI / 180;
 const cityVectors = cities.map(([, , lon, lat]) => [Math.cos(lat*radians)*Math.cos(lon*radians),
   Math.cos(lat*radians)*Math.sin(lon*radians), Math.sin(lat*radians)] as const);
 
+/** A place this close to a city goes by its name. */
+export const NEARBY_KM = 28;
 /** Only name a city when a settled point is actually near its published coordinates.
  * Small coastal cities can disappear from the low-zoom polygon tiles. */
-export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): (Place & {city: string; country: string}) | null {
+export function nearbyCity(longitude: number, latitude: number, radiusKm = NEARBY_KM): (Place & {city: string; country: string}) | null {
   const x = Math.cos(latitude*radians)*Math.cos(longitude*radians);
   const y = Math.cos(latitude*radians)*Math.sin(longitude*radians), z = Math.sin(latitude*radians);
   let best = Math.cos(radiusKm / 6371);

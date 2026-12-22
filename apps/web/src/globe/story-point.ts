@@ -1,6 +1,6 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { createLensCap } from "@globalens/lens/cap";
-import { LensQuery } from "../lens/query";
+import { LensQuery, type TitleEntry } from "../lens/query";
 import { TitleCache } from "../lens/title-cache";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { coordinatesAt } from "./news-point";
@@ -9,7 +9,7 @@ export type StoryId = Pick<CityTitle, "iv" | "key">;
 export type StoryPoint = {entry: CoverageEntry; row: number};
 export const storyId = ({entry, row}: StoryPoint): StoryId => ({iv:entry.data.points.iv[row] as number, key:entry.data.points.key[row] as number});
 
-export function findStoryPoint(entries: readonly CoverageEntry[], id: StoryId): StoryPoint | null {
+export function findStoryPoint<T extends TitleEntry>(entries: readonly T[], id: StoryId): {entry: T; row: number} | null {
   for (const entry of entries) {
     const {key, iv} = entry.data.points;
     for (let row = key.indexOf(id.key); row !== -1; row = key.indexOf(id.key, row + 1)) {

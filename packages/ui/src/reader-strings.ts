@@ -19,6 +19,6 @@ export const readerStrings = {
   hour:"1 hour", sixHours:"6 hours", time:"Explore the day", replayFilter:"Replay", resetReplay:"Clear replay and return to the latest edition", archive:"Archive", noHours:"Waiting for a published edition.",
   outsideDay:"This hour is outside the available edition.", previousHour:"Previous hour", nextHour:"Next hour",
   scriptOnly:"The title shows this script. Its language is unconfirmed.",
-  mappedMentions:"Stories that mention this area", onMap:"Show on map", mentions:"mentions {place}", mt:"Machine translation", roughMt:"Rough machine translation",
+  mappedMentions:"Stories that mention this area", onMap:"Show on map", mentions:"mentions {place}", placeAway:"a place {distance} km away", mt:"Machine translation", roughMt:"Rough machine translation",
   searchBroader:"Search this topic in reporting located only to a country or region", inLanguages:"languages", nearCentre:"Near the centre", region:"Across the region",
 } as const;
