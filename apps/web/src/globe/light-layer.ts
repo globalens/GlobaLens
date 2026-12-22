@@ -111,6 +111,15 @@ function link(gl: WebGL2RenderingContext, sources: readonly [number, string][]) 
 /** The size of the ground on screen, whatever the latitude: MapLibre's zoom at the equator. */
 export const groundScale = (zoom: number, latitude: number) => zoom - Math.log2(Math.cos(latitude * Math.PI / 180));
 
+/** The plane through the horizon, and how much of a globe the map still is: 1 for a globe, 0 for the flat map. */
+export interface Horizon { plane: readonly [number, number, number, number]; globeness: number }
+
+/** Whether a place is behind the horizon. The same rule as MapLibre's shader (interpolateProjection), which clips it there. */
+export function behindHorizon({plane, globeness}: Horizon, x: number, y: number, z: number) {
+  const depth = 1 - (y * plane[0] + z * plane[1] + x * plane[2] + plane[3]);
+  return depth * Math.min(1, Math.max(0, (globeness - 0.2) / 0.8)) > 1;
+}
+
 export function createLightLayer(id: string, map: LibreMap, state: {
   /** The new contents of the buffer, once after each change. */
   upload(): Float32Array | null;
@@ -119,6 +128,8 @@ export function createLightLayer(id: string, map: LibreMap, state: {
   answer(): readonly [number, number, number, number];
   /** How far the last change has come, from 0 to 1. */
   progress(): number;
+  /** The horizon of the frame being drawn. */
+  horizon(plane: Horizon["plane"], globeness: number): void;
 }): CustomLayerInterface {
   let array: WebGLVertexArrayObject | null = null;
   let places: WebGLBuffer | null = null;
@@ -170,6 +181,7 @@ export function createLightLayer(id: string, map: LibreMap, state: {
         gl.bufferData(gl.ARRAY_BUFFER, next, gl.STATIC_DRAW);
         count = next.length / FLOATS_PER_PLACE;
       }
+      state.horizon(view.clippingPlane, view.projectionTransition);
       if (!count || broken) return;
       const {program:shader, at} = program(gl, shaderData);
       const {lng, lat} = map.getCenter();

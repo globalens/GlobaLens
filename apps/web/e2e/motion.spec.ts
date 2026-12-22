@@ -46,8 +46,105 @@ async function searchTokyo(page: Page) {
   await page.getByRole("button", {name:/Tokyo, Japan/}).click();
 }
 
+/** Take the graphics context away, as a browser under pressure does, and give it back. */
+async function loseContext(page: Page) {
+  await page.locator("canvas.maplibregl-canvas").evaluate(element => {
+    const extension = (element as HTMLCanvasElement).getContext("webgl2")?.getExtension("WEBGL_lose_context");
+    if (!extension) throw new Error("missing context loss extension");
+    (window as unknown as {__context: WEBGL_lose_context}).__context = extension;
+    extension.loseContext();
+  });
+  await expect(page.locator('[data-webgl="lost"]')).toHaveCount(1);
+}
+async function restoreContext(page: Page) {
+  await page.evaluate(() => (window as unknown as {__context: WEBGL_lose_context}).__context.restoreContext());
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
+}
+/** The map and the address name the same place once everything has come to rest. */
+async function restsOn(page: Page, latitude: RegExp, radius: string) {
+  await still(page);
+  await page.waitForTimeout(600); // A late save of an old position would come within this time.
+  await still(page);
+  expect(address(page).get("ll")).toMatch(latitude);
+  const [lat = 0, lng = 0] = (address(page).get("ll") ?? "").split(",").map(Number);
+  await expect(page.getByLabel("Lens centre")).toHaveText(
+    `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"} ${Math.abs(lng).toFixed(2)}° ${lng < 0 ? "W" : "E"}`);
+  await expect(page.getByLabel("Lens radius")).toHaveText(radius);
+}
+/** Open a page whose map cannot draw yet, because its tiles are held back. */
+async function openWithoutMap(page: Page, path: string) {
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/data/basemap/**", async route => { await gate; await route.continue(); });
+  await page.goto(path);
+  await expect(page.locator("#reader-headlines li a").first()).toBeAttached();
+  await expect(page.locator('[data-webgl="pending"]')).toHaveCount(1);
+  return {
+    async release() {
+      release();
+      await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
+      await still(page);
+    },
+  };
+}
+/** The globe of the still picture: its middle and its radius on screen. */
+async function pictureOf(page: Page) {
+  const box = await page.locator("#gl-first-paint").boundingBox();
+  if (!box) throw new Error("no still picture");
+  return {x:box.x + box.width / 2, y:box.y + box.height / 2, radius:box.width / 2.16};
+}
+/** The ground an orthographic drawing over 20° N shows `east` radii to the right of its middle. */
+function pressed(longitude: number, east: number) {
+  const near = Math.sqrt(1 - east ** 2), tilt = 20 * Math.PI / 180, degrees = 180 / Math.PI;
+  return {lat:Math.asin(near * Math.sin(tilt)) * degrees, lng:longitude + Math.atan2(east, near * Math.cos(tilt)) * degrees};
+}
+/** Degrees between the address and some ground. A click counts whole pixels, which is up to half a degree on the picture. */
+function offBy(page: Page, ground: {lat: number; lng: number}) {
+  const [lat = NaN, lng = NaN] = (address(page).get("ll") ?? "").split(",").map(Number);
+  return Math.hypot(lat - ground.lat, lng - ground.lng);
+}
+
 test.describe("with motion", () => {
   test.use({contextOptions:{reducedMotion:"no-preference"}});
+
+  test("a flight goes on after the graphics context is lost", async ({page}) => {
+    await openMap(page, "/?ll=20,30&r=900");
+    await searchTokyo(page);
+    await expect(page.locator('[data-camera="moving"]')).toHaveCount(1);
+    await loseContext(page);
+    await restoreContext(page);
+    await restsOn(page, /^35\./, "≈ 150 km");
+  });
+
+  test("a search while the context is lost in flight replaces that flight", async ({page}) => {
+    await openMap(page, "/?ll=-33.87,151.21&r=900");
+    await searchTokyo(page);
+    await expect(page.locator('[data-camera="moving"]')).toHaveCount(1);
+    await loseContext(page);
+    await page.goBack();
+    await restoreContext(page);
+    await restsOn(page, /^-33\./, "≈ 900 km");
+  });
+
+  test("a screen turned in flight leaves the zoom it ends with in the address", async ({page}) => {
+    const size = page.viewportSize();
+    if (!size) throw new Error("no viewport");
+    const turned = {width:size.width, height:Math.round(size.height * (size.width < 500 ? 0.5 : 0.75))};
+    const zoom = () => Number(address(page).get("z"));
+    await openMap(page, "/?ll=20,30&r=900");
+    await searchTokyo(page);
+    await expect(page.locator('[data-camera="moving"]')).toHaveCount(1);
+    const upright = zoom();
+    await page.setViewportSize(turned);
+    await restsOn(page, /^35\./, "≈ 150 km");
+    const inFlight = zoom();
+    expect(Math.abs(inFlight - upright)).toBeGreaterThan(0.05);
+    // The same turn at rest.
+    await page.setViewportSize(size);
+    await expect.poll(zoom).toBeCloseTo(upright, 2);
+    await page.setViewportSize(turned);
+    await expect.poll(zoom).toBeCloseTo(inFlight, 2);
+  });
 
   test.describe("the opening", () => {
     test.use({timezoneId:"America/New_York"});
@@ -63,6 +160,16 @@ test.describe("with motion", () => {
       const sizes = steps.map(step => km(step.radius));
       expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.03);
       expect(address(page).has("ll")).toBe(false);
+    });
+
+    test("a click on the still globe turns the map to that ground once it is there", async ({page}) => {
+      const map = await openWithoutMap(page, "/");
+      const globe = await pictureOf(page);
+      // Half a radius to the east of the middle. The picture faces 75° W, and the news is at 30° E.
+      await page.mouse.click(globe.x + globe.radius / 2, globe.y);
+      await map.release();
+      await expect.poll(() => offBy(page, pressed(-75, 0.5))).toBeLessThan(0.7);
+      await restsOn(page, /^17\./, await page.getByLabel("Lens radius").innerText());
     });
   });
 
@@ -242,6 +349,53 @@ test("a held arrow key stays under Safari's limit on address updates", async ({p
   // The last position is saved, not lost to the limit.
   const longitude = Number(address(page).get("ll")?.split(",")[1]);
   await expect(page.getByLabel("Lens centre")).toContainText(`${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? "W" : "E"}`);
+});
+
+test("a search made while the graphics context is lost is kept", async ({page}) => {
+  await openMap(page, "/?ll=20,30&r=900");
+  await loseContext(page);
+  await searchTokyo(page);
+  await restoreContext(page);
+  await restsOn(page, /^35\./, "≈ 150 km");
+});
+
+test("Back while the graphics context is lost is kept", async ({page}) => {
+  await openMap(page, "/?ll=20,30&r=900");
+  await searchTokyo(page);
+  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+  await loseContext(page);
+  await page.goBack();
+  await restoreContext(page);
+  await restsOn(page, /^20,30$/, "≈ 900 km");
+});
+
+test("a click before the map is ready counts once it is", async ({page}) => {
+  // The map opens close by, over the same ground. The picture still shows the whole globe.
+  const map = await openWithoutMap(page, "/?ll=20,30&r=600");
+  const globe = await pictureOf(page);
+  await page.mouse.click(globe.x + globe.radius / 4, globe.y);
+  await map.release();
+  await expect.poll(() => offBy(page, pressed(30, 0.25))).toBeLessThan(0.7);
+  await restsOn(page, /^19\./, "≈ 600 km");
+});
+
+test("a click before the map is ready is dropped when the reader has gone elsewhere since", async ({page}) => {
+  const map = await openWithoutMap(page, "/?ll=20,30&r=900");
+  const globe = await pictureOf(page);
+  await page.mouse.click(globe.x + globe.radius / 4, globe.y);
+  await searchTokyo(page);
+  await map.release();
+  await restsOn(page, /^35\./, "≈ 150 km");
+});
+
+test("a click before the map is ready is dropped by Back", async ({page}) => {
+  const map = await openWithoutMap(page, "/?ll=20,30&r=900");
+  await searchTokyo(page);
+  const globe = await pictureOf(page);
+  await page.mouse.click(globe.x + globe.radius / 4, globe.y);
+  await page.goBack();
+  await map.release();
+  await restsOn(page, /^20,30$/, "≈ 900 km");
 });
 
 test("the map and its lights come back with the graphics context", async ({page}) => {

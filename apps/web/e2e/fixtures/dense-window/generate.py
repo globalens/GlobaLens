@@ -13,7 +13,9 @@ The immutable objects go under live/ and the pointer to dense-window/now.json. A
 window in light-ladder/now.json has one place each with 1, 10, 100 and 1,000 reports, for the check
 that a more covered place is never drawn dimmer (city-lights.spec.ts). A third window in
 lonely-village/now.json has a crowd of 12,000 places around a capital, and one village with a single
-report an ocean away, for the check that the crowd never hides the village.
+report an ocean away, for the check that the crowd never hides the village. A fourth window in
+click-targets/now.json has four places, for the checks that a click takes the nearest light,
+that the globe hides what is behind it, and that the flat map goes on across the date line.
 """
 
 import math
@@ -35,6 +37,9 @@ LADDER = [(-27.0, 1), (-19.0, 10), (-11.0, 100), (-3.0, 1000)]
 LADDER_LATITUDE = -22.0
 VILLAGE = (-19.0, LADDER_LATITUDE)
 CROWD = 12_000
+# On the equator: two neighbours in the open Atlantic, a lone place in the open Pacific, and one just
+# west of the date line.
+TARGETS = [(-25.0, 0.0), (-24.2, 0.0), (-140.0, 0.0), (179.9913, 0.0)]
 LANGUAGES = ["eng", "ara", "hin", "tha", "jpn", "heb"]
 
 
@@ -116,6 +121,7 @@ def main(out: Path) -> None:
     ladder = [(longitude, LADDER_LATITUDE) for longitude, reports in LADDER for _ in range(reports)]
     write_window(out, "light-ladder", ladder)
     write_window(out, "lonely-village", crowd_and_village())
+    write_window(out, "click-targets", TARGETS)
 
 
 if __name__ == "__main__":

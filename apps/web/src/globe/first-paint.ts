@@ -5,6 +5,7 @@
 // Natural Earth). An inline script in the page picks one before React loads, so the land paints
 // as soon as the HTML and one small SVG have arrived.
 
+import { GLOBE_IMAGE_SCALE } from "./geometry.ts";
 import { sharedCenter } from "./shared-center.ts";
 
 /** The longitudes the build draws: 180° W to 165° E, every 15°. */
@@ -77,8 +78,52 @@ function hintImage(src: string) {
   document.head.append(link);
 }
 
-/** The inline script's source: both functions above, run on the real document and clock. */
+interface PressedDocument {
+  documentElement: { dataset: Record<string, string | undefined> };
+  addEventListener(type: "click", listener: (event: MouseEvent) => void, capture: boolean): void;
+}
+
+/**
+ * Keep the last press on the still globe, as a part of the picture's size from its middle, until the
+ * live map can answer it. A press on anything else drops it: the reader has moved on. Part of the
+ * inline script and self-contained like pickGlobe, because the picture is there before React is.
+ */
+export function rememberPress(doc: PressedDocument): void {
+  doc.addEventListener("click", (event) => {
+    const target = event.target as Element;
+    const data = doc.documentElement.dataset;
+    delete data["globePress"];
+    if (target.id !== "gl-first-paint" || target.closest('[data-webgl="ready"]')) return;
+    const box = target.getBoundingClientRect();
+    data["globePress"] = [(event.clientX - box.left) / box.width - 0.5, (event.clientY - box.top) / box.height - 0.5, data["globeLon"]].join();
+  }, true);
+}
+
+/** Back and Forward are no press, and leave the view that was pressed. */
+export function forgetPress(doc: Pick<PressedDocument, "documentElement">): void {
+  delete doc.documentElement.dataset["globePress"];
+}
+
+/**
+ * The ground that was pressed on the still globe, once. The picture is an orthographic drawing
+ * (scripts/gen-globes.ts), and the map looks from close by, so the same point of the screen is
+ * other ground on each. What the reader saw under the pointer counts.
+ */
+export function takePress(doc: Pick<PressedDocument, "documentElement">): { lng: number; lat: number } | null {
+  const [x, y, longitude] = (doc.documentElement.dataset["globePress"] ?? "").split(",").map(Number);
+  forgetPress(doc);
+  if (x === undefined || y === undefined || longitude === undefined) return null;
+  // In radii of the globe: to the east, to the north and towards the reader.
+  const east = x * GLOBE_IMAGE_SCALE, north = -y * GLOBE_IMAGE_SCALE;
+  const near = Math.sqrt(1 - east ** 2 - north ** 2);
+  if (!(near >= 0)) return null; // The space around the globe is not a place.
+  const tilt = GLOBE_LATITUDE * Math.PI / 180;
+  const lng = longitude + Math.atan2(east, near * Math.cos(tilt) - north * Math.sin(tilt)) * 180 / Math.PI;
+  return { lng: ((lng + 540) % 360) - 180, lat: Math.asin(near * Math.sin(tilt) + north * Math.cos(tilt)) * 180 / Math.PI };
+}
+
+/** The inline script's source: the functions above, run on the real document and clock. */
 export function firstPaintScript(base: string = GLOBE_BASE, mode: "image" | "preload" = "image"): string {
   const hint = mode === "preload" ? `,${hintImage.toString()}` : "";
-  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()},(${sharedCenter.toString()})(typeof location==="undefined"?null:new URLSearchParams(location.search).get("ll"))${hint})`;
+  return `(${firstPaint.toString()})(document,new Date().getTimezoneOffset(),${JSON.stringify(base)},${pickGlobe.toString()},(${sharedCenter.toString()})(typeof location==="undefined"?null:new URLSearchParams(location.search).get("ll"))${hint})${mode === "image" ? `;(${rememberPress.toString()})(document)` : ""}`;
 }

@@ -16,7 +16,7 @@ import { hasWebGL2 } from "./webgl";
 import { EARTH_RADIUS_KM, readableKm } from "./geometry";
 import { formatCoordinates } from "./news-point";
 
-import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe } from "./first-paint";
+import { FIRST_PAINT_IMG_ID, firstPaint, GLOBE_BASE, GLOBE_LATITUDE, pickGlobe, rememberPress } from "./first-paint";
 import { useGlobeStage } from "./provider";
 import styles from "./stage.module.css";
 
@@ -98,7 +98,9 @@ export function GlobeStage() {
   // app (from the not-found page, say) it did not: run the same code now.
   useEffect(() => {
     const img = document.getElementById(FIRST_PAINT_IMG_ID);
-    if (img && !img.getAttribute("src")) firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe, sharedCenter(new URLSearchParams(location.search).get("ll")));
+    if (!img || img.getAttribute("src")) return;
+    firstPaint(document, new Date().getTimezoneOffset(), GLOBE_BASE, pickGlobe, sharedCenter(new URLSearchParams(location.search).get("ll")));
+    rememberPress(document);
   }, []);
   useEffect(() => {
     if (webgl !== "unavailable" && webgl !== "lost") return;
