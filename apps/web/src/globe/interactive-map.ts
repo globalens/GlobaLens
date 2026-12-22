@@ -1,5 +1,5 @@
 // Loaded after the SVG paints. The first route contains neither the renderer nor the worker.
-import { deepFieldStyle, pinnedUrls, watchBasemap, type BasemapMode } from "@globalens/basemap";
+import { deepFieldStyle, pinnedUrls, SOURCE_IDS, watchBasemap, type BasemapMode } from "@globalens/basemap";
 import { strings } from "@globalens/ui";
 import { addProtocol, getVersion, Map as LibreMap, Marker, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
@@ -503,14 +503,27 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
     }
     settle();
   });
+  let drawn = false;
+  function show() {
+    drawn = true;
+    onReady(watch?.mode !== "none");
+    if (readyAt !== null) return;
+    readyAt = performance.now();
+    if (flight?.waiting) onCamera(sample(), "flying");
+    scheduleOpening();
+  }
+  map.on("render", () => {
+    // Close views add finer tiles from a public server. It can be slow or silent, and MapLibre is
+    // not idle until it answers. The globe opens on our own map, and the finer one joins it later.
+    if (drawn || !loaded || !map.getSource(SOURCE_IDS.openmaptiles) || !map.isSourceLoaded(SOURCE_IDS.protomaps)) return;
+    show();
+    settle();
+  });
   map.on("idle", () => {
     if (!loaded) return;
-    onReady(watch?.mode !== "none");
-    if (readyAt === null) {
-      readyAt = performance.now();
-      if (flight?.waiting) onCamera(sample(), "flying");
-      scheduleOpening();
-    } else if (lights?.changing()) return; // Every frame of a fade ends idle. Its last one settles.
+    const first = readyAt === null;
+    show();
+    if (!first && lights?.changing()) return; // Every frame of a fade ends idle. Its last one settles.
     settle();
   });
   map.on("movestart", event => {
@@ -544,7 +557,7 @@ export function mountMap({ container, placeholder, viewport, ring, base, center,
   map.on("moveend", settle);
   map.on("webglcontextlost", () => {
     // MapLibre has no style until it restores the context, so nothing may be read from it.
-    loaded = false;
+    loaded = drawn = false;
     onReady(false);
   });
   const takeOver = () => interrupt();

@@ -31,6 +31,16 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
 });
 
+test("a close shared link opens while the public tile server is silent", async ({page}) => {
+  let asked = 0;
+  // The request is never answered.
+  await page.route("https://tiles.openfreemap.org/**", () => { asked++; });
+  await page.goto("/?ll=20,30&z=8");
+  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible();
+  expect(asked).toBeGreaterThan(0);
+});
+
 test("the desktop wheel scrolls the paper over space and zooms over the globe", async ({page}, info) => {
   test.skip(info.project.name !== "desktop", "ordinary wheel input uses the desktop layout");
   await page.setViewportSize({width:800, height:620});
