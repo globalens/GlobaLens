@@ -465,6 +465,7 @@ def test_infrastructure_changes_only_from_main_and_one_stack_at_a_time() -> None
     assert "environment" not in jobs["ready"] and "secrets." not in str(jobs["ready"])
     look = str(steps(jobs["ready"], "ready")[-1]["run"])
     assert "INFRASTRUCTURE" in look and "HEAD_REPO" in look and "::notice" in look
+    assert "environments/infrastructure-plan" in look and "required_reviewers" in look
     assert expression(jobs["plan"]["if"]) == "needs.ready.outputs.go == 'true'"
     # A pull request never meets the production keys.
     environment = expression(mapping(jobs["plan"]["environment"], "plan")["name"])

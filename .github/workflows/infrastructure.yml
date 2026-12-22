@@ -45,7 +45,8 @@ jobs:
     name: is everything in place
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: read # to see how the environment is protected
     outputs:
       go: ${{ steps.look.outputs.go }}
     steps:
@@ -55,6 +56,7 @@ jobs:
           egress-policy: block
           disable-telemetry: true
           allowed-endpoints: >-
+            api.github.com:443
             github.com:443
 
       - name: Look for the switch and the account
@@ -64,12 +66,17 @@ jobs:
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           EVENT: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           missing=()
           [ "${SWITCH}" = "on" ] || missing+=("set the repository variable INFRASTRUCTURE to on")
           [[ "${ACCOUNT}" =~ ^[0-9a-f]{32}$ ]] || missing+=("set the repository variable CLOUDFLARE_ACCOUNT_ID")
           if [ "${EVENT}" = "pull_request" ]; then
             [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ] || missing+=("a pull request from a fork gets no plan")
+            # A branch can change this file, so the owner's approval has to stand outside it.
+            reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/infrastructure-plan" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2> /dev/null || true)
+            [[ "${reviewers}" =~ ^[1-9] ]] || missing+=("make the environment infrastructure-plan with the owner as a required reviewer")
           else
             [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
           fi
