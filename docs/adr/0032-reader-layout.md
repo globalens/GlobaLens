@@ -25,3 +25,16 @@ The finished layout sizes the ring from the available map height on desktop, giv
 [The synthetic reader checks](../../apps/web/e2e/front-page.spec.ts) compare the rendered newspaper with committed image references and follow keyboard focus from language selection to the lead. [Map geometry](../../apps/web/e2e/first-paint.spec.ts) and [map-key layout](../../apps/web/e2e/credit-landmark.spec.ts) have separate checks. The frozen-day screenshots stay in the private review folder.
 
 A broad geographic view can identify stories far from the named city. The radius belongs beside the name, and ranking should favor nearer reporting. Desktop users scroll the newspaper to reach later stories. On short phones a long headline can occupy the preview. The drawer control opens more space while retaining the same place and language.
+
+## Note of 22 December 2026: one calm screen
+
+The decision stands: the globe above the newspaper on a phone and a tablet. This note records what changed around it, and why.
+
+- **Side by side from 16:10 up.** A window at least 1180 px wide, at least 16:10 in shape and taller than 500 px shows the globe on the left and the newspaper on the right. At 1440×789 the stacked layout clipped the planet or left room for one headline. The newspaper is one column on a laptop and two from 1536 px.
+- **The map keeps three things:** the ring, one line of numbers and the zoom buttons. The map key, the coordinates, the radius under the ring and the row of credits moved into one sheet behind an "i" button. The radius stands in the newspaper's heading ("News within 110 km of London").
+- **The map credit** stands on the map from the moment the map shows. It folds after seven seconds, or when the reader touches the map, and stays one tap away in the "i" sheet. The [OpenStreetMap Foundation's attribution guidelines](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) allow this and name an "(i)" button as an example.
+- **The Timeline stands along the lower edge of the map it controls,** at every size. The map above it gets smaller. It never covers the list.
+- **The other pages** (Sources, Stats, Cost, Privacy) share the masthead, the paper and the type of the globe page. They are linked from the "i" sheet and from the end of the list.
+- **Place names are never cut.** On a phone and a tablet the country stands on its own line below the town.
+
+[The checks for these rules](../../apps/web/e2e/one-look.spec.ts) run at the phone and laptop sizes.
