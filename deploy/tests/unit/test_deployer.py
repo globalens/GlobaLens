@@ -16,7 +16,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +65,8 @@ class Machine:
         self.guard = 0
         self.guards: list[int] = []  # its answers one by one, before `guard`
         self.asked: list[str] = []  # the worker images whose guard was asked
+        self.guard_takes = 0.0  # seconds until it answers
+        self.while_guarding: Callable[[int], None] = lambda nth: None  # two minutes into each
         self.absent: set[str] = set()  # services that get no container
         self.sick: dict[str, dict[str, Any]] = {}  # worker images, and what is wrong with them
         self.crashing: set[str] = set()  # worker images that do not stay up
@@ -77,7 +79,14 @@ class Machine:
 
     # --- what the deployer calls ---
 
-    def run(self, command: Sequence[str], *, env: Any = None, timeout: float = 0) -> str:
+    def run(
+        self,
+        command: Sequence[str],
+        *,
+        env: Any = None,
+        timeout: float = 0,
+        meanwhile: Callable[[], None] = lambda: None,
+    ) -> str:
         words = list(command)
         name = Path(words[0]).name
         self.log.append(" ".join([name, *words[1:]]))
@@ -88,6 +97,8 @@ class Machine:
                 raise deploy.CommandFailed(command, 128)
             return str(deploy.run_command(command))
         if name == "node-compose":
+            if "worker.guard" in words:
+                self.wait_for_the_guard(meanwhile)
             return self.compose(words[1:], env or {}, command)
         if name == "systemctl":
             if words[1] in ("enable", "disable"):
@@ -102,6 +113,16 @@ class Machine:
             return ""
         assert name == "docker"
         return self.docker(words[1:], command)
+
+    def wait_for_the_guard(self, meanwhile: Callable[[], None]) -> None:
+        nth, ends = len(self.asked) + 1, self.now + self.guard_takes
+        if self.guard_takes:
+            self.now += 60
+            self.while_guarding(nth)
+        while self.now + deploy.LOOK_AGAIN < ends:
+            self.now += deploy.LOOK_AGAIN
+            meanwhile()
+        self.now = max(self.now, ends)
 
     def docker(self, words: list[str], command: Sequence[str]) -> str:
         if words[0] == "pull":
@@ -1094,6 +1115,103 @@ def test_a_planned_stop_does_not_wait_for_a_roll_out(
     assert stopped and stopped[0] - merged <= 130
     assert machine.running() == {"postgres", "poll", "work"}
     assert machine.release() == {"one"}, "it could not show that it publishes"
+
+
+def merged_while_the_guard_works(machine: Machine, nth: int, merge: Any) -> list[tuple[str, float]]:
+    """Merge something a minute into the nth time a guard is asked. Returns when `publish` was
+    started or stopped from then on, in seconds."""
+    seen: list[tuple[str, float]] = []
+    moment = list[float]()
+    ordinary, docker = machine.up, machine.docker
+
+    def note(what: str) -> None:
+        if moment:
+            seen.append((what, machine.now - moment[0]))
+
+    def while_guarding(asked: int) -> None:
+        if asked == nth:
+            moment.append(machine.now)
+            merge()
+
+    def up(names: list[str], images: dict[str, str]) -> None:
+        if "publish" in names:
+            note("start")
+        ordinary(names, images)
+
+    def stop(words: list[str], command: Sequence[str]) -> str:
+        if words[0] == "stop" and machine.containers["publish"]["Id"] in words:
+            note("stop")
+        return docker(words, command)
+
+    machine.while_guarding = while_guarding
+    machine.up = up  # type: ignore[method-assign]
+    machine.docker = stop  # type: ignore[method-assign]
+    machine.asked.clear()
+    machine.one_pass()
+    assert moment, "the guard was not asked that often"
+    return seen
+
+
+OTHER_ROLES = [
+    pytest.param('primary = "paid"\n[drill]\nnode = "paid"\nservices = ["publish"]\n', id="drill"),
+    pytest.param('primary = "free"\n', id="other primary"),
+]
+
+
+@pytest.mark.parametrize("roles", OTHER_ROLES)
+@pytest.mark.parametrize("nth", [1, 2])
+def test_a_stop_merged_while_the_guard_works_is_obeyed_within_minutes(
+    main: Main, machine: Machine, running: str, nth: int, roles: str
+) -> None:
+    """The guard may take 40 minutes. The release before goes on publishing all that time."""
+    main.release("two")
+    machine.guard_takes = 2300
+    seen = merged_while_the_guard_works(machine, nth, lambda: main.roles(roles))
+    assert [what for what, _ in seen] == ["stop"], "publish was started against the lock"
+    assert seen[0][1] <= 130
+    assert "publish" not in machine.running() and machine.state()["failed"] == ""
+
+
+@pytest.mark.parametrize("roles", OTHER_ROLES)
+@pytest.mark.parametrize("answer", [0, 1, deploy.GUARD_REFUSED, deploy.NO_ANSWER])
+def test_a_stop_merged_during_a_short_guard_is_seen_right_after_it(
+    main: Main, machine: Machine, running: str, answer: int, roles: str
+) -> None:
+    """Too short to look meanwhile, and whatever the guard answers: going back would start the
+    publisher as well."""
+    main.release("two")
+    machine.guard_takes, machine.guards = 100, [0, answer]
+    seen = merged_while_the_guard_works(machine, 2, lambda: main.roles(roles))
+    assert "start" not in [what for what, _ in seen]
+    assert "publish" not in machine.running()
+
+
+def test_a_look_that_fails_does_not_disturb_the_guard(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guard_takes = 600
+
+    def cut_off(nth: int) -> None:
+        machine.offline = True
+
+    machine.while_guarding = cut_off
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
+
+
+def test_a_long_command_is_looked_away_from_and_keeps_its_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(deploy, "LOOK_AGAIN", 0.05)
+    looks: list[float] = []
+    slow = [sys.executable, "-c", "import time; print('a'); time.sleep(0.6); print('b')"]
+    said = deploy.run_command(slow, timeout=30, meanwhile=lambda: looks.append(time.monotonic()))
+    assert said == "a\nb\n" and len(looks) >= 2
+    began = time.monotonic()
+    with pytest.raises(deploy.CommandFailed) as late:
+        deploy.run_command([sys.executable, "-c", "import time; time.sleep(60)"], timeout=0.3)
+    assert late.value.status == deploy.NO_ANSWER and time.monotonic() - began < 30
 
 
 def test_a_stop_of_another_service_only_starts_the_watch_again(
