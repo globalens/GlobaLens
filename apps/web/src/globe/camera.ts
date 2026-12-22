@@ -1,7 +1,7 @@
 // What the Lens ring covers on MapLibre's current projection, and how to place the camera for a
 // wanted radius. Nothing here animates or publishes; interactive-map.ts decides when to look.
 import type { Map as LibreMap } from "maplibre-gl";
-import { GLOBE_IMAGE_SCALE, MAX_APERTURE_KM, MIN_APERTURE_KM, zoomForLimb } from "./geometry";
+import { GLOBE_IMAGE_SCALE, MAX_APERTURE_KM, limbForZoom, MIN_APERTURE_KM, zoomForLimb } from "./geometry";
 
 export interface CameraSample {
   longitude: number;
@@ -59,6 +59,11 @@ export function createCamera(map: LibreMap, {container, ring, placeholder}: {
       const limb = (placeholder?.getBoundingClientRect().width ?? 0) / GLOBE_IMAGE_SCALE;
       const focal = (stage?.clientHeight ?? 0) / (2 * halfFovTangent);
       return limb > 0 && focal > 0 ? zoomForLimb(limb, focal, latitude) : 2;
+    },
+    /** How large the globe's outline is drawn now. */
+    limb() {
+      const focal = (stage?.clientHeight ?? 0) / (2 * halfFovTangent);
+      return focal > 0 ? limbForZoom(map.getZoom(), focal, map.getCenter().lat) : 0;
     },
     /** MapLibre answers a point in empty space with the nearest horizon. Project it back to tell. */
     onGlobe(point: [number, number]) {

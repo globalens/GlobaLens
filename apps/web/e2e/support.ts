@@ -1,12 +1,12 @@
 // Shared helpers for the browser checks.
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 export const ORIGIN = `http://127.0.0.1:${process.env["GLOBALENS_E2E_PORT"] ?? 4321}`;
 export const STRINGS = {
   failed: "Couldn’t load the latest data.",
   retry: "Retry",
   noWebgl: "This browser can show the globe as a still image.",
-  paused: "Live updates paused; history and cached pages still work",
+  paused: "Updates are paused. You can still read what is here.",
 };
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -95,10 +95,30 @@ export async function warmPixelsAt(page: Page, x: number, y: number): Promise<nu
 
 /** The reading sheet and masthead may grow with text size. Their edges frame the visible globe. */
 export async function visibleMap(page: Page) {
-  const header = await page.locator("header").first().boundingBox();
+  const header = await page.getByRole("banner").boundingBox();
   const panel = await page.getByRole("complementary").boundingBox();
   const size = page.viewportSize();
   if (!header || !panel || !size) throw new Error("Expected the masthead, reader and viewport");
   const top = header.y + header.height;
+  // From 16:10 up the reader stands beside the map, not below it.
+  if (panel.x > 1) return { x: panel.x / 2, y: (top + size.height) / 2, height: size.height - top, width: panel.x };
   return { x: size.width / 2, y: (top + panel.y) / 2, height: panel.y - top, width: size.width };
+}
+
+/** From the opening drawer to the full list, one step of "More news" at a time. */
+export async function openList(page: Page) {
+  const drawer = page.locator("[data-detent]");
+  const grip = page.getByRole("button", {name: "More news", exact: true});
+  await grip.press("Enter");
+  await expect(drawer).toHaveAttribute("data-detent", "half");
+  await grip.press("Enter");
+  await expect(drawer).toHaveAttribute("data-detent", "full");
+}
+
+/** Everything about the map that is one tap away: "About this map". */
+export async function openAbout(page: Page) {
+  await page.getByRole("button", {name: "About this map"}).click();
+  const sheet = page.getByRole("dialog", {name: "About this map"});
+  await expect(sheet).toBeVisible();
+  return sheet;
 }

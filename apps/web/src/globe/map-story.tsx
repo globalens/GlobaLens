@@ -7,23 +7,35 @@ import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { pointTitleQuery, type StoryPoint } from "./story-point";
 import { vectorsFor } from "./coverage";
-import { coordinatesAt, formatCoordinates } from "./news-point";
-import { nearbyCity } from "./places";
+import { readableKm } from "./geometry";
+import { coordinatesAt } from "./news-point";
+import { NEAR_KM, nearestCity } from "./places";
 import styles from "./stage.module.css";
 
 let lastCache: TitleCache | null = null;
+
+/** A report whose title only names a page has no headline to show, but its article can be opened. */
+export function NoHeadline({report, pinned}: {report:CityTitle | null; pinned:boolean}) {
+  const url = publisherUrl(report?.url);
+  const outlet = report?.outlet.trim() || url?.hostname;
+  return <>
+    <p>{strings.globe.noHeadline}</p>
+    {outlet && (url && pinned ? <a href={url.href} target="_blank" rel="noopener noreferrer"><bdi>{outlet}</bdi></a> : <bdi>{outlet}</bdi>)}
+  </>;
+}
 
 export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
   base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; lowDetail:boolean; close:()=>void;
 }) {
   const [row, setRow] = useState<CityTitle | null>(null);
+  const [leftOut, setLeftOut] = useState<CityTitle | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "limit" | "ready">("loading");
   const {entry, row:pointRow} = point;
   const place = useMemo(() => {
     if (!pinned) return null;
     const {longitude, latitude} = coordinatesAt(vectorsFor(entry), pointRow);
-    const city = nearbyCity(longitude, latitude);
-    return city ? strings.globe.nearPlace.replace("{place}", city.name) : formatCoordinates(latitude, longitude);
+    const city = nearestCity(longitude, latitude);
+    return (city.km <= NEAR_KM ? strings.globe.nearPlace : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
   }, [entry, pinned, pointRow]);
   const advance = useRef<(() => void) | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -69,6 +81,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
         if (request.signal.aborted) return;
         const match = page.rows[0] ?? null;
         setRow(match);
+        setLeftOut(query.leftOut);
         setStatus(match ? "ready" : page.more ? "more" : "missing");
       }).catch(error => { if (!request.signal.aborted) setStatus(error instanceof DayLimit ? "limit" : "error"); })
         .finally(() => { reading = false; });
@@ -101,7 +114,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     </> : status === "more" || status === "error" ? <>
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
-    </> : <p>{status === "missing" ? strings.globe.noHeadline : status === "limit" ? strings.globe.dayLimit : strings.headlines.loading}</p>}
+    </> : status === "missing" ? <NoHeadline report={leftOut} pinned={pinned} /> : <p>{status === "limit" ? strings.globe.dayLimit : strings.headlines.loading}</p>}
       {pinned && lowDetail && <small className={styles.storyNotice}>{strings.globe.coarse}</small>}
       </div>
     </div>

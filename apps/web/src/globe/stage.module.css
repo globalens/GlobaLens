@@ -7,10 +7,12 @@
   --gl-inset-left: 0px;
   --gl-inset-right: 0px;
   --gl-inset-bottom: round(nearest, clamp(235px, 35dvh, 385px), 2px);
-  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .207), 160px);
+  /* The planet leaves a strip above it for the numbers and one below it for the controls. */
+  --gl-ring: clamp(38px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom) - 72px) * .2268), 160px);
   --gl-radius: calc(var(--gl-ring) / 0.45367);
   --gl-paper-height: var(--gl-inset-bottom);
-  --gl-timeline-height: clamp(202px, 26dvh, 223px);
+  --gl-timeline-height: 146px;
+  --gl-ring-open: var(--gl-ring);
   --gl-crossfade: 400ms;
 
   position: fixed;
@@ -19,13 +21,14 @@
 
 @media (max-width: 767px) {
   .app {
+    --gl-timeline-height: clamp(196px, 25dvh, 212px);
     --gl-inset-bottom: round(nearest, 31dvh, 2px);
-    --gl-ring: min(20vw, 15dvh, 104px);
+    --gl-ring: min(21vw, calc((69dvh - var(--gl-inset-top) - 92px) * .2268), 104px);
   }
 
   .app[data-detent="half"] {
     --gl-inset-bottom: 50%;
-    --gl-ring: min(20vw, calc((50dvh - var(--gl-inset-top)) * .207), 104px);
+    --gl-ring: min(21vw, calc((50dvh - var(--gl-inset-top) - 24px) * .2268), 104px);
   }
 
   .app[data-detent="full"] {
@@ -68,7 +71,7 @@
   visibility: hidden;
 }
 
-.stage[inert] .mapControls { display: none; }
+.stage[inert] .foot { display: none; }
 
 .stage .webgl {
   position: absolute;
@@ -95,7 +98,7 @@
   pointer-events: auto;
 }
 
-.viewport {
+.viewport, .glow {
   position: absolute;
   inset: var(--gl-inset-top) var(--gl-inset-right) var(--gl-inset-bottom) var(--gl-inset-left);
   pointer-events: none;
@@ -131,126 +134,52 @@
   .viewport .ring::before, .viewport .ring::after { scale: none; opacity: 1; transition: none; }
 }
 .app[data-webgl="ready"] .ring { visibility: visible; }
-.hud, .coords, .notice {
+.notice {
   border-radius: 4px;
   padding: 3px 7px;
   background: var(--color-canvas);
   color: var(--color-text-2);
-  font: var(--type-data);
+  font: var(--type-caption);
   font-variant-numeric: tabular-nums;
 }
-.hud, .notice { position: absolute; }
-.hud {
-  /* Keep the radius near the ring while leaving room for the map footer on short views. */
-  top: clamp(0px, calc(50% + .71 * var(--gl-ring)), calc(100% - 104px));
-  left: min(calc(50% + .71 * var(--gl-ring)), calc(100% - 136px));
-  right: 8px;
-  width: fit-content;
-  color: var(--color-lens-300);
-}
-.hud small { color: var(--color-text-3); text-transform: uppercase; margin-left: 6px; }
+.notice { position: absolute; }
 .notice { left: 8px; top: 4px; }
-/* The Lens readout and the low-detail notice stack at the top left, beside the opening hint. */
-.corner {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline: 16px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(26rem) minmax(0, 1fr);
-  align-items: start;
-  justify-items: start;
-  gap: 6px;
+/* The glow at the edge of the globe: the first picture's, kept at the size of the live globe by the
+   map (interactive-map.ts). It is drawn for a globe of 500 px, reaching 1.05 times that. */
+.rim {
+  position: absolute; top: 50%; left: 50%; width: 1050px; height: 1050px; margin: -525px 0 0 -525px;
+  background: radial-gradient(circle closest-side, transparent 93%, rgb(71 140 196 / 19%) 95.2%, transparent);
+  opacity: 0; transition: opacity var(--gl-crossfade) var(--ease-out);
 }
-.corner > * { grid-column: 1; max-width: 18rem; }
-.corner .notice { position: static; }
-@media (max-width:767px), (max-height:500px) {
-  .corner { inset-block-start: 6px; inset-inline: 8px 96px; }
+.app[data-webgl="ready"] .rim { opacity: 1; }
+.top {
+  position: absolute; inset: 8px 12px auto; z-index: 1; isolation: isolate;
+  display: grid; justify-items: center; gap: 6px;
 }
+.top .notice { position: static; margin: 0; }
+.foot {
+  position: absolute; inset: auto 12px 12px;
+  display: flex; align-items: end; gap: 8px; pointer-events: none;
+}
+.foot > :not(.hint) { pointer-events: auto; }
+.hint {
+  position: absolute; inset: auto 60px -4px; margin: 0; text-align: center;
+  color: var(--color-text-1); font: 500 14px/20px var(--font-ui); text-shadow: 0 0 6px #030509, 0 0 2px #030509;
+  animation: hint 9s both;
+}
+@keyframes hint { 0% { opacity: 0; } 6%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 
-.mapControls {
-  position: absolute;
-  inset: 8px 16px 14px;
-  display: grid;
-  grid-template-areas: "key coords" "key credits";
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-}
-.coords { grid-area: coords; justify-self: end; }
-.legend {
-  grid-area: key;
-  justify-self: start;
-  max-inline-size: 100%;
-  max-block-size: 100%;
-  overflow: auto;
-  z-index: 1;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
-  background: var(--color-surface-1);
-  padding: 0 12px;
-  color: var(--color-text-2);
-  font: 450 12px/1.35 var(--font-ui);
-  pointer-events: auto;
-}
-.legend button {
-  display: block;
-  margin: 0 0 8px;
-  padding: 5px 8px;
-  color: var(--color-text-1);
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-control);
-  border-radius: 4px;
-  cursor: pointer;
-}
-.legend summary {
-  min-height: 38px;
-  align-content: center;
-  cursor: pointer;
-  font: var(--type-micro);
-  letter-spacing: var(--tracking-micro);
-  text-transform: uppercase;
-}
-.legend p { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; }
-/* The samples are the map's own colours. Forced colours would paint them like the page behind them. */
-.legend i { flex: none; width: 10px; height: 10px; forced-color-adjust: none; }
-.legend b { margin-inline-start: auto; font: var(--type-micro); color: var(--color-text-1); }
-.disc { border-radius: 100%; background: var(--color-att-3); box-shadow: 0 0 5px var(--color-att-2); transform: scale(.58); }
-/* One, a few and many reports, in the colours and order of light-ramp.ts. */
-.lights { flex: none; display: flex; align-items: center; gap: 5px; }
-.lights i { border-radius: 50%; }
-.lights i:nth-child(1) { width: 3px; height: 3px; background: var(--color-att-1); }
-.lights i:nth-child(2) { width: 5px; height: 5px; background: var(--color-att-2); box-shadow: 0 0 4px color-mix(in srgb, var(--color-att-2) 50%, transparent); }
-.lights i:nth-child(3) { width: 9px; height: 9px; background: var(--color-att-3); box-shadow: 0 0 9px 1px var(--color-att-2); }
-.wash { border-radius: 30%; background: var(--color-att-1); }
-.noPoint { border-bottom: 1px dashed var(--color-text-3); transform: translateY(-4px); }
-
-@media (max-width: 1100px) {
-  .mapControls {
-    inset-block-start: 8px;
-    grid-template-areas: "key coords" "credits credits";
-    grid-template-columns: minmax(0, 1fr) max-content;
-  }
-}
-
-@media (max-width: 767px) {
-  .mapControls { inset-inline: 8px; inset-block-end: 8px; }
-  .legend { padding-inline: 8px; }
-  .hud { left: 50%; right: auto; translate: -50% 0; white-space: nowrap; }
-  .notice { font-size: 11px; }
-}
-
-.marker {
-  width: 17px;
-  height: 17px;
-  border: 2px solid var(--color-lens-500);
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--color-canvas);
-  pointer-events: none;
-}
+/* The pin, the list's own sign, stands on its light: the turned square's corner is 12 px below its
+   middle. The map leaves room for it and writes the name under the light (pin-label.ts). */
+.marker { width: 17px; height: 17px; pointer-events: none; }
+.marker::before, .marker::after { content: ""; position: absolute; border-radius: 50%; translate: 0 -13px; }
+.marker::before { inset: 0; border-end-start-radius: 0; rotate: -45deg; background: var(--color-lens-500); box-shadow: 0 0 0 2px var(--color-canvas); }
+.marker::after { inset: 5.5px; background: var(--color-canvas); }
+@media (forced-colors: active) { .marker::before { forced-color-adjust: none; } }
 .story {
   position: absolute;
-  inset-block-start: 14px;
+  /* Below the numbers. A phone needs their place too. */
+  inset-block-start: 46px;
   inset-inline-end: 14px;
   width: min(19rem, calc(100% - 28px));
   max-height: 50%;
@@ -267,23 +196,21 @@
 .storyLabel > bdi { overflow-wrap: anywhere; }
 .storyLabel button { flex: none; min-width: 32px; min-height: 32px; color: inherit; background: none; border: none; cursor: pointer; font-size: 20px; }
 .story p, .story a { display: block; margin: 6px 0; color: inherit; font: var(--type-headline-sm); }
+/* Without a headline the outlet leads to the article, and stays as small as it is under one. */
+.story p + a { min-height: var(--layout-target-min); align-content: center; margin-block: 0; font: var(--type-ui); }
 .storyContent > bdi { color: var(--color-text-2); font: var(--type-ui); }
 .storyNotice, .storyCue { display: none; }
 
 .zoom {
-  pointer-events: auto;
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
+  flex: none; margin-inline-start: auto;
   display: grid;
   overflow: hidden;
   border: 1px solid var(--color-border-control);
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--color-surface-1);
 }
 .zoom button {
-  width: 38px; height: 38px;
+  width: 36px; height: 38px; padding: 0;
   border: 0; background: transparent; color: var(--color-text-1);
   font: 500 20px/1 var(--font-ui); cursor: pointer;
 }
@@ -291,63 +218,51 @@
 .zoom button:disabled { color: var(--color-text-3); cursor: default; }
 .zoom button:not(:disabled):hover { background: var(--color-surface-2); }
 .zoom button:focus-visible { outline-offset: -3px; }
-@media (pointer: coarse) { .zoom button { width: 44px; height: 44px; } }
-@media (max-height: 640px) and (max-width: 767px) {
-  .zoom { right: 6px; top: 6px; transform: none; grid-auto-flow: column; }
+@media (pointer: coarse) { .zoom { border-radius: 23px; } .zoom button { width: 48px; height: 44px; } }
+@media (max-width: 767px), (max-height: 500px) {
+  /* Side by side the pair is as low as the button across from it, below the globe. */
+  .foot { inset-inline: 10px; inset-block-end: 10px; flex-wrap: wrap; }
+  .zoom { grid-auto-flow: column; }
   .zoom button + button { border-block-start: 0; border-inline-start: 1px solid var(--color-border-subtle); }
+  .hint { position: static; order: -1; flex: 1 0 100%; font-size: 13px; }
 }
 .stage:has(.webgl canvas:focus-visible) .viewport::after {
   content:""; position:absolute; inset:3px; pointer-events:none;
   border:2px solid var(--color-lens-500); border-radius:5px;
 }
 
-.corner > .hint {
-  grid-area: 1 / 2;
-  max-width: none;
-  margin: 0;
-  border-radius: 5px;
-  padding: 4px 8px;
-  color: var(--color-text-2);
-  background: var(--color-canvas);
-  font: var(--type-ui);
-  text-align: center;
-}
-/* Without room beside the readout, the hint goes under it and still waits for the first turn. */
-@media (max-width: 900px) {
-  .corner { grid-template-columns: minmax(0, 1fr); }
-  .corner > .hint { grid-area: auto / 1; text-align: start; }
-}
 @media (max-width: 767px) { .app:not([data-detent="peek"]) .hint { display: none; } }
+/* A low phone has no room under the globe. The hint takes the credit's place once that has folded. */
+@media (max-width: 767px) and (max-height: 720px) {
+  .app { --gl-ring: min(21vw, calc((69dvh - var(--gl-inset-top) - 108px) * .2268), 104px); }
+  .hint { position: absolute; inset: auto 108px 0 54px; min-height: 44px; display: grid; align-content: center; font-size: 12px; line-height: 16px; animation-delay: 7.4s; }
+}
 @media (max-height: 500px), (max-width: 359px) { .hint { display: none; } }
 /* A short landscape phone has room beside the globe for the newspaper. */
 @media (min-width:560px) and (max-height:500px) and (orientation:landscape) {
   .app,.app[data-detent] {
     --gl-landscape-sheet:clamp(240px,40vw,420px);
     --gl-inset-right:var(--gl-landscape-sheet);
+    --gl-timeline-height:104px;
     --gl-inset-bottom:0px;
-    --gl-ring:min(calc((100dvh - var(--gl-inset-top)) * .20),calc((100vw - var(--gl-inset-right)) * .195));
+    --gl-ring:min(calc((100dvh - var(--gl-inset-top) - 60px) * .2268),calc((100vw - var(--gl-inset-right)) * .195));
   }
   .svg {left:calc((100% - var(--gl-inset-right)) / 2 - var(--gl-radius) * 1.08);}
-  .zoom {top:8px;right:8px;transform:none;grid-auto-flow:column;}
-  .zoom button + button {border-block-start:0;border-inline-start:1px solid var(--color-border-subtle);}
-  .mapControls {inset:6px 6px 6px;grid-template-areas:"key coords" "credits credits";grid-template-columns:minmax(0,1fr) max-content;}
 }
 
 @media (max-width:767px), (max-height:500px) and (orientation:landscape) {
-  .viewport:has(.story) .zoom {top:8px;right:8px;transform:none;grid-auto-flow:row;}
-  .viewport:has(.story) .zoom button + button {border-block-start:1px solid var(--color-border-subtle);border-inline-start:0;}
-  .story {inset-inline:8px 64px;inset-block-start:8px;width:auto;max-width:19rem;}
+  .story {inset-inline:8px;inset-block-start:8px;width:auto;max-width:19rem;}
   .story[data-pinned="true"] {
     display: flex;
     flex-direction: column;
-    max-height: max(0px, calc(var(--gl-pin-y) - 28px));
+    max-height: max(0px, calc(var(--gl-pin-y) - 40px));
     overflow: hidden;
   }
   .viewport[data-pin-card="below"] .story[data-pinned="true"] {
-    inset-block-start: calc(var(--gl-pin-y) + 20px);
-    max-height: max(0px, calc(100% - var(--gl-pin-y) - 84px));
+    /* Below the light and the name written under it. */
+    inset-block-start: calc(var(--gl-pin-y) + 32px);
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 96px));
   }
-  .viewport[data-pin-card="below"]:has(.story[data-pinned="true"]) .legend:not([open]) { align-self: start; }
   /* A compact pinned card already occupies the floating notice's corner. */
   .viewport:has(.story[data-pinned="true"]) .lowDetailNotice { display: none; }
   .storyNotice { display: block; margin-block-start: 6px; color: var(--color-text-2); font: var(--type-caption); }
@@ -371,20 +286,22 @@
 
 .tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
 
-/* Dock portrait replay between the map and the newspaper. Keep the ring inside the
-   remaining map and leave the first article visible throughout manual scrubbing. */
+/* The Timeline stands between the map and what is below it. The ring stays inside the map that is
+   left, and the first article stays in view throughout manual scrubbing. */
+.app:has(dialog[open][data-tool="timeline"]) .stage {
+  --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
+  --gl-ring: min(var(--gl-ring-open), max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom) - 72px) * .2268)));
+  --gl-radius: calc(var(--gl-ring) / 0.45367);
+}
+.app:has(dialog[open][data-tool="timeline"]) .hint { display: none; }
 @media (max-width:767px) and (orientation:portrait) {
   .app:has(dialog[open][data-tool="timeline"]) .stage {
-    --gl-inset-bottom: calc(var(--gl-paper-height) + var(--gl-timeline-height));
     --gl-ring: min(20vw, max(18px, calc((100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)), 104px);
-    --gl-radius: calc(var(--gl-ring) / 0.45367);
   }
-  .app:has(dialog[open][data-tool="timeline"]) .hint { display:none; }
 }
 
 @media (max-width:359px) and (orientation:portrait) {
   .app:has(dialog[open][data-tool="timeline"]) .stage { --gl-ring: min(20vw, max(42px, (100dvh - var(--gl-inset-top) - var(--gl-inset-bottom)) * .24)); }
-  .app:has(dialog[open][data-tool="timeline"]) .coords { visibility:hidden; }
 }
 
 @media (max-width:359px) and (max-height:640px) and (orientation:portrait) {
@@ -394,8 +311,9 @@
   }
   .app:has(dialog[open][data-tool="timeline"]) .viewport .story[data-pinned="true"] {
     padding-block: 4px;
-    max-height: max(0px, calc(var(--gl-pin-y) - 19px));
+    max-height: round(down, max(0px, calc(var(--gl-pin-y) - 34px)), 1px);
   }
+  .app:has(dialog[open][data-tool="timeline"]) .marker::before, .app:has(dialog[open][data-tool="timeline"]) .marker::after { scale: .6; translate: 0 -8px; }
   .app:has(dialog[open][data-tool="timeline"]) .story[data-pinned="true"] .storyLabel > bdi {
     max-inline-size: calc(100% - 126px);
     font: var(--type-caption);
@@ -407,20 +325,25 @@
     border: 0;
   }
   .app:has(dialog[open][data-tool="timeline"]) .viewport[data-pin-card="below"] .story[data-pinned="true"] {
-    max-height: max(0px, calc(100% - var(--gl-pin-y) - 60px));
+    max-height: max(0px, calc(100% - var(--gl-pin-y) - 72px));
   }
 }
 
-/* On a panoramic display, size the planet from its own pane in both dimensions. */
-@media (min-width: 1180px) and (min-aspect-ratio: 7/4) and (min-height: 501px) {
+/* Globe and newspaper side by side, from 16:10 up: a quiet column on a laptop, two on a wide screen.
+   The planet is as large as its own pane allows in both directions (ADR-0032). */
+@media (min-width: 1180px) and (min-aspect-ratio: 16/10) and (min-height: 501px) {
   .app {
-    --gl-inset-right: 47vw;
+    --gl-inset-right: 42vw;
     --gl-inset-bottom: 0px;
-    --gl-ring: min(calc((100dvh - var(--gl-inset-top)) * .224), 11.3vw);
+    /* The glow reaches 1.05 times the globe and has air on all sides. */
+    --gl-ring: min(calc((100dvh - var(--gl-inset-top) - 100px) * .2268), 11.7vw);
   }
   .svg {
     left: calc((100% - var(--gl-inset-right)) / 2 - var(--gl-radius) * 1.08);
   }
+}
+@media (min-width: 1536px) and (min-aspect-ratio: 16/10) and (min-height: 501px) {
+  .app { --gl-inset-right: 47vw; --gl-ring: min(calc((100dvh - var(--gl-inset-top) - 100px) * .2268), 10.7vw); }
 }
 
 /* The map supplies the canvas and the marker. The reader supplies its controls and

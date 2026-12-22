@@ -107,7 +107,7 @@ for (const size of [{width:844,height:390},{width:640,height:320}]) {
     }
     const globe = await page.locator("#gl-first-paint").boundingBox();
     const canvas = await page.getByRole("region",{name:"Interactive globe"}).boundingBox();
-    const reader = await page.getByRole("complementary",{name:"In the Lens"}).boundingBox();
+    const reader = await page.getByRole("complementary",{name:"News from this area"}).boundingBox();
     const masthead = await page.locator("header").first().boundingBox();
     if (!globe || !canvas || !reader || !masthead) throw new Error("missing landscape layout");
     expect(globe.y).toBeGreaterThanOrEqual(masthead.y+masthead.height-1);
@@ -121,9 +121,9 @@ for (const size of [{width:844,height:390},{width:640,height:320}]) {
 test("opening the newspaper halfway keeps the radius clear of the phone zoom controls", async ({page}) => {
   await page.setViewportSize({width:390,height:664});
   await page.goto("/?ll=20,30");
-  const radius = page.getByLabel("Lens radius", {exact:true});
+  const radius = page.getByLabel("Reach of the ring", {exact:true});
   await expect(radius).toBeVisible();
-  await page.getByRole("button",{name:"Show more of the list"}).click();
+  await page.getByRole("button",{name: "More news", exact: true}).click();
   await expect(radius).toContainText(/3,?000 km/);
   const zoom = await page.getByRole("button",{name:"Zoom out"}).boundingBox();
   const badge = await radius.locator("..").boundingBox();
@@ -133,7 +133,7 @@ test("opening the newspaper halfway keeps the radius clear of the phone zoom con
   const area = await visibleMap(page);
   const globe = await page.locator("#gl-first-paint").boundingBox();
   expect(globe?.height).toBeLessThanOrEqual(area.height);
-  await page.getByRole("button",{name:"Show more map"}).click();
+  await page.getByRole("button",{name:"More map",exact:true}).click();
   await expect(page.locator("[data-detent]")).toHaveAttribute("data-detent","peek");
-  await expect(page.getByRole("button",{name:"Show more of the list"})).toBeFocused();
+  await expect(page.getByRole("button",{name: "More news", exact: true})).toBeFocused();
 });

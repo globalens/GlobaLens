@@ -1,0 +1,49 @@
+/* What every page shares: the paper it is printed on and the masthead above it. */
+.paper {
+  --color-text-1: #192822;
+  --color-text-2: #37483e;
+  --color-text-3: #546356;
+  --color-divider: #c8cebd;
+  --color-border-subtle: #c6cfbc;
+  --color-border-strong: #a1ad98;
+  --color-border-control: #71816e;
+  --color-surface-1: #f3f4ea;
+  --color-surface-2: #e5eadc;
+  --color-surface-3: #d8e1cf;
+  --color-lens-300: #38591b;
+  --color-lens-500: #355615;
+  --color-lens-700: #536b34;
+  --color-warning: #6e4516;
+  background: var(--color-surface-1); color: var(--color-text-1);
+}
+.topBar {
+  z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 4px clamp(12px, 2vw, 28px);
+  min-height: var(--layout-top-bar);
+  padding: max(4px, env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 4px max(16px,env(safe-area-inset-left));
+  border-block-end: 1px solid #a9b6a5; background: #e6ecde; color: #1a3229;
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--layout-target-min);
+  color: inherit; font: 560 26px/1 var(--font-chrome); letter-spacing: -.06em; text-decoration: none;
+}
+.brandMark { position: relative; width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; }
+.brandMark::before {
+  content: ""; position: absolute; inset: 8px 0 auto;
+  border-block-start: 1px solid currentColor; transform: rotate(-12deg);
+}
+.brandMark::after {
+  content: ""; position: absolute; inset: 3px 6px;
+  border: 1px solid currentColor; border-radius: 50%; transform: rotate(26deg);
+}
+.topBar > a:focus-visible, .topBar > nav > :focus-visible { outline-color: #315b32; }
+@media (max-width: 767px) {
+  .topBar {
+    gap: 2px 7px; padding-inline: max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));
+    min-height: calc(var(--layout-top-bar) + env(safe-area-inset-top));
+  }
+  .brand { gap: 5px; font-size: 22px; }
+  .brandMark { height: 17px; width: 17px; }
+  .brandMark::after { inset: 2px 5px; }
+}
+@media (max-width: 480px) { .topBar { column-gap: 5px; } .brand { font-size: 1.25rem; } }
+@media (max-width: 359px) { .topBar { gap: 2px 3px; } .brand { font-size: 1.0625rem; } .brandMark { display: none; } }

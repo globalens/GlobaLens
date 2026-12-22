@@ -1,7 +1,7 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
-import {articleUrl, headlineWords, syndicatedKey} from "./story-identity";
+import {addedWords, articleUrl, headlineCore, headlineWords, isPageName, mainPart, turned, wording} from "./story-identity";
 
 export interface RankedTitle extends CityTitle {
   namesPlace?: boolean;
@@ -20,100 +20,72 @@ interface Group {
   count: number;
   languages: Set<number>;
   outlets: Map<string, Omit<OutletCopies,"original"> & { linked?: {row: CityTitle; href: string} }>;
-  words: string[];
-  anchors: Set<string>;
+  /** The first title's own words, place and time. Every later wording is held against these. */
+  first: {words: string[]; main: ReturnType<typeof mainPart>; outlet: string; iv: number; distanceKm: number | undefined};
 }
 
 const english = LANGS.findIndex(language => language.tag === "en");
 
-function signature(text: string) {
-  const words = headlineWords(text);
-  const anchors = new Set(words.slice(2).map((word, i) => words[i] + " " + words[i+1] + " " + word));
-  return {words, anchors};
-}
+// A wording is only the same story when it is reported nearby and within a day.
+const DAY = 96;
+const NEARBY_KM = 150;
 
-function qualifiers(words: string[]): string {
-  return words.filter(w => /\p{N}/u.test(w) || /^(?:not|no|never|denies|denied|may|might|could|allegedly|alleged|reportedly|unlikely|formerly|sans|pas|nicht|kein|sin|não|не)$/u.test(w)).join(" ");
-}
-
-/** A short appositive can break several trigrams in an otherwise verbatim headline. */
-function oneInsertion(a: string[], b: string[]) {
-  const shorter = a.length < b.length ? a : b;
-  const longer = shorter === a ? b : a;
-  const extra = longer.length - shorter.length;
-  if (shorter.length < 9 || extra < 1 || extra > Math.min(5, shorter.length / 2)) return false;
-  let prefix = 0;
-  while (prefix < shorter.length && shorter[prefix] === longer[prefix]) prefix++;
-  return shorter.slice(prefix).every((word,i) => word === longer[prefix+i+extra]);
-}
+const phrases = (words: string[]) => new Set(words.slice(1).map((word,i) => words[i] + " " + word));
 
 function newest(a: CityTitle, b: CityTitle) {
   return b.t - a.t || b.iv - a.iv || b.key - a.key;
 }
 
-/** Groups only records joined to the current place, language and time. Every fuzzy match
- * must match the original anchor, so a chain of progressively different titles cannot merge. */
+/** Groups only records joined to the current place, language and time. Every near-identical
+ * wording must match its group's first title, so a chain of progressively different titles cannot merge. */
 export class StoryGroups {
   readonly #groups = new Set<Group>();
   readonly #identities = new Set<string>();
   readonly #exact = new Map<string, Group>();
-  readonly #anchors = new Map<string, Group[]>();
+  readonly #phrases = new Map<string, Group[]>();
+  /** The latest report left out because its title only names a page. */
+  leftOut: CityTitle | null = null;
 
   get size() { return this.#groups.size; }
 
-  add(row: CityTitle, proximity = 0, distanceKm?: number) {
-    const id = row.iv + "/" + row.key;
+  add(found: CityTitle, proximity = 0, distanceKm?: number) {
+    const id = found.iv + "/" + found.key;
     if (this.#identities.has(id)) return;
     this.#identities.add(id);
+    if (isPageName(found)) { this.leftOut = found; return; }
+    // Some outlets state a time that lies ahead. Nothing was published after GDELT collected it.
+    const row = found.t > found.iv * 15 ? {...found, t:found.iv * 15} : found;
     const published = publisherUrl(row.url);
     const href = published?.href;
     const url = articleUrl(published);
     const urlKey = url && "url:" + url;
     const hashKey = "hash:" + row.hash;
-    const syndicated = syndicatedKey(row,published);
     const englishTitle = row.lang === english ? row.title : row.gloss && !row.gloss.rough ? row.gloss.text : null;
-    const wordsInEnglish = englishTitle && signature(englishTitle).words;
+    const wordsInEnglish = englishTitle && headlineWords(englishTitle);
     const glossKey = wordsInEnglish && wordsInEnglish.length >= 8 ? "en:" + wordsInEnglish.join(" ") : null;
     let group = this.#exact.get(hashKey) ?? (urlKey ? this.#exact.get(urlKey) : undefined) ??
-      (glossKey ? this.#exact.get(glossKey) : undefined) ?? (syndicated ? this.#exact.get(syndicated) : undefined);
+      (glossKey ? this.#exact.get(glossKey) : undefined);
     if (!group) {
-      const {words, anchors} = signature(row.title);
-      if (words.length >= 7) {
-        const candidates = new Map<Group, number>();
-        for (const anchor of anchors) {
-          for (const item of this.#anchors.get(row.lang + "/" + anchor) ?? []) {
-            candidates.set(item, (candidates.get(item) ?? 0) + 1);
-          }
-        }
-        for (const [candidate, shared] of candidates) {
-          // Require near-complete overlap on the shorter title as well as comparable lengths.
-          const similar = shared >= .82 * Math.min(anchors.size, candidate.anchors.size) &&
-            shared >= .68 * Math.max(anchors.size, candidate.anchors.size);
-          if ((similar || oneInsertion(words,candidate.words)) &&
-              qualifiers(words) === qualifiers(candidate.words)) {
-            group = candidate;
-            break;
-          }
-        }
-      }
+      const tag = langByIndex(row.lang)?.tag ?? "und";
+      const core = headlineCore(row);
+      const words = wording(core, tag);
+      const first = {words, main:mainPart(row,tag), outlet:row.outlet.trim(), iv:row.iv, distanceKm};
+      group = this.#sameWording(first, turned(core,tag), row.lang);
       if (!group) {
-        group = {representative:row, proximity, distanceKm, count:0, outlets:new Map(), languages:new Set(), words, anchors};
+        group = {representative:row, proximity, distanceKm, count:0, outlets:new Map(), languages:new Set(), first};
         this.#groups.add(group);
-        if (words.length >= 7) {
-          for (const anchor of anchors) {
-            const key = row.lang + "/" + anchor;
-            const bucket = this.#anchors.get(key) ?? [];
-            // A ubiquitous phrase is a poor candidate key. Other distinctive anchors still match.
-            if (bucket.length < 32) bucket.push(group);
-            this.#anchors.set(key, bucket);
-          }
+        for (const phrase of phrases(words)) {
+          const key = row.lang + "/" + phrase;
+          const bucket = this.#phrases.get(key) ?? [];
+          // A ubiquitous phrase finds too much. Other, distinctive phrases still match.
+          if (bucket.length < 32) bucket.push(group);
+          this.#phrases.set(key, bucket);
         }
       }
     }
     this.#exact.set(hashKey, group);
     if (urlKey) this.#exact.set(urlKey, group);
     if (glossKey) this.#exact.set(glossKey, group);
-    if (syndicated) this.#exact.set(syndicated, group);
     group.count++;
     group.languages.add(row.lang);
     if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {
@@ -131,6 +103,27 @@ export class StoryGroups {
       firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
       ...(linked && {linked}),
     });
+  }
+
+  /** The group whose first title is this one, up to a few added words. The closest wins. */
+  #sameWording({words, main, outlet, iv, distanceKm}: Group["first"], turnedWords: string[] | null, lang: number): Group | undefined {
+    const candidates = new Map<Group, number>();
+    for (const phrase of phrases(words)) {
+      for (const group of this.#phrases.get(lang + "/" + phrase) ?? []) candidates.set(group, (candidates.get(group) ?? 0) + 1);
+    }
+    let best: Group | undefined;
+    let fewest = Infinity;
+    for (const [group, shared] of candidates) {
+      const {first} = group;
+      if (shared < Math.min(words.length, first.words.length) / 3 || Math.abs(first.iv - iv) > DAY ||
+          Math.abs((first.distanceKm ?? 0) - (distanceKm ?? 0)) > NEARBY_KM) continue;
+      // One outlet's titles can share a long slogan behind different short headlines.
+      const sameMain = main && main.text === first.main?.text && (outlet !== first.outlet || (main.leads && first.main.leads));
+      const added = sameMain ? 0 :
+        addedWords(words, first.words) ?? (turnedWords && addedWords(turnedWords, first.words));
+      if (added !== null && added < fewest) [best, fewest] = [group, added];
+    }
+    return best;
   }
 
   ranked(mentionsPlace?: (text: string) => boolean, preferredLanguages?: readonly string[], mentionsCountry?: (text: string) => boolean): RankedTitle[] {
@@ -166,6 +159,10 @@ export class StoryGroups {
         seen.set(source, item.previous + 1);
       }
       ranked.sort((a,b) => b.evidence - a.evidence || Number(b.readable) - Number(a.readable) || a.previous - b.previous);
+      // The place decides the order, but the first row is the one a visitor reads. It gives way
+      // to the next that names the city or the country in a language they know.
+      const lead = ranked[0]?.readable === false ? ranked.findIndex(item => item.readable && item.evidence > 0) : -1;
+      if (lead > 0) ranked.unshift(...ranked.splice(lead,1));
     }
     return ranked.map(item => item.row);
   }

@@ -1,7 +1,8 @@
 // New data, and the map becoming ready, leave the list someone is reading where it is.
 import {expect,test,type Page} from "@playwright/test";
+import { openList } from "./support";
 
-const list = (page:Page) => page.getByRole("region",{name:"Headlines in the Lens"});
+const list = (page:Page) => page.getByRole("region",{name:"Headlines from this area"});
 const rows = (page:Page) => list(page).locator("li:has(> a)");
 const offer = (page:Page) => list(page).getByRole("button",{name:/new reports here/});
 
@@ -92,7 +93,7 @@ test("rows keep their height when the map becomes ready", async ({page}) => {
   await serveMovingList(page);
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/data/basemap/**",async route => { await hold; await route.continue(); });
+  await page.route(/\/data\/(?:basemap|geo)\//,async route => { await hold; await route.continue(); });
   try {
     await page.goto("/?ll=20,30");
     await expect(rows(page).nth(1)).toBeAttached();
@@ -126,8 +127,8 @@ test("headlines stay where they are when the map names the place", async ({page,
   });
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/data/basemap/**",async route => { await hold; await route.continue(); });
-  const place = page.getByRole("complementary",{name:"In the Lens"}).getByRole("heading",{level:2});
+  await page.route(/\/data\/(?:basemap|geo)\//,async route => { await hold; await route.continue(); });
+  const place = page.getByRole("complementary",{name:"News from this area"}).getByRole("heading",{level:2});
   try {
     await page.goto("/?ll=20,30");
     await expect(rows(page).first()).toBeAttached();
@@ -169,7 +170,7 @@ async function readTo26(page:Page, isMobile:boolean) {
   await serveMovingList(page);
   await page.goto("/?ll=20,30");
   await expect(rows(page)).toHaveCount(50);
-  if (isMobile) await page.getByRole("button",{name:"Read headlines"}).tap();
+  if (isMobile) await openList(page);
   const row = rows(page).nth(25);
   const title = await row.getByRole("link").first().innerText();
   await expect(async () => {
@@ -187,7 +188,8 @@ for (const way of ["Back from another page","a reload","Back from another place"
     const {title,before} = await readTo26(page,isMobile);
     if (way === "a reload") await page.reload();
     else if (way === "Back from another page") {
-      await page.getByRole("link",{name:"Sources",exact:true}).first().click();
+      // Without scrolling to it: the link stands below the last headline.
+      await page.getByRole("link",{name:"Sources",exact:true}).evaluate(el => (el as HTMLElement).click());
       await expect(page.getByRole("heading",{level:1,name:"Sources and attributions"})).toBeVisible();
       await page.goBack();
     } else {
@@ -204,7 +206,7 @@ for (const way of ["Back from another page","a reload","Back from another place"
   });
 }
 
-for (const [topic,answer] of [["nothing-like-this","No matching headlines in this area."],["dispatch","Synthetic dispatch number"]] as const) {
+for (const [topic,answer] of [["nothing-like-this","No headlines with “nothing-like-this” here."],["dispatch","Synthetic dispatch number"]] as const) {
   test(`a search for "${topic}" from partway down the list shows its answer`, async ({page,isMobile}) => {
     await readTo26(page,isMobile);
     // Real pages have a long column of region rows below the headlines, so a short answer leaves the list scrolled.

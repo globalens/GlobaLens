@@ -1,10 +1,8 @@
 // The plain P1 states (design note Q7; frame 2, column C), with the plan's own copy.
-import { Badge, formatUtcClock, interpolate, staleCopy, strings, Time } from "@globalens/ui";
+import { Badge, formatMoment, formatUtc, interpolate, staleCopy, strings, Time } from "@globalens/ui";
 
 import type { PanelBlock } from "./state";
 import styles from "./shell.module.css";
-
-const savedAt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
 /** Without `onLatest` no block offers the latest edition: a site that is one saved day has none. */
 export function StateBlocks({ blocks, onRetry, onLatest, announce = true }: {
@@ -56,7 +54,8 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
       return (
         <>
           <p className={styles.copy}>
-            <b>{interpolate(strings.states.saved, { time: <time key="time" dateTime={new Date(block.at).toISOString()}>{savedAt.format(block.at)}</time> })}</b>
+            <b>{interpolate(strings.states.saved, { time:
+              <time key="time" dateTime={new Date(block.at).toISOString()} title={formatUtc(block.at)}>{formatMoment(block.at)}</time> })}</b>
             {" "}{strings.states.savedHelp}
           </p>
           {latest}
@@ -78,7 +77,7 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
     case "stale":
       return (
         <Badge tone="warning" size="block">
-          {staleCopy({ streams: block.streams, sinceUtc: formatUtcClock(block.since) })}
+          {interpolate(staleCopy(block.streams), { since: <Time key="since" at={block.since} /> })}
         </Badge>
       );
     case "paused":

@@ -144,9 +144,11 @@ const radians = Math.PI / 180;
 const cityVectors = cities.map(([, , lon, lat]) => [Math.cos(lat*radians)*Math.cos(lon*radians),
   Math.cos(lat*radians)*Math.sin(lon*radians), Math.sin(lat*radians)] as const);
 
+/** A place this close to a city goes by its name. */
+export const NEARBY_KM = 28;
 /** Only name a city when a settled point is actually near its published coordinates.
  * Small coastal cities can disappear from the low-zoom polygon tiles. */
-export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): (Place & {city: string; country: string}) | null {
+export function nearbyCity(longitude: number, latitude: number, radiusKm = NEARBY_KM): (Place & {city: string; country: string}) | null {
   const x = Math.cos(latitude*radians)*Math.cos(longitude*radians);
   const y = Math.cos(latitude*radians)*Math.sin(longitude*radians), z = Math.sin(latitude*radians);
   let best = Math.cos(radiusKm / 6371);
@@ -157,3 +159,17 @@ export function nearbyCity(longitude: number, latitude: number, radiusKm = 28): 
   });
   return winner ? {...display(winner), city:winner[0], country:winner[1]} : null;
 }
+
+/** How to say where something is, by the nearest city this site knows and the distance to it. */
+export function nearestCity(longitude: number, latitude: number): Place & {city: string; country: string; km: number} {
+  const city = nearbyCity(longitude, latitude, Math.PI * 6371);
+  if (!city) throw new Error("The place catalogue is empty");
+  return {...city, km: distanceKm(longitude, latitude, city.longitude, city.latitude)};
+}
+export function distanceKm(lonA: number, latA: number, lonB: number, latB: number): number {
+  const h = Math.sin((latA - latB) * radians / 2) ** 2 +
+    Math.cos(latA * radians) * Math.cos(latB * radians) * Math.sin((lonA - lonB) * radians / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+/** Farther than this from every city it knows, a place is described by its distance. */
+export const NEAR_KM = 100;

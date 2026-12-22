@@ -41,5 +41,11 @@ export function zoomForLimb(limbPx: number, focalPx: number, latitude: number): 
   return Math.log2(sphere * 2 * Math.PI * Math.cos(latitude * Math.PI / 180) / TILE_PX);
 }
 
+/** The outline, in CSS pixels, of the globe at a map zoom: zoomForLimb the other way round. */
+export function limbForZoom(zoom: number, focalPx: number, latitude: number): number {
+  const sphere = 2 ** zoom * TILE_PX / (2 * Math.PI * Math.cos(latitude * Math.PI / 180));
+  return sphere * Math.sqrt(focalPx / (focalPx + 2 * sphere));
+}
+
 /** Phones and tablets held sideways are wide, so a width query alone gives them a desktop's work. */
 export const COMPACT_QUERY = "(max-width: 767px), (max-height: 500px) and (pointer: coarse)";

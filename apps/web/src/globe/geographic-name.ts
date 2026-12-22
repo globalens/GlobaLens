@@ -33,6 +33,13 @@ export function nameAt(tile: AtlasTile, longitude: number, latitude: number): st
   return null;
 }
 
+/** Whether a name is a sea, a lake or a strait, and whether English puts "the" before it. */
+export function fromWater(name: string | null): {article: boolean} | null {
+  if (!name || name.includes(",") || /Territor|Islands|Naval|Cosmodrome|km from/.test(name) ||
+      !/\b(Ocean|Sea|Gulf|Bay|Straits?|Channel|Sound|Passage|Bight|Inlet|Lakes?|Lagoa?|River)\b/.test(name)) return null;
+  return {article: !/^(Lake|Lagoa?)\b(?! of)|(Lake|Bay|Sound|Inlet)$/.test(name)};
+}
+
 async function geographicName(longitude: number, latitude: number): Promise<string | null> {
   const path = "/" + tileFor(longitude, latitude);
   let tile = tiles.get(path);
@@ -54,19 +61,13 @@ async function geographicName(longitude: number, latitude: number): Promise<stri
 /** City names and the atlas are both local. For gaps between generalized coastlines,
  * name a polar region or give the distance to a real place, without claiming land or water. */
 export async function viewName(longitude: number, latitude: number): Promise<string> {
-  const {nearbyCity} = await import("./places");
+  const {nearbyCity, nearestCity} = await import("./places");
   const city = nearbyCity(longitude, latitude);
   if (city) return city.name;
   const atlas = await geographicName(longitude, latitude);
   if (atlas) return atlas;
   if (latitude >= 66.57) return "Arctic";
   if (latitude <= -66.57) return "Antarctic";
-  const nearest = nearbyCity(longitude, latitude, Math.PI * 6371);
-  if (!nearest) return "World";
-  const radians = Math.PI / 180;
-  const haversine = Math.sin((latitude - nearest.latitude) * radians / 2) ** 2 +
-    Math.cos(latitude * radians) * Math.cos(nearest.latitude * radians) *
-    Math.sin((longitude - nearest.longitude) * radians / 2) ** 2;
-  const distance = 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, haversine)));
-  return Math.round(distance).toLocaleString("en-US") + " km from " + nearest.name;
+  const nearest = nearestCity(longitude, latitude);
+  return Math.round(nearest.km).toLocaleString("en-US") + " km from " + nearest.name;
 }

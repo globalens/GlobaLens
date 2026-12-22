@@ -10,6 +10,12 @@ const variants = new Map<string, readonly string[]>([
   ["London, United Kingdom", ["Londres"]],
   ["Mexico City, Mexico", ["Ciudad de México", "CDMX"]],
   ["Kolkata, India", ["Calcutta", "কলকাতা"]],
+  // Headlines hardly ever use the catalogue's full name for these countries.
+  ["United Kingdom, United Kingdom", ["UK", "U.K.", "Britain", "Great Britain"]],
+  ["United States of America, United States of America", ["United States", "USA", "US", "U.S."]],
+  ["United Arab Emirates, United Arab Emirates", ["UAE"]],
+  ["Czechia, Czechia", ["Czech Republic"]],
+  ["Turkey, Turkey", ["Türkiye"]],
 ]);
 
 const word = "[\\p{L}\\p{M}\\p{N}]";
@@ -62,7 +68,7 @@ export function localityMatcher(city: string, country: string): (text: string) =
   const end = "(?!" + word + "|[-‐‑])";
   const occurrence = new RegExp(boundary + name + end, "giu");
   const namesake = namesakeQualifier(country);
-  const location = new RegExp(boundary + "(?:in|near|across|outside|around|à|en|em|в|у)\\s+" + name + end, "iu");
+  const location = new RegExp(boundary + "(?:in|near|across|outside|around|à|en|em|в|у)\\s+" + (city === country ? "(?:the\\s+)?" : "") + name + end, "iu");
   const civic = new RegExp(boundary + name + "\\s+(?:city\\s+)?(?:council|mayor|municipality|city hall)" + end, "iu");
   // An explicit municipal decision at the start avoids matching a bank or club named for its city.
   const decision = new RegExp("^" + name + "\\s+(?:(?:has|just|has just)\\s+)?(?:approved|adopted|enacted|voted)"+end, "iu");
@@ -81,7 +87,8 @@ export function localityMatcher(city: string, country: string): (text: string) =
       namesake.test(whole.slice(at + found.length)) ? "\uFFFC" : found);
     const located = location.exec(headline);
     // A following capitalized name may be an organization, e.g. “in Tokyo Electric”.
-    return (!!located && !/^\s+\p{Lu}/u.test(headline.slice(located.index + located[0].length))) ||
+    // "In us" is not the country.
+    return (!!located && !/\bus$/.test(located[0]) && !/^\s+\p{Lu}/u.test(headline.slice(located.index + located[0].length))) ||
       civic.test(headline) || decision.test(headline) || event.test(headline) || namedEvent.test(headline) || dateline.test(headline) || !!japanese?.test(headline);
   };
 }

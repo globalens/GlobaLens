@@ -1,4 +1,5 @@
-// Times show in the viewer's time zone, on a 24-hour clock, with UTC on hover (master plan §4).
+// One rule for times: a moment shows in the viewer's time zone, day first, on a 24-hour clock, with UTC
+// on hover (master plan §4). Only a whole day that is defined in UTC says "UTC" beside it.
 
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
@@ -26,16 +27,16 @@ export function formatClock(at: number, now: number, timeZone?: string): string 
   const clock = cached(clockFormats, timeZone, CLOCK).format(at);
   const day = cached(dayFormats, timeZone, DAY);
   if (day.format(at) === day.format(now)) return clock;
-  return `${cached(dateFormats, timeZone, DATE).format(at)} ${clock}`;
+  return formatMoment(at, timeZone);
+}
+
+/** "24 Nov 23:50" in the viewer's zone, whatever day it is now. */
+export function formatMoment(at: number, timeZone?: string): string {
+  return `${cached(dateFormats, timeZone, DATE).format(at)} ${cached(clockFormats, timeZone, CLOCK).format(at)}`;
 }
 
 /** "2026-11-25 14:02 UTC": what hover shows. */
 export function formatUtc(at: number): string {
   const iso = new Date(at).toISOString();
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
-}
-
-/** "14:02" in UTC, for copy that says "UTC" itself. */
-export function formatUtcClock(at: number): string {
-  return new Date(at).toISOString().slice(11, 16);
 }

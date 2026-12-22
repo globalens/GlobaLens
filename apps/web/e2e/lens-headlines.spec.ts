@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import {visibleMap} from "./support";
+import {visibleMap, openAbout } from "./support";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
@@ -24,24 +24,25 @@ test("settling shows linked city titles and leaves country titles behind their g
   });
   await page.goto("/");
   await expect(page.getByRole("region", {name: "Interactive globe"})).toBeVisible({timeout: 15_000});
-  const list = page.getByRole("region",{name:"Headlines in the Lens"});
+  const list = page.getByRole("region",{name:"Headlines from this area"});
   const title = list.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(title).toHaveCount(1);
   await expect(title).toHaveAttribute("lang","en");
   await expect(title).toHaveAttribute("dir","ltr");
-  const copies = list.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const copies = list.getByRole("button",{name:"2 outlets",exact:true});
   await expect(copies).toBeVisible();
   const beforeOpen = [...reads];
   await context.setOffline(true);
   if (isMobile) {
     await copies.tap();
-    await expect(page.getByRole("button", {name:"Show more of the list"})).toHaveAttribute("aria-expanded","true");
+    await expect(page.getByRole("button", {name: "More news", exact: true})).toHaveAttribute("aria-expanded","true");
   } else {
     await title.focus();
     await page.keyboard.press("Tab");
-    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
-    await page.keyboard.press("Tab");
     await expect(copies).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(list.getByRole("button", {name:/Show on map/}).first()).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Enter");
   }
   await expect.poll(() => copies.evaluate(el => {
@@ -55,7 +56,7 @@ test("settling shows linked city titles and leaves country titles behind their g
   for (const outlet of ["first.example","second.example"]) {
     await expect(list.getByRole("term").filter({hasText:outlet})).toBeVisible();
   }
-  const originals = copies.locator("..").getByRole("link",{name:"Synthetic city dispatch",exact:true});
+  const originals = list.locator("dl").getByRole("link",{name:"Synthetic city dispatch",exact:true});
   await expect(originals).toHaveCount(2);
   for (const [index, href] of ["https://first.example/example/1","https://second.example/example/2"].entries()) {
     const original = originals.nth(index);
@@ -64,8 +65,8 @@ test("settling shows linked city titles and leaves country titles behind their g
     await expect(original).toHaveAttribute("lang","en");
     await expect(original).toHaveAttribute("dir","ltr");
   }
-  await expect(copies.locator("..").locator("time")).toHaveCount(2);
-  const accessibility = await new AxeBuilder({page}).include("aside details[open]").analyze();
+  await expect(list.locator("dl").locator("time")).toHaveCount(2);
+  const accessibility = await new AxeBuilder({page}).include("#reader-headlines ul").analyze();
   expect(accessibility.violations.filter(v => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   if (isMobile) await copies.tap();
   else await page.keyboard.press("Space");
@@ -75,18 +76,19 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(opened).toBe(false);
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
-  const countScope = list.getByText(/Sampled GDELT collection times/);
-  await expect(countScope).toContainText(/30 Nov.*02:00/);
+  const countScope = list.getByText(/Reports that name only a country, state or region/);
+  await expect(countScope).toContainText(/30 Nov 02:00, your time/);
   const readCount = reads.length;
-  const key = page.getByText("Map key",{exact:true});
-  await key.click();
-  const legend = key.locator("..");
-  await expect(legend.getByText(/Reports worldwide without a mapped location/)).toBeVisible();
-  await expect(legend.getByText(/Sampled GDELT collection times/)).toHaveText(await countScope.innerText());
+  const sheet = await openAbout(page);
+  await expect(sheet.getByText("1 more name only the country or region.")).toBeVisible();
+  // Every report here has a place, so no sentence counts those without one.
+  await expect(sheet.getByText(/name no place at all/)).toHaveCount(0);
+  const range = (await countScope.innerText()).split(/region, /)[1] ?? "missing";
+  await expect(sheet.getByText("Collected by GDELT " + range)).toBeVisible();
   expect(reads).toHaveLength(readCount);
-  await key.click();
+  await page.keyboard.press("Escape");
   const before = reads.filter(p=>p.includes("/titles/")).length;
-  await list.getByRole("button",{name:/Country-level coverage.*Fixture country/}).click();
+  await list.getByRole("button",{name:/Country.*Fixture country/}).click();
   await expect(list.getByRole("link",{name:"Synthetic country dispatch"})).toBeVisible();
   expect(reads.filter(p=>p.includes("/titles/")).length).toBe(before + 1);
   await title.click();
@@ -97,10 +99,10 @@ test("a retained headline keeps its disclosure on settle and starts closed on a 
   await page.emulateMedia({reducedMotion:"reduce"});
   // Anchor on the synthetic duplicate, so the subsequent move stays inside its aperture.
   await page.goto("/?ll=20,30");
-  const summary = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const summary = page.getByRole("region", {name:"Headlines from this area"}).getByRole("button",{name:"2 outlets",exact:true});
   await summary.click();
-  const region = page.getByRole("region", {name:"Headlines in the Lens"});
-  const details = region.locator("details[open]");
+  const region = page.getByRole("region", {name:"Headlines from this area"});
+  const details = region.locator("li button[aria-expanded=true]");
   const retained = await details.elementHandle();
   if (!retained) throw new Error("missing copy disclosure");
   const initial = new URL(page.url()).searchParams.get("ll");
@@ -157,9 +159,9 @@ test("the copy count stays inside its disclosure when phone text is doubled", as
   await page.setViewportSize({width:320,height:568});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
-  const more = page.getByRole("button",{name:"Show more of the list"});
+  const more = page.getByRole("button",{name: "More news", exact: true});
   await more.press("Enter");
-  const copies = page.locator("summary").filter({hasText:"+1 copy · 2 outlets"});
+  const copies = page.getByRole("region", {name:"Headlines from this area"}).getByRole("button",{name:"2 outlets",exact:true});
   await expect(copies).toBeAttached();
   const original = await copies.evaluate(el => getComputedStyle(el).fontSize);
   await page.evaluate(() => {
@@ -170,10 +172,9 @@ test("the copy count stays inside its disclosure when phone text is doubled", as
   await expect.poll(() => copies.evaluate(el=>Number.parseFloat(getComputedStyle(el).fontSize)))
     .toBeGreaterThan(Number.parseFloat(original)*1.95);
   await expect.poll(() => copies.evaluate(el=>{
-    const bounds=el.getBoundingClientRect(), span=el.querySelector("span");
-    if (!span) return false;
+    const bounds=el.getBoundingClientRect();
     const range=document.createRange();
-    range.selectNodeContents(span);
+    range.selectNodeContents(el);
     return [...range.getClientRects()].every(r=>r.top >= bounds.top-1 && r.bottom <= bounds.bottom+1 &&
       r.left >= bounds.left-1 && r.right <= bounds.right+1);
   })).toBe(true);

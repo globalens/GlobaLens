@@ -15,7 +15,7 @@ async function watchCamera(page: Page) {
     (window as unknown as Watched).__trail = trail;
     const text = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? "";
     const look = () => {
-      const centre = text("Lens centre"), radius = text("Lens radius");
+      const centre = text("Middle of the ring"), radius = text("Reach of the ring");
       const place = document.querySelector("#reader-headlines h1, #reader-headlines h2")?.textContent ?? "";
       const last = trail.at(-1);
       if (centre && (last?.centre !== centre || last.radius !== radius)) trail.push({centre, radius, place});
@@ -32,7 +32,7 @@ const address = (page: Page) => new URL(page.url()).searchParams;
 async function openMap(page: Page, path: string) {
   await page.goto(path);
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:20_000});
-  await expect(page.getByLabel("Lens centre")).toBeVisible();
+  await expect(page.getByLabel("Middle of the ring")).not.toBeEmpty();
   await still(page);
 }
 async function ringCentre(page: Page) {
@@ -67,9 +67,9 @@ async function restsOn(page: Page, latitude: RegExp, radius: string) {
   await still(page);
   expect(address(page).get("ll")).toMatch(latitude);
   const [lat = 0, lng = 0] = (address(page).get("ll") ?? "").split(",").map(Number);
-  await expect(page.getByLabel("Lens centre")).toHaveText(
+  await expect(page.getByLabel("Middle of the ring")).toHaveText(
     `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"} ${Math.abs(lng).toFixed(2)}° ${lng < 0 ? "W" : "E"}`);
-  await expect(page.getByLabel("Lens radius")).toHaveText(radius);
+  await expect(page.getByLabel("Reach of the ring")).toHaveText(radius);
 }
 /** Open a page whose map cannot draw yet, because its tiles are held back. */
 async function openWithoutMap(page: Page, path: string) {
@@ -126,7 +126,7 @@ test.describe("with motion", () => {
     await restoreContext(page);
     const {flying, frames} = await back;
     expect(flying || frames <= 20, `the globe is back before the flight ends, or at once (${frames} frames)`).toBe(true);
-    await restsOn(page, /^35\./, "≈ 150 km");
+    await restsOn(page, /^35\./, "within 150 km");
   });
 
   test("a search while the context is lost in flight replaces that flight", async ({page}) => {
@@ -136,7 +136,7 @@ test.describe("with motion", () => {
     await loseContext(page);
     await page.goBack();
     await restoreContext(page);
-    await restsOn(page, /^-33\./, "≈ 900 km");
+    await restsOn(page, /^-33\./, "within 900 km");
   });
 
   test("a screen turned in flight leaves the zoom it ends with in the address", async ({page}) => {
@@ -149,7 +149,7 @@ test.describe("with motion", () => {
     await expect(page.locator('[data-camera="moving"]')).toHaveCount(1);
     const upright = zoom();
     await page.setViewportSize(turned);
-    await restsOn(page, /^35\./, "≈ 150 km");
+    await restsOn(page, /^35\./, "within 150 km");
     const inFlight = zoom();
     expect(Math.abs(inFlight - upright)).toBeGreaterThan(0.05);
     // The same turn at rest.
@@ -164,13 +164,13 @@ test.describe("with motion", () => {
     test("turns from the placeholder's side of the world to the news without changing size", async ({page}) => {
       await watchCamera(page);
       await openMap(page, "/");
-      await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+      await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
       await still(page);
       const steps = await trail(page);
       // The placeholder faces 75° W at 20° N, and so does the first frame of the map.
       expect(steps[0]?.centre).toBe("20.00° N 75.00° W");
       expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
-      const sizes = steps.map(step => km(step.radius));
+      const sizes = steps.map(step => km(step.radius)).filter(size => size > 0);
       expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.03);
       expect(address(page).has("ll")).toBe(false);
     });
@@ -182,7 +182,7 @@ test.describe("with motion", () => {
       await page.mouse.click(globe.x + globe.radius / 2, globe.y);
       await map.release();
       await expect.poll(() => offBy(page, pressed(-75, 0.5))).toBeLessThan(0.7);
-      await restsOn(page, /^17\./, await page.getByLabel("Lens radius").innerText());
+      await restsOn(page, /^17\./, (await page.getByLabel("Reach of the ring").textContent()) ?? "");
     });
   });
 
@@ -192,13 +192,13 @@ test.describe("with motion", () => {
     const before = (await trail(page)).length;
     await searchTokyo(page);
     await expect.poll(() => address(page).get("ll")).toMatch(/^35\./);
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+    await expect(page.getByLabel("Reach of the ring")).toHaveText("within 150 km");
     await still(page);
     const steps = (await trail(page)).slice(before);
     expect(new Set(steps.map(step => step.centre)).size).toBeGreaterThan(5);
     const [latitude, longitude] = (address(page).get("ll") ?? "").split(",").map(Number);
     const landing = `${latitude?.toFixed(2)}° N ${longitude?.toFixed(2)}° E`;
-    await expect(page.getByLabel("Lens centre")).toHaveText(landing);
+    await expect(page.getByLabel("Middle of the ring")).toHaveText(landing);
     const named = steps.findIndex(step => step.place.includes("Tokyo"));
     expect(named).toBeGreaterThanOrEqual(0);
     expect(named).toBeLessThan(steps.findIndex(step => step.centre === landing));
@@ -208,7 +208,7 @@ test.describe("with motion", () => {
     await openMap(page, "/?ll=20,30&r=2500");
     // Touch the globe in the first frame that has moved, however slowly this machine draws.
     await page.getByRole("region", {name:"Interactive globe"}).evaluate(canvas => {
-      const centre = () => document.querySelector('[aria-label="Lens centre"]')?.textContent;
+      const centre = () => document.querySelector('[aria-label="Middle of the ring"]')?.textContent;
       const start = centre();
       const look = () => {
         if (centre() === start) requestAnimationFrame(look);
@@ -217,13 +217,13 @@ test.describe("with motion", () => {
       look();
     });
     await searchTokyo(page);
-    await expect(page.getByLabel("Lens centre")).not.toHaveText("20.00° N 30.00° E");
+    await expect(page.getByLabel("Middle of the ring")).not.toHaveText("20.00° N 30.00° E");
     await still(page);
-    const stopped = await page.getByLabel("Lens centre").innerText();
+    const stopped = (await page.getByLabel("Middle of the ring").textContent()) ?? "";
     expect(stopped).not.toMatch(/139\./);
     await expect.poll(() => address(page).get("ll")).not.toMatch(/^35\.6/);
     await page.waitForTimeout(700);
-    await expect(page.getByLabel("Lens centre")).toHaveText(stopped);
+    await expect(page.getByLabel("Middle of the ring")).toHaveText(stopped);
   });
 
   test("quick presses of a zoom button or an arrow key add up", async ({page}) => {
@@ -282,14 +282,14 @@ test.describe("with motion", () => {
     await watchCamera(page);
     await openMap(page, "/?ll=20,30&r=900");
     await searchTokyo(page);
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+    await expect(page.getByLabel("Reach of the ring")).toHaveText("within 150 km");
     await still(page);
     const before = (await trail(page)).length;
     await page.goBack();
-    await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+    await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
     await still(page);
     expect((await trail(page)).length - before).toBeGreaterThan(5);
-    await expect(page.getByLabel("Lens radius")).toHaveText("≈ 900 km");
+    await expect(page.getByLabel("Reach of the ring")).toHaveText("within 900 km");
   });
 });
 
@@ -321,23 +321,23 @@ test("reduced motion cuts straight to a search result", async ({page}) => {
   const before = (await trail(page)).length;
   await searchTokyo(page);
   // The trail is noted once a frame, so wait for its last step rather than for the label.
-  await expect.poll(async () => (await trail(page)).at(-1)?.radius).toBe("≈ 150 km");
+  await expect.poll(async () => (await trail(page)).at(-1)?.radius).toBe("within 150 km");
   expect((await trail(page)).length - before).toBe(1);
 });
 
 test("a click on the space around the globe does nothing", async ({page}, info) => {
   await openMap(page, "/?ll=20,30");
   const {x, y, radius} = await ringCentre(page);
-  const centre = await page.getByLabel("Lens centre").innerText();
+  const centre = (await page.getByLabel("Middle of the ring").textContent()) ?? "";
   const before = page.url();
   const space = info.project.name === "phone" ? {x:x - radius * 2.35, y:y + radius * 1.7} : {x:x - radius * 3, y};
   await page.mouse.click(space.x, space.y);
   await page.waitForTimeout(300);
-  await expect(page.getByLabel("Lens centre")).toHaveText(centre);
+  await expect(page.getByLabel("Middle of the ring")).toHaveText(centre);
   expect(page.url()).toBe(before);
   // The same click on the globe still goes there.
   await page.mouse.click(x - radius, y);
-  await expect(page.getByLabel("Lens centre")).not.toHaveText(centre);
+  await expect(page.getByLabel("Middle of the ring")).not.toHaveText(centre);
 });
 
 test("a held arrow key stays under Safari's limit on address updates", async ({page}) => {
@@ -361,7 +361,7 @@ test("a held arrow key stays under Safari's limit on address updates", async ({p
   expect(writes.count / writes.seconds).toBeLessThan(5);
   // The last position is saved, not lost to the limit.
   const longitude = Number(address(page).get("ll")?.split(",")[1]);
-  await expect(page.getByLabel("Lens centre")).toContainText(`${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? "W" : "E"}`);
+  await expect(page.getByLabel("Middle of the ring")).toContainText(`${Math.abs(longitude).toFixed(2)}° ${longitude < 0 ? "W" : "E"}`);
 });
 
 test("a search made while the graphics context is lost is kept", async ({page}) => {
@@ -369,17 +369,17 @@ test("a search made while the graphics context is lost is kept", async ({page}) 
   await loseContext(page);
   await searchTokyo(page);
   await restoreContext(page);
-  await restsOn(page, /^35\./, "≈ 150 km");
+  await restsOn(page, /^35\./, "within 150 km");
 });
 
 test("Back while the graphics context is lost is kept", async ({page}) => {
   await openMap(page, "/?ll=20,30&r=900");
   await searchTokyo(page);
-  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 150 km");
+  await expect(page.getByLabel("Reach of the ring")).toHaveText("within 150 km");
   await loseContext(page);
   await page.goBack();
   await restoreContext(page);
-  await restsOn(page, /^20,30$/, "≈ 900 km");
+  await restsOn(page, /^20,30$/, "within 900 km");
 });
 
 test("a click before the map is ready counts once it is", async ({page}) => {
@@ -389,7 +389,7 @@ test("a click before the map is ready counts once it is", async ({page}) => {
   await page.mouse.click(globe.x + globe.radius / 4, globe.y);
   await map.release();
   await expect.poll(() => offBy(page, pressed(30, 0.25))).toBeLessThan(0.7);
-  await restsOn(page, /^19\./, "≈ 600 km");
+  await restsOn(page, /^19\./, "within 600 km");
 });
 
 test("a click before the map is ready is dropped when the reader has gone elsewhere since", async ({page}) => {
@@ -398,7 +398,7 @@ test("a click before the map is ready is dropped when the reader has gone elsewh
   await page.mouse.click(globe.x + globe.radius / 4, globe.y);
   await searchTokyo(page);
   await map.release();
-  await restsOn(page, /^35\./, "≈ 150 km");
+  await restsOn(page, /^35\./, "within 150 km");
 });
 
 test("a click before the map is ready is dropped by Back", async ({page}) => {
@@ -408,7 +408,7 @@ test("a click before the map is ready is dropped by Back", async ({page}) => {
   await page.mouse.click(globe.x + globe.radius / 4, globe.y);
   await page.goBack();
   await map.release();
-  await restsOn(page, /^20,30$/, "≈ 900 km");
+  await restsOn(page, /^20,30$/, "within 900 km");
 });
 
 test("the map and its lights come back with the graphics context", async ({page}) => {
@@ -451,18 +451,18 @@ test("the phone's hint waits for the first turn, clear of the readout", async ({
 
 test("the logo returns to the first view, language and hour", async ({page}) => {
   await openMap(page, "/");
-  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
   await openMap(page, "/?ll=-10,60&r=700&lang=fr&at=2026-11-29T20&span=6");
   const language = page.getByRole("combobox", {name:"Source language"});
   await expect(language).toHaveValue("fr");
   await page.getByRole("link", {name:/GlobaLens/}).first().click();
-  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
   await expect(language).not.toHaveValue("fr");
   expect(new URL(page.url()).search).toBe("");
   await expect(page.getByRole("button", {name:/Clear replay and return/})).toHaveCount(0);
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached();
   await page.goBack();
-  await expect(page.getByLabel("Lens centre")).toHaveText("10.00° S 60.00° E");
+  await expect(page.getByLabel("Middle of the ring")).toHaveText("10.00° S 60.00° E");
   await expect(language).toHaveValue("fr");
 });
 

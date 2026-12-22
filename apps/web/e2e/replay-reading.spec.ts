@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {expect, test, type Page} from "@playwright/test";
 import {ORIGIN} from "./support";
 
-const list = (page: Page) => page.getByRole("region", {name:"Headlines in the Lens"});
+const list = (page: Page) => page.getByRole("region", {name:"Headlines from this area"});
 const rows = (page: Page) => list(page).locator("li:has(> a)");
 
 /** The moving list as two collected hours: 60 headlines at 00:00, and the late ones at 01:00. */
@@ -53,7 +53,7 @@ test("a deleted hour of a saved view does not leave the last hour's headlines un
   await page.goto(`/?ll=20,30&at=2026-11-30T00&span=1&pass=${pass}`);
   await expect(rows(page).first()).toBeAttached();
   await nextHour(page);
-  await expect(page.getByRole("complementary", {name:"In the Lens"}).getByText("This saved view is no longer available.")).toBeVisible();
+  await expect(page.getByRole("complementary", {name:"News from this area"}).getByText("This saved view is no longer available.")).toBeVisible();
   await expect(page.getByRole("link", {name:/^Synthetic dispatch number/})).toHaveCount(0);
   await expect(page.getByRole("button", {name:"See the latest", exact:true})).toBeVisible();
 });
