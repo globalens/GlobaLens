@@ -2,7 +2,7 @@
 
 After this, merging a pull request that changes `deploy/prod.lock` is all it takes to update the server. How it works: [deploy/README.md](../../deploy/README.md). Only the owner can do these steps, in this order.
 
-**Cost: one VPS-1 at OVH US, $4.54 to $5.35 a month** (the plan's figure: check it on the order page). Everything else here is free. **Time: about an hour and a quarter of yours,** and up to an hour of waiting.
+**Cost: one VPS-1 at OVH US, $4.54 to $5.35 a month** (the plan's figure: check it on the order page). Everything else here is free. **Time: about an hour and 20 minutes of yours,** and up to an hour of waiting.
 
 ## Before you start
 
@@ -17,8 +17,8 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
 | 3 | Merge the first release | 5 min | $0 |
 | 4 | Order the server | 15 min | $4.54–5.35 a month |
 | 5 | Make OVH's key | 5 min | $0 |
-| 6 | Make two alarms | 10 min | $0 |
-| 7 | Make the storage keys | 15 min | $0 |
+| 6 | Make three alarms | 10 min | $0 |
+| 7 | Make the storage keys and the backup key | 20 min | $0 |
 | 8 | Fill in the environment | 15 min | $0 |
 | 9 | Install | 5 min | $0 |
 
@@ -39,14 +39,15 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
 
    This key can look at the server and reinstall it. It cannot order, pay or cancel anything.
 
-6. **Make two alarms** at Healthchecks.io, each sending to your phone or mail:
+6. **Make three alarms** at Healthchecks.io, each sending to your phone or mail:
 
    | Check | Period | Grace | It sounds when |
    |---|---|---|---|
-   | `publishing` | 5 minutes | 60 minutes | The news stops being updated |
+   | `feed` | 5 minutes | 25 minutes | Headlines stop arriving, or the publisher stops ([Ingest stalled](ingest-stalled.md)) |
    | `releases` | 5 minutes | 60 minutes | A release fails (when it has gone back), or the server goes silent. A release says nothing while it proves itself, which can take half an hour |
+   | `backup` | 1 day | 6 hours | Last night's backup is missing or bad ([Backup failed](backup-failed.md)) |
 
-7. **Make the storage keys** in Cloudflare: R2, Manage API tokens. One bucket each.
+7. **Make the storage keys and the backup key.** The storage keys are made in Cloudflare: R2, Manage API tokens. One bucket each.
 
    | Token | Bucket | Permission |
    |---|---|---|
@@ -54,7 +55,11 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
    | lake, writing | `globalens-lake` | Object Read & Write |
    | lake, reading | `globalens-lake` | Object Read only |
    | cdn | `globalens-cdn` | Object Read & Write |
+   | backups, writing | `globalens-exports` | Object Read & Write |
+   | backups, reading | `globalens-exports` | Object Read only |
    | bundle | `globalens-exports` | Object Read & Write |
+
+   The backup key is made on your computer: run `age-keygen` (`mise exec -- age-keygen` in the repository) and put the one line that starts with `AGE-SECRET-KEY-` in your password manager. **It must outlive the server:** a rebuilt server needs the same key to read the old backups.
 
 8. **Fill in the environment.** Settings, Environments, `production`. Its secrets:
 
@@ -62,18 +67,21 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
    |---|---|
    | `OVH_SERVICE` | The server's name, step 4 |
    | `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | Step 5 |
-   | `NODE_HEALTHCHECK_URL`, `NODE_DEPLOY_PING_URL` | The ping addresses of `publishing` and `releases`, step 6 |
+   | `NODE_HEALTHCHECK_URL`, `NODE_DEPLOY_PING_URL`, `NODE_BACKUP_PING_URL` | The ping addresses of `feed`, `releases` and `backup`, step 6 |
+   | `NODE_BACKUP_KEY` | The line that starts with `AGE-SECRET-KEY-`, step 7 |
    | `NODE_R2_RAW_ACCESS_KEY_ID`, `NODE_R2_RAW_SECRET_ACCESS_KEY` | raw, step 7 |
    | `NODE_R2_LAKE_WRITE_ACCESS_KEY_ID`, `NODE_R2_LAKE_WRITE_SECRET_ACCESS_KEY` | lake, writing |
    | `NODE_R2_LAKE_READ_ACCESS_KEY_ID`, `NODE_R2_LAKE_READ_SECRET_ACCESS_KEY` | lake, reading |
    | `NODE_R2_CDN_ACCESS_KEY_ID`, `NODE_R2_CDN_SECRET_ACCESS_KEY` | cdn |
+   | `NODE_R2_EXPORTS_WRITE_ACCESS_KEY_ID`, `NODE_R2_EXPORTS_WRITE_SECRET_ACCESS_KEY` | backups, writing |
+   | `NODE_R2_EXPORTS_READ_ACCESS_KEY_ID`, `NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY` | backups, reading |
    | `BUNDLE_KEY_ID`, `BUNDLE_KEY_SECRET` | bundle |
 
    Two more are optional. `NODE_R2_ANALYTICS_TOKEN` (a Cloudflare token with Account Analytics: Read) fills in the usage figures of the daily cost report. `NODE_TUNNEL_TOKEN` waits for Phase 3.
 
    Then two repository variables, under Secrets and variables, Actions, Variables: `GL_NOW_JSON` = `https://<the public address of globalens-cdn>/now.json`, and `SERVER` = `on`.
 
-9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. The run checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, both alarms show a recent ping, and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour.
+9. **Install.** Actions, `rebuild`, Run workflow, branch `main`, and type `erase the server`. The run checks what it can before it touches the server, and ends when the server publishes: at most an hour. Look for three signs: the run is green, `feed` and `releases` show a recent ping (`backup` waits for its first night), and the `seq` at the address in `GL_NOW_JSON` goes up with each quarter hour.
 
 ## From then on
 
@@ -88,7 +96,7 @@ Storage must be online: the buckets exist and `globalens-cdn` has its public add
 |---|---|---|
 | `releases` says a release failed | The server went back to the last good one and still publishes | Fix the cause. The next release replaces it. To try the same one again, merge any change to the lock |
 | `releases` sounds, and its last message begins with "later" | No network, the registry is down, or the disk is full. Nothing was touched | Nothing for the first hour: it asks again every two minutes. Then do what the message says |
-| `releases` is silent, `publishing` is fine | The deployer's timer is not running | Reboot the server in OVH's control panel: the timer starts with it |
+| `releases` is silent, `feed` is fine | The deployer's timer is not running | Reboot the server in OVH's control panel: the timer starts with it |
 | Both are silent | The server is off, or its network is | OVH's status page, then Reboot in its control panel. Everything starts by itself |
 | `rebuild` was skipped, or stopped before "installing" | It names what is missing. Nothing was erased | Do what it says |
 | `rebuild` got no answer from OVH, or OVH did not finish | It may be reinstalling. The run never asks twice | Look at the server's tasks in OVH's control panel before you start it again |

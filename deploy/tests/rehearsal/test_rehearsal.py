@@ -52,11 +52,12 @@ HOSTS = (
 )
 SECRETS = {
     "healthcheck_url": "https://public.test/ping",
+    "backup_ping_url": "https://monitor.test/backup",
     "deploy_ping_url": "https://monitor.test/deploy",
     "r2_analytics_token": "fixture-analytics",
     **{
         f"r2_{scope}_{part}": value
-        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for part, value in (("access_key_id", scope), ("secret_access_key", f"{scope}-private"))
     },
 }
@@ -254,9 +255,10 @@ class Server:
         return self.one_pass()
 
     def told(self) -> list[tuple[str, str]]:
-        """What the monitor heard, oldest first."""
+        """What the monitor heard from the deployer, oldest first."""
         lines = run("docker", "logs", self.world).stdout.splitlines()
-        return [(path.removeprefix("/deploy"), text) for path, text in map(json.loads, lines)]
+        said = map(json.loads, lines)
+        return [(p.removeprefix("/deploy"), text) for p, text in said if p.startswith("/deploy")]
 
     def get(self, path: str) -> bytes:
         """A public file, read from outside the server."""
@@ -289,7 +291,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         "subjectAltName=" + ",".join(f"DNS:{host}" for host in HOSTS),
     )
     settings = {"GL_NOW_JSON": "https://public.test/now.json", "GL_R2_ACCOUNT_ID": "0" * 32}
-    bundle = json.dumps({"v": 1, "secrets": SECRETS, "settings": settings})
+    made_key = run("age-keygen").stdout.splitlines()[-1]  # a real one: the publisher reads it
+    secrets = SECRETS | {"backup_key": made_key}
+    bundle = json.dumps({"v": 1, "secrets": secrets, "settings": settings})
     (folder / "bundle.json").write_text(bundle)
     main = Main(folder)
     build_releases(folder, main, tag)

@@ -24,9 +24,11 @@ TUNNEL_TOKEN = "fake-tunnel-token-for-the-lab"  # firstboot_lab.py's
 BUNDLE_SECRETS = {
     "tunnel_token",
     "healthcheck_url",
+    "backup_key",
+    "backup_ping_url",
     *(
         f"r2_{scope}_{field}"
-        for scope in ("raw", "lake_write", "lake_read", "cdn")
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
         for field in ("access_key_id", "secret_access_key")
     ),
 }

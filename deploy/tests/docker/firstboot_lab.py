@@ -45,9 +45,11 @@ BUNDLE = {
     "secrets": {
         "tunnel_token": TUNNEL_TOKEN,
         "healthcheck_url": "https://monitor.example/ping",
+        "backup_key": "synthetic",
+        "backup_ping_url": "https://monitor.example/backup",
         **{
             f"r2_{scope}_{field}": "synthetic"
-            for scope in ("raw", "lake_write", "lake_read", "cdn")
+            for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
             for field in ("access_key_id", "secret_access_key")
         },
     },

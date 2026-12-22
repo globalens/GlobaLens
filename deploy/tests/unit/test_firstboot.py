@@ -45,9 +45,11 @@ def token_for(bundle: bytes, url: str = BUNDLE_URL) -> str:
 
 REQUIRED = {
     "healthcheck_url": "https://health.example/check",
+    "backup_key": "synthetic",
+    "backup_ping_url": "https://health.example/backup",
     **{
         f"r2_{scope}_{field}": "synthetic"
-        for scope in ("raw", "lake_read", "lake_write", "cdn")
+        for scope in ("raw", "lake_read", "lake_write", "cdn", "exports_read", "exports_write")
         for field in ("secret_access_key", "access_key_id")
     },
 }

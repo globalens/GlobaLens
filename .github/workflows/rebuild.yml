@@ -108,6 +108,8 @@ jobs:
           GL_NOW_JSON: ${{ vars.GL_NOW_JSON }}
           GL_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           NODE_HEALTHCHECK_URL: ${{ secrets.NODE_HEALTHCHECK_URL }}
+          NODE_BACKUP_KEY: ${{ secrets.NODE_BACKUP_KEY }}
+          NODE_BACKUP_PING_URL: ${{ secrets.NODE_BACKUP_PING_URL }}
           NODE_DEPLOY_PING_URL: ${{ secrets.NODE_DEPLOY_PING_URL }}
           NODE_TUNNEL_TOKEN: ${{ secrets.NODE_TUNNEL_TOKEN }}
           NODE_R2_ANALYTICS_TOKEN: ${{ secrets.NODE_R2_ANALYTICS_TOKEN }}
@@ -119,6 +121,10 @@ jobs:
           NODE_R2_LAKE_READ_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_LAKE_READ_SECRET_ACCESS_KEY }}
           NODE_R2_CDN_ACCESS_KEY_ID: ${{ secrets.NODE_R2_CDN_ACCESS_KEY_ID }}
           NODE_R2_CDN_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_CDN_SECRET_ACCESS_KEY }}
+          NODE_R2_EXPORTS_READ_ACCESS_KEY_ID: ${{ secrets.NODE_R2_EXPORTS_READ_ACCESS_KEY_ID }}
+          NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY }}
+          NODE_R2_EXPORTS_WRITE_ACCESS_KEY_ID: ${{ secrets.NODE_R2_EXPORTS_WRITE_ACCESS_KEY_ID }}
+          NODE_R2_EXPORTS_WRITE_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_EXPORTS_WRITE_SECRET_ACCESS_KEY }}
         run: uv run --no-sync python -m deploy.rebuild.server
 
       - name: Delete the secrets' file, even if the run was stopped
