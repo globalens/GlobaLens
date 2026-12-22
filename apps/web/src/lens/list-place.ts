@@ -46,7 +46,7 @@ const RETURN_MS = 10_000;
 export function useListPlace(section: RefObject<HTMLElement | null>, list: RefObject<HTMLUListElement | null>, rows: readonly Row[], view: string | null,
   more: (() => void) | null) {
   const {detent, setDetent} = useGlobeStage();
-  const returning = useRef<{place: ListPlace; until: number} | null>(null);
+  const returning = useRef<ListPlace | null>(null);
   const latest = useRef({rows, view, detent, more});
   latest.current = {rows, view, detent, more};
   const save = useRef<(() => void) | null>(null);
@@ -54,8 +54,14 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
   useLayoutEffect(() => {
     if (view === null) return;
     const place = savedPlace(history.state, view);
+    // From here on, the reader decides where the list is, and the browser keeps it there.
+    const end = () => {
+      returning.current = null;
+      list.current?.style.removeProperty("overflow-anchor");
+    };
+    const limit = place ? window.setTimeout(end, RETURN_MS) : undefined;
     if (place) {
-      returning.current = {place, until: performance.now() + RETURN_MS};
+      returning.current = place;
       if (place.drawer !== latest.current.detent) setDetent(place.drawer);
     } else {
       const own = section.current, box = own && scrollerOf(own);
@@ -67,7 +73,6 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
       window.clearTimeout(timer);
       timer = undefined;
       const items = list.current?.children, box = list.current && scrollerOf(list.current);
-      if (returning.current && performance.now() > returning.current.until) returning.current = null;
       if (returning.current || !items?.length || !box) return;
       const line = box.getBoundingClientRect().top;
       const bounds = [...items].map(item => item.getBoundingClientRect());
@@ -91,17 +96,17 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
     // A link may leave this page before the timer runs.
     const leaving = () => { if (timer !== undefined) write(); };
     const forget = () => { window.clearTimeout(timer); timer = undefined; };
-    // From here on, the reader decides where the list is.
-    const moved = () => { returning.current = null; };
     const own = ["wheel","touchmove","pointerdown","keydown"] as const;
-    for (const type of own) window.addEventListener(type, moved, {capture:true, passive:true});
+    for (const type of own) window.addEventListener(type, end, {capture:true, passive:true});
     document.addEventListener("scroll", scrolled, {capture:true, passive:true});
     document.addEventListener("click", leaving, true);
     window.addEventListener("popstate", forget, true);
     return () => {
       forget();
+      window.clearTimeout(limit);
+      end();
       save.current = null;
-      for (const type of own) window.removeEventListener(type, moved, {capture:true});
+      for (const type of own) window.removeEventListener(type, end, {capture:true});
       document.removeEventListener("scroll", scrolled, {capture:true});
       document.removeEventListener("click", leaving, true);
       window.removeEventListener("popstate", forget, true);
@@ -111,14 +116,27 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
   // The drawer is part of the place.
   useEffect(() => { if (view !== null && savedPlace(history.state, view)) save.current?.(); }, [detent, view]);
 
-  // The list can arrive in parts and settle with the map, so the place is found again after each part.
+  // The list can arrive in parts, and its rows can change height as fonts and the map load.
+  // The place is found again after each change, until the reader moves the list.
+  // Chrome also corrects the scroll, by where the text is: a late font moved a returned list by 3 px.
+  // Its correction waits until this one is done.
   useLayoutEffect(() => {
-    const back = returning.current;
-    if (!back || !rows.length) return;
-    if (performance.now() > back.until) { returning.current = null; return; }
-    const item = list.current?.children[rows.findIndex(row => row.iv + "." + row.key === back.place.story)];
-    const box = list.current && scrollerOf(list.current);
-    if (item && box) box.scrollBy({top:item.getBoundingClientRect().top - box.getBoundingClientRect().top - back.place.top, behavior:"instant"});
-    else if (!item && rows.length < back.place.rows) latest.current.more?.();
+    const ul = list.current;
+    if (!returning.current || !ul || !rows.length) return;
+    ul.style.setProperty("overflow-anchor", "none");
+    const at = rows.findIndex(row => row.iv + "." + row.key === returning.current?.story);
+    const find = () => {
+      const back = returning.current;
+      if (!back) return;
+      const item = ul.children[at], box = scrollerOf(ul);
+      const off = item && box ? item.getBoundingClientRect().top - box.getBoundingClientRect().top - back.top : 0;
+      if (Math.abs(off) >= 1) box?.scrollBy({top:off, behavior:"instant"});
+    };
+    find();
+    if (at < 0 && rows.length < (returning.current?.rows ?? 0)) latest.current.more?.();
+    const observer = new ResizeObserver(find);
+    observer.observe(ul);
+    if (ul.parentElement) observer.observe(ul.parentElement);
+    return () => observer.disconnect();
   }, [rows, list, detent]);
 }
