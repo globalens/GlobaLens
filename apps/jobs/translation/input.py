@@ -40,7 +40,9 @@ class LakeIntervals:
 
     def titles(self) -> Iterator[Title]:
         for path in self.keys:
-            match = re.fullmatch(r"(english|translated)-(\d{14})-[a-f0-9]{32}\.parquet", path.name)
+            match = re.fullmatch(
+                r"(english|translated)-(\d{14})-(?:copy(\d)-)?[a-f0-9]{32}\.parquet", path.name
+            )
             if not match or path.parent.parent.name != "v1":
                 raise ValueError("expected an immutable interval facts file")
             stamp = parse_stamp(match[2])
@@ -51,7 +53,8 @@ class LakeIntervals:
                 raise ValueError("expected the facts file under lake/facts/gkg/v1")
             facts = path.read_bytes()
             display = (root / key.replace("lake/facts/", "lake/display/", 1)).read_bytes()
-            if lake_keys(stream, stamp, facts, display)[0] != key:
+            copy = int(match[3] or 0)  # a repaired interval has a name of its own
+            if lake_keys(stream, stamp, facts, display, copy=copy)[0] != key:
                 raise ValueError("interval disagrees with its content key")
             for row in read_articles(stream, stamp, facts, display):
                 value = title_of(row.lang, row.title, row.outlet, row.url)

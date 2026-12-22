@@ -512,11 +512,13 @@ class Histories(RuleBasedStateMachine):
     def damage(self, pick: int, how: str) -> None:
         """The store loses or damages a lake file, of a new interval or of a published one."""
         key = sorted(self.loaded)[pick % len(self.loaded)]
-        file = self.env.file(*key)
+        facts_key = self.rows()[key]["parquet_key"]  # a repair may have given it a new name
         if how == "short":
-            self.store.objects[file.facts_key] = file.facts[:-9]
+            self.store.objects[facts_key] = self.env.file(*key).facts[:-9]
         else:
-            self.store.objects.pop(file.facts_key if how == "facts" else file.display_key, None)
+            self.store.objects.pop(
+                facts_key if how == "facts" else keys.display_key(facts_key), None
+            )
         self.harmed = True
         self.env.tally["files damaged"] += 1
 
