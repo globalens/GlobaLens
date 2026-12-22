@@ -23,10 +23,12 @@ The workload warms two hours in an empty store. The local filesystem’s page ca
 
 ```sh
 mise run bench:restart -- /path/to/gkg-week --tag "$TAG" \
-  --caps-mib 48 284 168 --lake-cache /path/outside/the/repository
+  --caps-mib 48 300 152 --lake-cache /path/outside/the/repository
 ```
 
 The recorded value is the publisher's own kernel peak (`memory.peak`), and `detail.roles` has every container's peak, swap peak and events. If the kernel kills a role, the line counts the kill instead. The day's lake files are built once, outside the measurement, into `--lake-cache`. The clock is virtual and the store holds none of the day's public objects, so every one is written again: a real restart finds them there and sends fewer bytes, but builds them all the same. cloudflared is not run, because it has no tunnel here.
+
+On 21 December 2026 the publisher from before the change was killed with no swap at 168 MiB. Keeping only one hour of objects did not save it. What did was making Arrow use the system allocator with one glibc arena (`apps/worker/Dockerfile`): Arrow's own allocator kept freed memory for each thread. At the node's limits the publisher then peaked at 119 MiB of 152 with no swap. The worker reaches its 300 MiB because the kernel fills it with file cache, and was never killed. The lines are in `metrics/ledger.jsonl` under `restart_`. The Mac was busy, so their times are not evidence.
 
 ## R2 client initialization
 
@@ -52,11 +54,11 @@ done
 
 ## Transfer-inclusive client memory
 
-Build the same three local image tags with the bucket-scoped worker adapter included. Run the profile from an empty database and store, with one process per ingest role. Each invocation starts a separate disposable project. The second command replaces the worker and publisher Python processes after the first eight source intervals are published. They reopen their database sessions, pool and SDK clients before the second hour arrives. The container cgroups stay alive across this process restart so the kernel records the entire run. These commands use the node’s per-role RAM-plus-swap ceilings of 96, 568 and 336 MiB. Add `--no-swap` for a separate zero-swap control. A Docker-confirmed OOM with a matching kernel event yields an incomplete profile and a nonzero exit status.
+Build the same three local image tags with the bucket-scoped worker adapter included. Run the profile from an empty database and store, with one process per ingest role. Each invocation starts a separate disposable project. The second command replaces the worker and publisher Python processes after the first eight source intervals are published. They reopen their database sessions, pool and SDK clients before the second hour arrives. The container cgroups stay alive across this process restart so the kernel records the entire run. These commands use the node’s per-role RAM-plus-swap ceilings of 96, 600 and 304 MiB. Add `--no-swap` for a separate zero-swap control. A Docker-confirmed OOM with a matching kernel event yields an incomplete profile and a nonzero exit status.
 
 ```sh
-python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 284 168 --transfer
-python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 284 168 --transfer --restart-roles
+python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 300 152 --transfer
+python3 bench/capacity/run.py /path/to/gkg-week --tag "$TAG" --workers 1 --caps-mib 48 300 152 --transfer --restart-roles
 ```
 
 The worker and publisher use the production SDK constructor, endpoint, signing, TLS checks and transport. A temporary self-signed certificate matches the synthetic account hostname. Docker resolves it to a local HTTPS object store on the internal benchmark network. Each role mounts only its own bucket credentials and the public certificate. The server, database and output verifier run outside the ingest cgroup. Receipts count request bodies and successful response bodies per role, bucket, method and status. They contain no object keys or payloads. The usual read-only verification follows the published pointer, checks its content hashes and compares the result with PostgreSQL. The storage service models whole-object behavior and conditional creates. Provider latency, rate limits and managed-storage behavior require their own evidence. For a network-free check of receipt validation, run `python3 -m unittest discover -s bench/capacity -p test_transfer.py`.

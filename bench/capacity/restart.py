@@ -1,7 +1,7 @@
 """Restart the ingest roles over a full real day, under the node's own memory limits.
 
     uv run --no-sync python bench/capacity/restart.py /path/to/gkg-week --tag TAG \
-        --caps-mib 48 284 168 [--no-swap] [--ledger metrics/ledger.jsonl]
+        --caps-mib 48 300 152 [--no-swap] [--ledger metrics/ledger.jsonl]
 
 `run.py` warms two hours. A publisher that restarts has to rebuild 24, and that is what the
 kernel killed. This run writes a day of real intervals into a fresh ledger as published and
