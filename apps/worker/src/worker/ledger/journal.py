@@ -37,7 +37,8 @@ from worker.ledger.fence import Connection, Listing
 from worker.manifest import Now, dump, time_text
 
 __all__ = [
-    "Broken", "Replayed", "behind", "compaction_hour", "entry", "lacks", "relist", "replay",
+    "Broken", "Replayed", "agree", "behind", "compaction_hour", "entry", "lacks", "relist",
+    "replay",
 ]  # fmt: skip
 
 VERSION = 1
@@ -63,6 +64,10 @@ _LAST: LiteralString = """
 select seq, manifest_key, objects ->> 'journal' from ingest.publish_pass
  where finished_at is not null
  order by seq desc limit 1
+"""
+
+_MANIFEST: LiteralString = """
+select manifest_key from ingest.publish_pass where seq = %(seq)s and finished_at is not null
 """
 
 _RESERVED: LiteralString = "select coalesce(max(seq), 0) from ingest.publish_pass"
@@ -193,6 +198,17 @@ def lacks(conn: Connection, visible: int) -> bool:
     """
     last = _last(conn)
     return last is None or last[0] < visible
+
+
+def agree(conn: Connection, visible: Now) -> None:
+    """Raises Broken if this ledger finished the pass that `visible` names with another manifest.
+
+    For a restored ledger with nothing to replay: no chain is followed then, so nothing else would
+    notice a backup of another history whose numbers are high enough.
+    """
+    row = conn.execute(_MANIFEST, {"seq": visible.seq}).fetchone()
+    if row is not None and row[0] != f"cdn/{visible.manifest}":
+        raise Broken(f"the ledger's pass {visible.seq} is not the one that now.json names")
 
 
 def _read(get: Get, key: str) -> dict[str, Any]:

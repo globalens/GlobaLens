@@ -41,6 +41,12 @@ The mark on the row.
 4. At most eight files from the last 26 hours can be aside. The ninth makes the pass fail. That many
    means the store or the release is at fault, and the alarm for a stopped feed is then the right one.
 
+5. Tier 1 uses the same mark for a file it has checked and cannot finish: the stored zip was lost or
+   damaged after the check and GDELT does not serve a good one, or every name for the lake files
+   holds a damaged object. The row becomes `loaded` and set aside in one write fenced by the lease's
+   token. It has no lake files yet, and no pass takes it before the repair has made them. Before, such
+   a file was tried again every five minutes for ever, and nothing counted it.
+
 `/stats` counts the files left out now and those repaired in seven days. A file still aside after an
 hour is reported once on the `feed` check, as a failure followed by the usual successes. Leaving the
 check red would hide a stream that stops.
@@ -49,7 +55,8 @@ check red would hide a stream that stops.
 `apps/worker/tests/pg/test_aside.py`; the damage, repair and crash rules in
 `apps/worker/tests/pg/test_publish_histories.py`;
 `test_one_damaged_file_does_not_stop_the_process_from_publishing_the_rest`, which fails without this
-change.
+change. For tier 1: `apps/worker/tests/pg/test_tier1.py`, and the rule that harms the store in
+`apps/worker/tests/pg/test_histories.py`.
 
 ## Consequences
 - Visitors miss one quarter hour of one stream for as long as the repair takes. Before, they missed
@@ -58,6 +65,7 @@ change.
   is up to two extra rebuilt hours of writes per damaged file, outside the usual write budget.
 - A damaged object stays in the lake under a name that no row holds. Whoever reads the lake must take
   the names from the ledger, not from a listing of the folder.
+- A file that tier 1 sets aside counts towards the limit of eight, like the others.
 - The limit of eight and the waits are design values, not measurements.
 - A zip that is damaged in the store and gone from GDELT cannot be repaired. The file leaves the
   public window after a day, stays counted on `/stats`, and is retried every 6 hours.

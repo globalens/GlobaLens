@@ -36,6 +36,7 @@ __all__ = [
     "lease",
     "newest_stamp",
     "release",
+    "to_aside",
     "to_dead",
     "to_fetched",
     "to_gap",
@@ -159,6 +160,12 @@ _VERIFIED: LiteralString = f"""
 """
 _LOADED: LiteralString = f"""
        state = 'loaded', parquet_key = %(parquet_key)s, rows = %(rows)s, loaded_at = {_NOW},
+       lease_token = null, lease_until = null
+"""
+# `loaded`, and set aside in the same write: it has no lake files yet, so nothing may read it.
+_ASIDE: LiteralString = f"""
+       state = 'loaded', loaded_at = {_NOW},
+       aside_at = {_NOW}, aside_reason = %(reason)s, repair_tries = 0, next_attempt_at = {_NOW},
        lease_token = null, lease_until = null
 """
 _RELEASED: LiteralString = f"""
@@ -293,6 +300,12 @@ def to_loaded(
     """`verified` to `loaded`: the lake files are in the store. The lease ends."""
     values = {"parquet_key": parquet_key, "rows": rows}
     return _commit(conn, held, State.VERIFIED, _LOADED, values, now)
+
+
+def to_aside(conn: Connection, held: Lease, reason: str, *, now: datetime | None = None) -> bool:
+    """`verified` to `loaded` and set aside: its lake files cannot be made now. The lease ends, and
+    `worker.ledger.aside` makes them later. No pass takes the file before that."""
+    return _commit(conn, held, State.VERIFIED, _ASIDE, {"reason": reason}, now)
 
 
 def release(

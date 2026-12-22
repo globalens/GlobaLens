@@ -755,6 +755,18 @@ def test_freshness_reads_the_newest_published_and_the_newest_listed_stamp(
     assert abs(read[0].now - datetime.now(UTC)) < timedelta(minutes=5)
 
 
+def test_files_without_articles_do_not_keep_the_alarm_quiet(conn: Connection, world: World) -> None:
+    world.load(EN, HOUR)
+    world.load(TR, HOUR)
+    world.load(EN, HOUR + Q, rows=0)
+    world.load(TR, HOUR + Q, rows=0)
+    world.now = HOUR + 20 * MINUTE
+    assert world.run(conn).outcome is Outcome.PUBLISHED
+    read = freshness.read(conn)
+    assert [(s.published, s.listed, s.shown) for s in read] == [(HOUR, HOUR + Q, HOUR + Q)] * 2
+    assert "have no articles" in read[0].describe()
+
+
 def test_a_publisher_whose_passes_all_fail_still_reports_the_stopped_streams(
     connect: Callable[[], Connection], world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

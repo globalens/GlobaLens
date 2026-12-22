@@ -15,7 +15,7 @@ import pytest
 from gdelt import Stream, parse_gkg
 from worker import lake, stamps
 from worker.feed import FetchError
-from worker.ledger import backoff, fence, keys, tier1
+from worker.ledger import aside, backoff, fence, keys, publish, tier1
 from worker.ledger.fence import Listing, State
 from worker.ledger.tier1 import Outcome, Point
 from worker.store import MemoryStore
@@ -71,6 +71,15 @@ class World:
             except StopIteration as done:
                 outcome: Outcome = done.value
                 return outcome
+
+    def mend(self, conn: Connection) -> aside.Mended:
+        steps = aside.mend(conn, self.store, self.fetch, clock=self.clock)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                mended: aside.Mended = done.value
+                return mended
 
 
 def expected_objects(stream: Stream, stamp: datetime, zip_bytes: bytes) -> dict[str, bytes]:
@@ -283,23 +292,175 @@ def test_a_fetched_row_whose_zip_is_gone_goes_back_to_listed(
     assert (row(EN, T0)["state"], row(EN, T0)["raw_key"]) == ("listed", None)
 
 
-def test_a_verified_row_whose_zip_is_gone_stops_the_walk_loudly(
+def die_at(world: World, conn: Connection, point: Point, was: State | None = None) -> None:
+    """A walk that stops for good where it first reaches `point` (on its way out of `was`)."""
+    steps = world.walk(conn)
+    while True:
+        at = next(steps)
+        if at.point is point and at.was is was:
+            steps.close()
+            return
+
+
+def lose(objects: dict[str, bytes], key: str) -> None:
+    del objects[key]
+
+
+def cut_short(objects: dict[str, bytes], key: str) -> None:
+    objects[key] = objects[key][:-20]
+
+
+HARMS = [lose, cut_short]
+Harm = Callable[[dict[str, bytes], str], None]
+
+
+@pytest.mark.parametrize("harm", HARMS)
+def test_a_checked_zip_that_the_store_harmed_is_downloaded_again(
+    connect: Callable[[], Connection],
+    world: World,
+    row: ReadRow,
+    gkg_file: Build,
+    zipped: Build,
+    harm: Harm,
+) -> None:
+    a, b = connect(), connect()
+    data = zipped(gkg_file(EN, T0, 3))
+    world.list_file(a, EN, T0, data)
+    die_at(world, a, Point.STORED)
+    raw_key = row(EN, T0)["raw_key"]
+    harm(world.store.objects, raw_key)
+
+    world.now += 6 * MINUTE
+    assert world.run(b) is Outcome.LOADED
+    assert len(world.downloads) == 2
+    found = row(EN, T0)
+    assert (found["state"], found["rows"], found["aside_at"]) == ("loaded", 3, None)
+    if harm is lose:
+        assert world.store.objects == expected_objects(EN, T0, data)
+
+
+@pytest.mark.parametrize("served", [None, b"another file"])
+@pytest.mark.parametrize("harm", HARMS)
+def test_a_checked_file_that_cannot_be_had_again_is_set_aside_and_not_retried_for_ever(
+    connect: Callable[[], Connection],
+    world: World,
+    row: ReadRow,
+    gkg_file: Build,
+    zipped: Build,
+    harm: Harm,
+    served: bytes | None,
+) -> None:
+    """It used to raise on every try, every five minutes, and nothing counted it."""
+    a, b = connect(), connect()
+    url = stamps.file_url(EN, T0)
+    world.list_file(a, EN, T0, zipped(gkg_file(EN, T0, 3)))
+    die_at(world, a, Point.COMMIT, State.VERIFIED)
+    harm(world.store.objects, row(EN, T0)["raw_key"])
+    good = world.files.pop(url)
+    if served is not None:
+        world.files[url] = served
+
+    world.now += 6 * MINUTE
+    assert world.run(b) is Outcome.SET_ASIDE
+    found = row(EN, T0)
+    assert (found["state"], found["aside_at"], found["parquet_key"]) == ("loaded", world.now, None)
+    assert found["aside_reason"].startswith("the stored zip") and found["lease_token"] is None
+    assert publish.ready(b, now=world.now + WEEK) == [], (
+        "a pass would read a file that is not there"
+    )
+
+    # From here on it is the repair's, with the repair's waits.
+    world.downloads.clear()
+    for _ in range(24 * 60 // 5):
+        assert world.run(b) is Outcome.IDLE
+        world.mend(b)
+        world.now += 5 * MINUTE
+    assert 5 < len(world.downloads) < 15
+    world.files[url] = good
+    world.now += timedelta(hours=6)
+    assert world.mend(b) is aside.Mended.RESTORED
+    found = row(EN, T0)
+    assert (found["rows"], found["aside_at"]) == (3, None)
+    assert [i.stamp for i in publish.ready(b, now=world.now + WEEK)] == [T0]
+
+
+@pytest.mark.parametrize("harmed", ["facts", "display"])
+def test_a_damaged_lake_file_from_a_walk_that_died_does_not_stop_the_next(
+    connect: Callable[[], Connection],
+    world: World,
+    row: ReadRow,
+    gkg_file: Build,
+    zipped: Build,
+    harmed: str,
+) -> None:
+    """The store replaces no object, so the good files need a second name."""
+    a, b = connect(), connect()
+    data = zipped(gkg_file(EN, T0, 3))
+    world.list_file(a, EN, T0, data)
+    die_at(world, a, Point.COMMIT, State.VERIFIED)
+    _, facts_key, display_key = expected_objects(EN, T0, data)
+    cut_short(world.store.objects, facts_key if harmed == "facts" else display_key)
+
+    world.now += 6 * MINUTE
+    assert world.run(b) is Outcome.LOADED
+    named = row(EN, T0)["parquet_key"]
+    facts, display = (world.store.objects[k] for k in (named, keys.display_key(named)))
+    assert named != facts_key and keys.holds(named, facts, display)
+
+
+def test_a_store_full_of_damaged_names_sets_the_file_aside(
+    connect: Callable[[], Connection], world: World, row: ReadRow, gkg_file: Build, zipped: Build
+) -> None:
+    conn = connect()
+    data = zipped(gkg_file(EN, T0, 3))
+    parsed = parse_gkg(tier1.unzip(data))
+    facts, display = lake.build(parsed.rows, parsed.stats)
+    for copy in range(keys.COPIES):
+        world.store.objects[keys.lake_keys(EN, T0, facts, display, copy=copy)[0]] = b"short"
+    world.list_file(conn, EN, T0, data)
+    assert world.run(conn) is Outcome.SET_ASIDE
+    assert row(EN, T0)["aside_reason"] == tier1.NO_NAME
+
+
+def test_a_damaged_zip_does_not_stop_the_download_that_replaces_it(
+    connect: Callable[[], Connection], world: World, row: ReadRow, gkg_file: Build, zipped: Build
+) -> None:
+    """The file has the listed bytes, and the store has other bytes under their MD5 and keeps
+    them. That used to fail every try, for ever."""
+    a, b = connect(), connect()
+    data = zipped(gkg_file(EN, T0, 3))
+    world.list_file(a, EN, T0, data)
+    die_at(world, a, Point.COMMIT, State.FETCHED)
+    raw_key = row(EN, T0)["raw_key"]
+    cut_short(world.store.objects, raw_key)
+    world.now += 6 * MINUTE
+    assert world.run(b) is Outcome.RELEASED
+    world.now += 6 * MINUTE
+    assert world.run(b) is Outcome.LOADED
+    assert world.store.objects[raw_key] == data[:-20]
+
+
+def test_a_worker_that_lost_its_lease_sets_nothing_aside(
     connect: Callable[[], Connection], world: World, row: ReadRow, gkg_file: Build, zipped: Build
 ) -> None:
     a, b = connect(), connect()
+    url = stamps.file_url(EN, T0)
     world.list_file(a, EN, T0, zipped(gkg_file(EN, T0, 3)))
-    dying = world.walk(a)
-    for _ in range(5):  # past the commit to `verified`
-        next(dying)
-    dying.close()
-    before = row(EN, T0)
-    assert before["state"] == "verified"
-    world.store.objects.clear()
-
-    world.now = T0 + timedelta(minutes=6)
-    with pytest.raises(tier1.MissingObject):
-        world.run(b)
-    assert row(EN, T0)["state"] == "verified"
+    die_at(world, a, Point.STORED)
+    raw_key = row(EN, T0)["raw_key"]
+    kept, good = world.store.objects.pop(raw_key), world.files.pop(url)
+    world.now += 6 * MINUTE
+    paused = world.walk(a)
+    while next(paused).point is not Point.COMMIT:
+        pass
+    world.now += 6 * MINUTE
+    world.store.objects[raw_key], world.files[url] = kept, good
+    assert world.run(b) is Outcome.LOADED
+    loaded = row(EN, T0)
+    with pytest.raises(StopIteration) as done:
+        next(paused)
+    assert done.value.value is Outcome.FENCED
+    assert row(EN, T0) == loaded
 
 
 # --- the worker that wakes up after its lease -----------------------------------------------

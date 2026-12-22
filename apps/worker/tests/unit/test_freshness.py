@@ -208,6 +208,8 @@ def test_the_alarm_says_which_side_stopped() -> None:
     ours = Freshness(EN, START, old, START)
     theirs = Freshness(TR, START, old, old)
     never = Freshness(TR, START, None, None)
+    empty = Freshness(EN, START, old, START, START)
+    assert "stuck" not in empty.describe() and "have no articles" in empty.describe()
     assert "GDELT has listed files up to 2026-11-14 00:00 UTC" in ours.describe()
     assert "50 minutes old" in ours.describe() and "stuck on this node" in ours.describe()
     assert "nothing newer from GDELT" in theirs.describe()
