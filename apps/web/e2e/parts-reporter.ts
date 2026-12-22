@@ -8,7 +8,7 @@ import type { FullConfig, Reporter, Suite, TestRun } from "@playwright/test/repo
 import { partsOf, seconds } from "../scripts/lib/parts.ts";
 
 export default class PartsReporter implements Reporter {
-  preprocess({ config, suite, testRun }: { config: FullConfig; suite: Suite; testRun: TestRun }) {
+  async preprocess({ config, suite, testRun }: { config: FullConfig; suite: Suite; testRun: TestRun }) {
     const shard = config.shard;
     if (!shard) return;
     const times = JSON.parse(readFileSync(new URL("./part-times.json", import.meta.url), "utf8")) as Record<string, number>;
