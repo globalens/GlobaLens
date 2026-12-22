@@ -79,6 +79,20 @@ SMALLER = {("Suzhou", "Anhui"): ("Suzhou", "Jiangsu")}
 ZONES = {("Prague", "Czechia"): "Europe/Prague"}
 # Natural Earth gives this city in Niger its capital's English name. Its other names say Maradi.
 RENAMED = {(7.096, 13.492): "Maradi"}
+# A city carries the country that GDELT gives it, so that a heading and its headlines agree. These
+# differ in Natural Earth. GDELT names no place at the two that have no country here. Checked in
+# the files of 9 to 15 November 2026. Gaza City and Hebron are open: GDELT says Israel for both.
+COUNTRIES = {
+    ("Sevastopol", "Russia"): ("Ukraine", "UA"),
+    ("Laayoune", "Morocco"): ("Western Sahara", "EH"),
+    ("Hargeisa", "Somaliland"): ("Somalia", "SO"),
+    ("Berbera", "Somaliland"): ("", ""),
+    ("Bir Lehlou", "Western Sahara"): ("", ""),
+    ("Kaédi", "Senegal"): ("Mauritania", "MR"),
+    ("Fort-de-France", "France"): ("Martinique", "MQ"),
+    ("Basse-Terre", "France"): ("Guadeloupe", "GP"),
+    ("Saint-Denis", "France"): ("Réunion", "RE"),
+}
 # Everyday spellings that Natural Earth lacks, or has only in a longer form such as "תל אביב-יפו".
 EVERYDAY = {
     "Tokyo": ["도쿄"],
@@ -136,19 +150,26 @@ def other_names(row, main, taken):
 places = []
 for feature in json.loads(source)["features"]:
     row = feature["properties"]
+    name = (
+        RENAMED.get((round(row["LONGITUDE"], 3), round(row["LATITUDE"], 3)))
+        or row["NAME_EN"]
+        or row["NAME"]
+    )
+    # Browsers know Kosovo as XK. Natural Earth has no code for it.
+    country, code = COUNTRIES.get(
+        (name, row["ADM0NAME"]),
+        (row["ADM0NAME"], "XK" if row["ADM0NAME"] == "Kosovo" else row["ISO_A2"]),
+    )
     places.append(
         (
             row["POP_MAX"],
-            RENAMED.get((round(row["LONGITUDE"], 3), round(row["LATITUDE"], 3)))
-            or row["NAME_EN"]
-            or row["NAME"],
-            row["ADM0NAME"],
+            name,
+            country,
             round(row["LONGITUDE"], 3),
             round(row["LATITUDE"], 3),
             ZONES.get((row["NAME_EN"], row["ADM0NAME"])) or row["TIMEZONE"] or "",
             row["ADM0CAP"],
-            # Natural Earth has no code for Kosovo or Somaliland. Browsers know Kosovo as XK.
-            {"Kosovo": "XK", "Somaliland": ""}.get(row["ADM0NAME"], row["ISO_A2"]),
+            code,
             row,
         )
     )

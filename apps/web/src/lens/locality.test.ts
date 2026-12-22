@@ -89,3 +89,9 @@ test("a country name that is mostly a US state in English is no evidence for its
   expect(georgia?.country).toBeUndefined();
   expect((await localityForCap(createLensCap(31.24, 30.04, 25 / 6371)))?.country).toBeTypeOf("function");
 });
+
+test("a city that stands without a country gives no country to look for", async () => {
+  const berbera = await localityForCap(createLensCap(45.02,10.44,25/6371));
+  expect(berbera?.city("Harbour lights return in Berbera")).toBe(true);
+  expect(berbera?.country).toBeUndefined();
+});

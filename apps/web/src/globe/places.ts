@@ -50,7 +50,7 @@ export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{s
 const fold = foldPlace;
 function display([city, country, longitude, latitude, , , area]: City): Place {
   const shortCountry = country === "United States of America" ? "United States" : country;
-  return {name: city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
+  return {name: !country || city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
 }
 
 const cityKeys = cities.map(([name, country]) => ({name:fold(name), country:fold(country)}));

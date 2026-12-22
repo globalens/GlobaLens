@@ -87,7 +87,7 @@ export function localityMatcher(city: string, country: string): (text: string) =
 }
 
 // "In Georgia" in an English headline is far likelier the American state, so it proves nothing for Tbilisi.
-const ambiguousCountries = new Set(["Georgia"]);
+const ambiguousCountries = new Set(["Georgia", ""]);
 
 export async function localityForCap(cap: LensCap) {
   const {nearbyCity} = await import("../globe/places");
