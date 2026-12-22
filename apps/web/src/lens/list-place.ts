@@ -67,6 +67,7 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
       window.clearTimeout(timer);
       timer = undefined;
       const items = list.current?.children, box = list.current && scrollerOf(list.current);
+      if (returning.current && performance.now() > returning.current.until) returning.current = null;
       if (returning.current || !items?.length || !box) return;
       const line = box.getBoundingClientRect().top;
       const bounds = [...items].map(item => item.getBoundingClientRect());
