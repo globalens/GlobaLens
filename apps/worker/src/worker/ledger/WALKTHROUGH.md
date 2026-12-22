@@ -539,6 +539,12 @@ every step, and again once a clean worker has finished everything a week later, 
 
 It also checks that every lease went to the newest row that was ready.
 
+One kind of file is enqueued with no listing and given one when it is listed again. The history
+decides when that happens, so it falls before, during and after leases, dead ones included, and
+after the gap. The model knows which of those completes the row. After every step each row must
+hold exactly the listing it was given, and a commit under the current token must see the same
+listing as its lease did.
+
 **The publisher's property test** generates 300 histories (`GL_PUBLISH_HISTORIES`). A history
 loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
 the hourly cut, starts publishers, steps their passes, holds a request after the newest-pass check or before SQL commit,
