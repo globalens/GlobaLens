@@ -18,7 +18,8 @@ per file, as one failure followed by the usual successes. A check that stayed re
 quarter hour would hide a stream that stops.
 
 Age is measured from the file's stamp, not from when it was published: after an outage the
-publisher works through old files, and those are not news.
+publisher works through old files, and those are not news. Nor is a valid file with no articles in
+it, so only files with rows count.
 """
 
 import logging
@@ -79,9 +80,13 @@ select s.stream,
        now(),
        (select i.stamp from ingest.interval i
          where i.stream = s.stream and i.state = 'published' and i.aside_at is null
+           and i.rows > 0
          order by i.stamp desc limit 1),
        (select i.stamp from ingest.interval i
          where i.stream = s.stream
+         order by i.stamp desc limit 1),
+       (select i.stamp from ingest.interval i
+         where i.stream = s.stream and i.state = 'published' and i.aside_at is null
          order by i.stamp desc limit 1)
   from unnest(enum_range(null::ingest.stream)) as s(stream)
  order by s.stream
@@ -118,6 +123,7 @@ class Freshness:
     now: datetime
     published: datetime | None
     listed: datetime | None
+    shown: datetime | None = None  # the newest published file, one without articles included
 
     @property
     def stale(self) -> bool:
@@ -133,6 +139,8 @@ class Freshness:
                 f"{self.stream.value}: the newest published file is {_utc(self.published)},"
                 f" {minutes} minutes old"
             )
+        if self.shown and (self.published is None or self.shown > self.published):
+            return f"{have}; the files published since, up to {_utc(self.shown)}, have no articles"
         if self.listed is None or (self.published and self.listed <= self.published):
             return f"{have}; the poller has seen nothing newer from GDELT"
         return (
@@ -146,9 +154,9 @@ def _utc(at: datetime) -> str:
 
 
 def read(conn: Connection) -> list[Freshness]:
-    """Each stream's newest published stamp and newest listed stamp."""
+    """Each stream's newest published stamp with articles, newest listed and newest published."""
     return [
-        Freshness(Stream(row[0]), row[1], row[2], row[3])
+        Freshness(Stream(row[0]), row[1], row[2], row[3], row[4])
         for row in conn.execute(_NEWEST).fetchall()
     ]
 
