@@ -92,7 +92,7 @@ test("rows keep their height when the map becomes ready", async ({page}) => {
   await serveMovingList(page);
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/data/basemap/**",async route => { await hold; await route.continue(); });
+  await page.route(/\/data\/(?:basemap|geo)\//,async route => { await hold; await route.continue(); });
   try {
     await page.goto("/?ll=20,30");
     await expect(rows(page).nth(1)).toBeAttached();
@@ -126,7 +126,7 @@ test("headlines stay where they are when the map names the place", async ({page,
   });
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/data/basemap/**",async route => { await hold; await route.continue(); });
+  await page.route(/\/data\/(?:basemap|geo)\//,async route => { await hold; await route.continue(); });
   const place = page.getByRole("complementary",{name:"In the Lens"}).getByRole("heading",{level:2});
   try {
     await page.goto("/?ll=20,30");
