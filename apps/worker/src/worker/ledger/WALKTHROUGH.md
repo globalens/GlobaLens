@@ -517,7 +517,8 @@ It also checks that every lease went to the newest row that was ready.
 **The publisher's property test** generates 300 histories (`GL_PUBLISH_HISTORIES`). A history
 loads intervals, ends some streams as `gap` or `dead`, moves the clock across the ready wait and
 the hourly cut, starts publishers, steps their passes, holds a request after the newest-pass check or before SQL commit,
-and kills publishers anywhere, between `now.json` and the commit included. Proper publishers take
+kills publishers anywhere, between `now.json` and the commit included, and lets a PUT fail in a
+process that then goes on with what it remembers. Proper publishers take
 the lock, and a second one must be refused while the first lives. Rogue publishers skip the
 lock, as a bug or a second process with another key would: the pass number has to make them
 harmless. After every step it checks invariant 5 of the design note and what follows from it:
