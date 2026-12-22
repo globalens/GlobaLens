@@ -115,6 +115,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   }
 
   get loadedStories() { return this.#hits.size; }
+  get leftOut() { return this.#hits.leftOut; }
 
   #reader(ref: Ref): TitleShardRead {
     let reader = this.#reads.get(ref.key);
