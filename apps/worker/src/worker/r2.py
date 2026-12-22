@@ -12,7 +12,14 @@ from botocore.config import Config  # pyright: ignore[reportMissingTypeStubs]
 from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 from botocore.session import Session  # pyright: ignore[reportMissingTypeStubs]
 
-from worker.store import POINTER_KEY, ConditionalWrite, PointerVersion, PointerWriteError, valid_key
+from worker.store import (
+    POINTER_KEY,
+    ConditionalWrite,
+    PointerVersion,
+    PointerWriteError,
+    valid_key,
+    write_once,
+)
 
 _BUCKETS = {"raw", "lake", "cdn"}
 _ROLE_BUCKETS = {"work": ("raw", "lake"), "publish": ("lake", "cdn")}
@@ -140,7 +147,7 @@ class R2Store:
             raise ValueError("use put_pointer_if to publish the CDN pointer")
         client, target = self._target(key)
         public = target["Bucket"] == "globalens-cdn"
-        immutable = not public or target["Key"].startswith(("live/", "journal/"))
+        immutable = write_once(key)
         cache = "private, no-store"
         if public:
             cache = (

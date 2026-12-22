@@ -33,7 +33,8 @@ The mark on the row.
    connection, no permission) is not blamed on the file: the pass fails and is retried, as before.
 2. A `work` process takes the marked row under a lease with a token, as tier 1 does. It rebuilds the
    lake files from the stored zip, or downloads the zip again if that is gone, reads them back the
-   way the publisher will, and clears the mark. A repair that fails waits 30 seconds, then twice as
+   way the publisher will, and clears the mark. The store never replaces an object, so when a damaged
+   one holds the usual name, the good files get a second name and the row stores that. A repair that fails waits 30 seconds, then twice as
    long each time, up to 6 hours, and never gives up.
 3. The interval returns with the next pass. If it had been published before, it keeps its pass number
    and time: nothing is published twice in the ledger.
@@ -55,6 +56,8 @@ change.
   everything.
 - While a published file is aside, its hour's compaction is rebuilt without it and then with it. That
   is up to two extra rebuilt hours of writes per damaged file, outside the usual write budget.
+- A damaged object stays in the lake under a name that no row holds. Whoever reads the lake must take
+  the names from the ledger, not from a listing of the folder.
 - The limit of eight and the waits are design values, not measurements.
 - A zip that is damaged in the store and gone from GDELT cannot be repaired. The file leaves the
   public window after a day, stays counted on `/stats`, and is retried every 6 hours.

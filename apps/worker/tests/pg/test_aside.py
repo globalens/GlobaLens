@@ -7,13 +7,14 @@ import hashlib
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import psycopg
 import pytest
 from gdelt import Stream
-from worker import dataplane, stamps
+from worker import dataplane, recovery, stamps
 from worker.dataplane import NOW_KEY, DataPlane, Interval
 from worker.feed import FetchError
 from worker.ledger import aside, fence, keys, publish, tier1
@@ -137,7 +138,8 @@ def test_a_damaged_new_file_is_left_out_rebuilt_and_published_once(
     assert world.mend() is Mended.RESTORED
     assert world.downloads == [], "the stored zip was enough"
     repaired = row(TR, HOUR)
-    assert repaired["parquet_key"] == left_out["parquet_key"], "the same zip, the same bytes"
+    lost = harm in (lose_facts, lose_display)
+    assert (repaired["parquet_key"] == left_out["parquet_key"]) == lost, "no object is replaced"
     assert (repaired["aside_at"], repaired["aside_reason"]) == (None, None)
     assert (repaired["lease_token"], repaired["repaired_at"]) == (None, world.now)
 
@@ -289,6 +291,104 @@ def test_a_store_that_loses_the_rebuilt_file_does_not_bring_it_back(
     monkeypatch.setattr(world.store, "put", lost)
     assert world.mend() is Mended.PUT_OFF
     assert row(TR, HOUR)["aside_reason"] == "rebuilt, but a lake file is missing"
+
+
+def test_a_file_damaged_twice_is_rebuilt_twice_and_no_object_is_replaced(
+    world: World, row: ReadRow
+) -> None:
+    """The store refuses other bytes under a name it has. Each repair needs a name of its own."""
+    world.load((EN, HOUR), (TR, HOUR))
+    names: list[str] = []
+    for _ in range(3):
+        names.append(row(TR, HOUR)["parquet_key"])
+        cut_short(world.store, names[-1])
+        world.plane = world.new_plane()
+        assert world.pass_().outcome is Outcome.SET_ASIDE
+        damaged = {name: world.store.objects[name] for name in names}
+        assert world.mend() is Mended.RESTORED
+        assert {name: world.store.objects[name] for name in names} == damaged
+        assert world.pass_().outcome is Outcome.PUBLISHED
+        assert world.shown() == {(EN, HOUR), (TR, HOUR)}
+    assert len({*names, row(TR, HOUR)["parquet_key"]}) == 4
+
+
+def test_a_repaired_file_is_repaired_again_after_the_database_was_lost(
+    world: World, row: ReadRow, admin: Connection
+) -> None:
+    """The journal was written before the repair, so it brings back the damaged name. The good copy
+    is still in the store."""
+    world.load((EN, HOUR), (TR, HOUR))
+    assert world.pass_().outcome is Outcome.PUBLISHED
+    damaged = row(TR, HOUR)["parquet_key"]
+    cut_short(world.store, damaged)
+    world.plane = world.new_plane()
+    assert world.pass_().outcome is Outcome.SET_ASIDE
+    assert world.mend() is Mended.RESTORED
+    repaired = row(TR, HOUR)["parquet_key"]
+    assert world.pass_().outcome is Outcome.PUBLISHED
+    lake = {key for key in world.store.objects if key.startswith("lake/")}
+
+    admin.execute("truncate ingest.interval, ingest.publish_pass")
+    recovery.recover(world.conn, world.store, None, Path("unused"))
+    assert row(TR, HOUR)["parquet_key"] == damaged
+    world.plane = world.new_plane()
+    assert world.pass_().outcome is Outcome.SET_ASIDE
+    assert world.mend() is Mended.RESTORED
+    assert row(TR, HOUR)["parquet_key"] == repaired
+    assert {key for key in world.store.objects if key.startswith("lake/")} == lake
+    assert world.pass_().outcome is Outcome.PUBLISHED
+    assert world.shown() == {(EN, HOUR), (TR, HOUR)}
+
+
+def test_a_repair_that_died_between_its_two_writes_is_finished_under_the_same_name(
+    world: World, row: ReadRow
+) -> None:
+    world.load((EN, HOUR), (TR, HOUR))
+    cut_short(world.store, row(TR, HOUR)["parquet_key"])
+    assert world.pass_().outcome is Outcome.SET_ASIDE
+    first = aside.mend(world.conn, world.store, world.fetch, clock=world.clock)
+    while next(first) is not Step.STORED:
+        pass
+    first.close()
+    before = set(world.store.objects)
+    world.now += 6 * MINUTE
+    assert world.mend() is Mended.RESTORED
+    assert set(world.store.objects) - before == {row(TR, HOUR)["parquet_key"]}
+
+
+def test_a_file_damaged_while_it_is_repaired_is_repaired_after_the_lease(
+    world: World, row: ReadRow
+) -> None:
+    """Found by the property test: the damage comes after the repair chose the name."""
+    world.load((EN, HOUR), (TR, HOUR))
+    damage_and_set_aside(world, row, (TR, HOUR))
+    name = row(TR, HOUR)["parquet_key"]
+    first = aside.mend(world.conn, world.store, world.fetch, clock=world.clock)
+    while next(first) is not Step.STORED:
+        pass
+    world.store.objects[name] = b"short"
+    with pytest.raises(ValueError, match="different bytes"):
+        next(first)
+    assert world.mend() is Mended.IDLE, "its lease still holds the row"
+    world.now += 6 * MINUTE
+    assert world.mend() is Mended.RESTORED
+    assert row(TR, HOUR)["parquet_key"] != name and world.store.objects[name] == b"short"
+    assert world.pass_().outcome is Outcome.PUBLISHED
+    assert world.shown() == {(EN, HOUR), (TR, HOUR)}
+
+
+def test_a_store_full_of_damaged_names_puts_the_repair_off(
+    world: World, row: ReadRow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.load((EN, HOUR), (TR, HOUR))
+    damage_and_set_aside(world, row, (TR, HOUR))
+
+    def damaged(key: str) -> bytes | None:
+        return b"" if key.startswith("lake/") else None
+
+    monkeypatch.setattr(world.store, "get", damaged)
+    assert world.mend() is Mended.PUT_OFF
+    assert row(TR, HOUR)["aside_reason"] == "every name for the rebuilt files holds a damaged file"
 
 
 def test_a_repair_that_outlived_its_lease_changes_nothing(world: World, row: ReadRow) -> None:

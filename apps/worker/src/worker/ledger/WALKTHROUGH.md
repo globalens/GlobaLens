@@ -186,6 +186,9 @@ of such rows; nothing merges them, because that would be a write that depends on
 - **The name also proves the content.** `keys.holds` computes the hash again from the bytes that
   were read. A file that was cut short, swapped or emptied is caught by its name, before Parquet
   gets to misread it.
+- **A second name for the same content.** `lake_keys(…, copy=n)` puts `copy{n}-` before the hash.
+  Only a repair asks for it, when the usual name holds a damaged object. `holds` reads the hash at
+  the end, so it proves a copy the same way.
 
 ## `backoff.py`
 
@@ -478,9 +481,12 @@ to the same keys, and a crashed pass's objects are garbage, not corruption.
 2. **The zip.** The stored one if it still has the listed size and MD5, otherwise a new download,
    held to the same check.
 3. **Rebuild and PUT**, display first. Parsing and Parquet are deterministic, so the same release
-   writes the same bytes to the same key: the damaged object is replaced by what it should have
-   been. That is the one time an object under `lake/` is written over with other bytes. A newer
-   release may write other bytes, which go to a new key, and the commit stores that key.
+   makes the same bytes. No object under `lake/` is ever replaced: the store refuses other bytes
+   under a name it has (`store.write_once`), and the bucket lock planned for `lake/facts/` would
+   too. So `_free_keys` takes the first name where each of the two objects is absent or already
+   right: the usual one if the file was lost, `copy1`, `copy2` and so on if it was damaged. The
+   choice depends only on the store, so a repair that starts again after a crash comes to the same
+   name. The commit stores that key. A damaged object stays where it is, and no row names it.
 4. **Read back**, with the same check and the same reader as the publisher's. Without this step a
    file that no release can read would go aside and come back for ever, and each round would cost a
    pass.
@@ -494,6 +500,7 @@ while is still published once, under its first number.
 |---|---|---|
 | Before a PUT | the mark and a lease | after 5 minutes another worker starts again |
 | Between the PUTs, or before the commit | good objects, the mark and a lease | the same; the PUTs repeat with the same bytes |
+| At a PUT the store refuses, because the file was damaged after the name was chosen | the mark and a lease | after 5 minutes the next repair chooses another name |
 | After the commit | nothing | the next pass shows the interval |
 
 ## `journal.py`
@@ -530,7 +537,10 @@ when it next sees the listing (`fence.enlist`).
 
 **What the replayed rows keep:** number, state, size, checksum, row count, keys, listing and load times,
 and the pass's start, which decides which hourly compaction an interval belongs to. `published_at`
-becomes the pass's own time, which is a moment earlier than the commit's.
+becomes the pass's own time, which is a moment earlier than the commit's. A file that was repaired
+under a second name (`aside.py`) comes back under the first, damaged one: the journal was written
+before the repair. The next publisher sets it aside once more, and the repair finds the good copy in
+the store.
 
 ## The questions of §7.8
 
@@ -613,7 +623,7 @@ the next pass.
 | `tests/pg/test_poller.py` | The poller against the database, with GDELT as a dict |
 | `tests/pg/test_histories.py` | The property test, below |
 | `tests/pg/test_publish.py` | The publisher against PostgreSQL 18: the lock, a burned `seq`, `SERIAL`, the ready rule, `now.json` last, a crash between `now.json` and the commit, the fence before `now.json` and in the commit, a delayed conditional pointer that lands after a higher pass, rolling upgrades and missed seals, a key that is not its hash, the hourly cut, a late stream, the process's exit statuses |
-| `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result |
+| `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result; a file damaged again and again, with no object replaced |
 | `tests/pg/test_recovery.py` | A database that was lost, through the role guard as a process: an older backup and the journal, a backup made just before a commit, a damaged newest backup, no backup, an older copy, another history, a broken chain |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
 
@@ -667,8 +677,8 @@ harmless. After every step it checks invariant 5 of the design note and what fol
   manifests, and nothing that was never loaded is. The exceptions are rows that are set aside, and
   rows repaired so recently that no pass has committed since.
 - 5f. Every published interval names a pass that finished.
-- 5g. A rebuilt ledger has every published interval, with the same number and columns. The only ones it
-  may add are those of the pass that `now.json` names. Every file between the oldest and the newest
+- 5g. A rebuilt ledger has every published interval, with the same number and columns; a file repaired
+  under a second name may be back under its first. The only ones it may add are those of the pass that `now.json` names. Every file between the oldest and the newest
   that it does not have as published is there to be fetched again.
 
 At the end one clean publisher and one clean repairer finish everything: nothing is aside, every loaded interval must be published

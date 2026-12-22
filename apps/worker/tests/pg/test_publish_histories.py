@@ -24,8 +24,9 @@ Checked after every step, and again once one clean publisher has published every
 5e. Every published interval in the window is reachable from `now.json`, and nothing that is
     not published or loaded is.
 5g. A rebuilt ledger has every interval that was published, with the same number and the same
-    columns; nothing is published in it that `now.json` does not name; and every file it has yet
-    to load is listed.
+    columns, but for a file repaired under a second name, which may be back under its first;
+    nothing is published in it that `now.json` does not name; and every file it has yet to load
+    is listed.
 5f. Every published interval names a pass that finished; numbers are never reused.
 
 At the end, every loaded interval is published exactly once, and the data plane is what a
@@ -41,6 +42,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
@@ -564,11 +566,13 @@ class Histories(RuleBasedStateMachine):
     def damage(self, pick: int, how: str) -> None:
         """The store loses or damages a lake file, of a new interval or of a published one."""
         key = sorted(self.loaded)[pick % len(self.loaded)]
-        file = self.env.file(*key)
+        facts_key = self.rows()[key]["parquet_key"]  # a repair may have given it a new name
         if how == "short":
-            self.store.objects[file.facts_key] = file.facts[:-9]
+            self.store.objects[facts_key] = self.env.file(*key).facts[:-9]
         else:
-            self.store.objects.pop(file.facts_key if how == "facts" else file.display_key, None)
+            self.store.objects.pop(
+                facts_key if how == "facts" else keys.display_key(facts_key), None
+            )
         self.harmed = True
         self.env.tally["files damaged"] += 1
 
@@ -580,6 +584,14 @@ class Histories(RuleBasedStateMachine):
             return None
         except StopIteration as done:
             outcome: Mended = done.value
+        except ValueError as refused:
+            # The file was damaged after the repair chose its name, and the store replaces nothing.
+            # The worker logs it and goes on. The lease runs out, and the next repair chooses again.
+            if "different bytes" not in str(refused):
+                raise
+            self.repair = None
+            self.env.tally["repairs refused by the store"] += 1
+            return None
         self.repair = None
         self.env.tally[f"repairs {outcome}"] += 1
         if outcome is Mended.RESTORED:
@@ -634,9 +646,15 @@ class Histories(RuleBasedStateMachine):
         )
         visible = manifest.read_now(self.store.objects[NOW_KEY]).seq
         after = self.rows()
+
+        def kept_of(row: dict[str, Any]) -> dict[str, Any]:
+            # The hash in a name stays. Which copy it is does not: the journal has the first one.
+            first = re.sub(r"-copy\d-", "-", row["parquet_key"])
+            return {name: row[name] for name in KEPT} | {"parquet_key": first}
+
         for key in self.committed:
-            kept = {name: before[key][name] for name in KEPT}
-            found = {name: after[key][name] for name in KEPT} if key in after else None
+            kept = kept_of(before[key])
+            found = kept_of(after[key]) if key in after else None
             self.check(found == kept, f"{key} was {kept} and is {found}")
         published = {k: r["seq"] for k, r in after.items() if r["state"] == "published"}
         extra = {seq for key, seq in published.items() if key not in self.committed}

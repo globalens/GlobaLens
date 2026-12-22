@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
-from worker.store import FolderStore, LoggingStore, MemoryStore
+from worker.store import FolderStore, LoggingStore, MemoryStore, write_once
 
 
 def test_an_object_comes_back_as_it_was_put(tmp_path: Path) -> None:
@@ -30,6 +30,25 @@ def test_a_second_put_to_the_same_key_replaces_the_object(tmp_path: Path) -> Non
     assert store.get("lake/a.parquet") == b"one"
     store.put("lake/a.parquet", b"two")
     assert store.get("lake/a.parquet") == b"two"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lake/facts/gkg/v1/a.parquet",
+        "raw/gdelt/english/a.zip",
+        "cdn/live/a.arrow",
+        "cdn/journal/a.json",
+    ],
+)
+def test_the_test_store_refuses_to_replace_what_r2_refuses_to_replace(key: str) -> None:
+    store = MemoryStore()
+    store.put(key, b"abc")
+    store.put(key, b"abc")
+    with pytest.raises(ValueError, match="different bytes"):
+        store.put(key, b"abd")
+    assert store.get(key) == b"abc"
+    assert not write_once("cdn/now.json") and not write_once("cdn/stats.json")
 
 
 def test_a_put_leaves_nothing_but_the_object(tmp_path: Path) -> None:

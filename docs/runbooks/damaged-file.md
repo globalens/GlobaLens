@@ -26,6 +26,7 @@ objects: look at Cloudflare's status page and at the R2 bucket's lifecycle rules
 | `download failed` | Nothing yet. The stored zip is gone and GDELT does not answer for this file. It is tried again, at most 6 hours apart |
 | `differ from the listing` | The same. GDELT now serves other bytes than it listed |
 | `rebuilt, but …` | The store does not keep what is written. Check Cloudflare's status page, then the lifecycle rules on `lake/` |
+| `every name …` | The store returned damaged bytes for eight names in a row. Treat it as the row above |
 | `cannot be opened` or `fail the contract` | The zip is bad, or this release cannot read it. If the newest merged change touched the parser, revert it in a pull request |
 
 If the file cannot be rebuilt, it stays missing. It leaves the public window after a day and the

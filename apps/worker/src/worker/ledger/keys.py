@@ -36,14 +36,21 @@ def holds(facts_key: str, facts: bytes, display: bytes) -> bool:
     return facts_key.endswith(f"-{_both(facts, display)}.parquet")
 
 
-def lake_keys(stream: Stream, stamp: datetime, facts: bytes, display: bytes) -> tuple[str, str]:
+def lake_keys(
+    stream: Stream, stamp: datetime, facts: bytes, display: bytes, *, copy: int = 0
+) -> tuple[str, str]:
     """The keys of an interval's two lake files, facts first.
 
     Both carry one name under two prefixes, and the name holds one hash of both files. So the
     ledger's single `parquet_key` column, which stores the facts key, names the pair; and a
     change to either file gives both a new name.
+
+    An object is never replaced. When a damaged one holds the name, a repair stores the good files
+    under the next `copy` of it. The hash stays last, so `holds` proves a copy the same way.
     """
-    name = f"dt={day(stamp)}/{stream.value}-{format_stamp(stamp)}-{_both(facts, display)}.parquet"
+    again = f"copy{copy}-" if copy else ""
+    interval = f"{stream.value}-{format_stamp(stamp)}"
+    name = f"dt={day(stamp)}/{interval}-{again}{_both(facts, display)}.parquet"
     return _FACTS + name, _DISPLAY + name
 
 
