@@ -58,12 +58,13 @@ export function TopBar({ref, doc, nowMs, cached, children, warnings, retry, onLa
   const clock = globeClocks(doc, nowMs, language);
   const copy = strings.controls;
   const oldEdition = clock.latest !== null && nowMs - clock.latest >= 86_400_000;
+  const saved = !!doc?.frozen;
+  // The notice in the list gives a saved view's time on the reader's own clock. The two must name one day.
   const dateLabel = oldEdition && clock.latest !== null
-    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(clock.latest)
+    ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short", ...(!saved && { timeZone: "UTC" }) }).format(clock.latest)
     : null;
   const warning = warnings[0];
   let notice: string | undefined;
-  const saved = !!doc?.frozen;
   if (saved) notice = copy.savedView;
   if (warning?.kind === "paused") notice = copy.updatesPaused;
   if (warning?.kind === "failed") notice = copy.refreshFailed;

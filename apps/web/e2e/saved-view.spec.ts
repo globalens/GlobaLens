@@ -74,3 +74,14 @@ test("a saved view that could not be reached can be tried again", async ({page})
   await panel(page).getByRole("button",{name:"Retry",exact:true}).click();
   await expect(headline(page)).toBeVisible();
 });
+
+test.describe("west of Greenwich", () => {
+  test.use({timezoneId:"America/Los_Angeles"});
+  test("the top bar and the notice give a saved view the same day", async ({page,isMobile}) => {
+    const link = new URL(await sharedLink(page));
+    if (isMobile) link.searchParams.set("drawer","half");
+    await page.goto(link.href);
+    await expect(panel(page).getByText(/^Saved view from .*29.*\./)).toBeVisible();
+    await expect(page.locator("#data-clock-summary")).toContainText("Nov 29");
+  });
+});
