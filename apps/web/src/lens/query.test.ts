@@ -175,6 +175,36 @@ test("opening a country group requests only its title object and counts no city 
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+test("opening a country reads on until it has headlines, though its first hour is larger than one step", async () => {
+  const root = new URL("../../e2e/fixtures/lens-feed/", import.meta.url);
+  const pointer = JSON.parse(readFileSync(new URL("now.json", root), "utf-8"));
+  const {country} = JSON.parse(readFileSync(new URL(pointer.manifest, root), "utf-8")).open[0].titles;
+  const countryBytes = readFileSync(new URL(country.key, root));
+  const titleKey = country.key.replace(/\/[^/]+\/([^/]+)$/, "/hour/$1");
+  const indexKey = key.replace("/titles/", "/hour/").replace(".arrow", ".json");
+  // The index leaves a few bytes of the first step, so the titles need a second one.
+  const index = JSON.stringify({v:1, cells:{}, country:{...country, key:titleKey}}).padEnd(249_995, " ");
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    if (input === base + indexKey) return new Response(index);
+    expect(input).toBe(base + titleKey);
+    const parts = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get("Range") ?? "");
+    if (!parts) return new Response(new Uint8Array(countryBytes));
+    const [start, end] = [Number(parts[1]), Number(parts[2])];
+    return new Response(new Uint8Array(countryBytes.subarray(start, end + 1)), {
+      status:206, headers:{"Content-Range":`bytes ${start}-${end}/${countryBytes.length}`},
+    });
+  });
+  const hour = {data:{...entry.data, areas:{kind:Uint8Array.of(1), code:["XX"], lang:Uint8Array.of(0), n:Uint32Array.of(1)}},
+    titles:{kind:"hour" as const, ref:{key:indexKey, bytes:index.length, rows:0}}};
+  const open = (topic = "") => new LensQuery(base, [hour], cap, () => vectors, fetcher, {kind:1, code:"XX"}, null, undefined, topic)
+    .next(new AbortController().signal);
+  const page = await open();
+  expect(page.rows.map(row => row.title)).toEqual(["Synthetic country dispatch"]);
+  expect(page.more).toBe(false);
+  // A word that no headline has would read the whole day, so a search still stops after each step.
+  expect(await open("lighthouse")).toEqual({rows:[], more:true});
+});
+
 test("a cancelled settle cannot produce a headline page", async () => {
   const controller = new AbortController();
   const fetcher = vi.fn<typeof fetch>(async () => {
