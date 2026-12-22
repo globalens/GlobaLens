@@ -15,15 +15,51 @@ import unicodedata
 from pathlib import Path
 
 source = Path(sys.argv[1]).read_bytes()
-if hashlib.sha256(source).hexdigest() != "da4662b7bbfeb897d02f228c5839131dce27acff5717630f91ccff4f67828ee7":
+if (
+    hashlib.sha256(source).hexdigest()
+    != "da4662b7bbfeb897d02f228c5839131dce27acff5717630f91ccff4f67828ee7"
+):
     raise SystemExit("unexpected Natural Earth place catalogue")
-OTHER_NAMES = ["NAME", "NAMEPAR", "NAMEALT", "NAMEASCII"] + [
-    "NAME_" + code for code in
-    "DE ES FR PT RU ZH AR BN EL HI HU ID IT JA KO NL PL SV TR VI FA HE UK UR ZHT".split()
-]
+OTHER_NAMES = ["NAME", "NAMEPAR", "NAMEALT", "NAMEASCII"]
+for code in [
+    "DE",
+    "ES",
+    "FR",
+    "PT",
+    "RU",
+    "ZH",
+    "AR",
+    "BN",
+    "EL",
+    "HI",
+    "HU",
+    "ID",
+    "IT",
+    "JA",
+    "KO",
+    "NL",
+    "PL",
+    "SV",
+    "TR",
+    "VI",
+    "FA",
+    "HE",
+    "UK",
+    "UR",
+    "ZHT",
+]:
+    OTHER_NAMES.append("NAME_" + code)
 SCRIPTS = {
-    "LATIN": "latin", "CYRILLIC": "cyrillic", "GREEK": "greek", "ARABIC": "arabic", "HEBREW": "hebrew",
-    "CJK": "han", "KATAKANA": "han", "HIRAGANA": "han", "HANGUL": "hangul", "DEVANAGARI": "devanagari",
+    "LATIN": "latin",
+    "CYRILLIC": "cyrillic",
+    "GREEK": "greek",
+    "ARABIC": "arabic",
+    "HEBREW": "hebrew",
+    "CJK": "han",
+    "KATAKANA": "han",
+    "HIRAGANA": "han",
+    "HANGUL": "hangul",
+    "DEVANAGARI": "devanagari",
     "BENGALI": "bengali",
 }
 # Spellings that are everyday English words. Someone who types one means the word.
@@ -36,7 +72,7 @@ def fold(text):
 
 
 def other_names(row, main, taken):
-    """Other spellings of one city, by script. `taken` holds the main names of all cities and countries."""
+    """Other spellings of one city, by script. `taken` holds every city and country main name."""
     seen = {fold(main)}
     found = {}
     for key in OTHER_NAMES:
@@ -61,12 +97,20 @@ def other_names(row, main, taken):
 places = []
 for feature in json.loads(source)["features"]:
     row = feature["properties"]
-    places.append((
-        row["POP_MAX"], row["NAME_EN"] or row["NAME"], row["ADM0NAME"],
-        round(row["LONGITUDE"], 3), round(row["LATITUDE"], 3), row["TIMEZONE"] or "", row["ADM0CAP"],
-        # Natural Earth has no code for Kosovo or Somaliland. Browsers know Kosovo as XK.
-        {"Kosovo": "XK", "Somaliland": ""}.get(row["ADM0NAME"], row["ISO_A2"]), row,
-    ))
+    places.append(
+        (
+            row["POP_MAX"],
+            row["NAME_EN"] or row["NAME"],
+            row["ADM0NAME"],
+            round(row["LONGITUDE"], 3),
+            round(row["LATITUDE"], 3),
+            row["TIMEZONE"] or "",
+            row["ADM0CAP"],
+            # Natural Earth has no code for Kosovo or Somaliland. Browsers know Kosovo as XK.
+            {"Kosovo": "XK", "Somaliland": ""}.get(row["ADM0NAME"], row["ISO_A2"]),
+            row,
+        )
+    )
 # Population order gives ambiguous searches their most likely first match.
 places.sort(key=lambda row: (-row[0], row[1], row[2]))
 output = Path(__file__).resolve().parents[1] / "src/globe/place-index.json"
@@ -104,4 +148,6 @@ folder = Path(__file__).resolve().parents[1] / "public/place-names"
 folder.mkdir(exist_ok=True)
 for script in sorted(set(SCRIPTS.values())):
     rows = ["|".join(found.get(script, [])) for found in spellings]
-    (folder / f"{script}.json").write_text(json.dumps(rows, ensure_ascii=False, separators=(",\n", ":")) + "\n")
+    (folder / f"{script}.json").write_text(
+        json.dumps(rows, ensure_ascii=False, separators=(",\n", ":")) + "\n"
+    )
