@@ -1,0 +1,36 @@
+# ADR-0044 · Find a place by the spelling the reader knows
+
+Status: proposed · 21 December 2026 · Phase 2 reader
+
+## Context
+
+The search box knew one English name for each place. "kiev" and "東京" found nothing. It also accepted the middle of a name, and Enter took the first place in the list, so "war" went to Warsaw, "oil" to Iloilo City and "ai" to Taiwan. A reader who wanted headlines about a subject was moved to a city instead.
+
+The deferred download was 795.7 of 800 kB before this work, and place names already ship in several chunks. More names cannot go into the bundle.
+
+## Prior
+
+We expected to need a second dataset for native spellings, and that all spellings together would be too large to load at once.
+
+## Options considered
+
+- **Natural Earth's own `NAME_XX` columns.** They are in the file we already pin and credit, in the public domain. The first half of the prior was wrong: they cover 25 languages.
+- **GeoNames alternate names.** Many more places and historical names, under CC BY. It is a new dataset, a new credit line and a much larger table, for places the offline index does not have.
+- **Wikidata labels.** CC0 and broad, but we would have to match and review each place.
+- **A geocoding service.** Sends what a reader types to a third party.
+- **Country names from a table.** The browser already has them in every language through `Intl.DisplayNames`.
+
+## Decision
+
+- Only a whole name moves the globe on Enter. Anything else searches headlines and topics. The list still offers places that begin with what was typed, and the row that Enter will use is marked.
+- `gen-places.py` writes the other spellings to `public/place-names/`, one file for each script. The page reads one file when someone first types in that script. Nobody else downloads it.
+- Country names in other languages come from the browser. A short list in our code adds everyday names such as "UK" and "Holland".
+- If the names do not arrive within two seconds, Enter goes on with the names already loaded.
+
+## Evidence
+
+The files are 7 to 21 kB each when compressed, about 105 kB for all nine (research). They are static files and not JavaScript, so the bundle budget does not count them. That is a reason to keep them small and on demand, not a way around the limit.
+
+## Consequences
+
+A reader can type "Kiev", "Deutschland" or "東京". Places outside Natural Earth's 1:50m list are still not found by name, in any spelling. If readers miss smaller towns, GeoNames is the option to return to.
