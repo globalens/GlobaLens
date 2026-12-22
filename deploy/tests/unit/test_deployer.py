@@ -548,6 +548,17 @@ def test_a_guard_that_refuses_only_after_the_switch_puts_the_good_release_back(
     assert machine.pings[-1][0] == MONITOR + "/log" and machine.state()["failed"] == ""
 
 
+def test_the_good_release_is_watched_after_such_a_refusal_too(
+    main: Main, machine: Machine, running: str
+) -> None:
+    main.release("two")
+    machine.guards = [0, deploy.GUARD_REFUSED]
+    machine.crashing.add(image("worker", "one"))
+    assert machine.one_pass() == 1
+    url, text = machine.pings[-1]
+    assert url == MONITOR + "/fail" and "did not stay up" in text
+
+
 def test_the_new_images_own_guard_is_asked_before_and_after_the_switch(
     main: Main, machine: Machine, running: str
 ) -> None:
@@ -949,6 +960,28 @@ def test_a_cut_between_the_files_and_their_images_is_repaired(
     machine.one_pass()
     assert machine.running() == {"postgres", "poll", "publish"}
     assert machine.release() == {"one"} and machine.head() == running
+
+
+def test_a_cut_does_not_make_a_good_release_fail(
+    main: Main, machine: Machine, running: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Release two brings an image, and a recipe that cannot be read without it. After the cut
+    its recipe is here and the image's name is not: the next pass must start from release one,
+    or the role guard cannot even be asked and release two takes the blame."""
+    main.release("two", **{"deploy/needs": "GL_API_IMAGE"})
+    main.lock_is(main.released + f'api = "{image("api", "two")}"\n')
+    write = deploy.write
+
+    def cut(path: Path, text: str) -> None:
+        if path.name == "images.env" and (machine.tree / "deploy/needs").exists():
+            raise PowerCut
+        write(path, text)
+
+    with monkeypatch.context() as patch, pytest.raises(PowerCut):
+        patch.setattr(deploy, "write", cut)
+        machine.one_pass()
+    assert machine.one_pass() == 0
+    assert machine.release() == {"two"}
 
 
 def test_a_release_cut_off_while_it_is_watched_must_still_publish(
