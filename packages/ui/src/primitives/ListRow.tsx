@@ -3,6 +3,7 @@ import { directionOf } from "../lang";
 import { copiesLabel, strings } from "../strings";
 import { readerStrings } from "../reader-strings";
 import { publisherUrl } from "../publisher-url";
+import { EnglishLine, type Gloss } from "./EnglishLine";
 import { Time } from "./Time";
 import styles from "./list-row.module.css";
 
@@ -11,7 +12,7 @@ export interface OutletCopies {
   count: number;
   /** Earliest publication or interval time among the matching loaded identities, in milliseconds. */
   firstAt: number;
-  original?: { href: string; title: string; lang: string };
+  original?: { href: string; title: string; lang: string; gloss?: Gloss | undefined };
 }
 
 export interface ListRowProps {
@@ -29,7 +30,7 @@ export interface ListRowProps {
   selected?: boolean;
   distanceKm?: number | undefined;
   languages?: readonly string[] | undefined;
-  gloss?: {text:string; rough:boolean} | undefined;
+  gloss?: Gloss | undefined;
   onHighlight?: ((active:boolean) => void) | undefined;
   onMap?: ((button: HTMLButtonElement) => void) | undefined;
   onCopiesOpen?: (() => void) | undefined;
@@ -60,8 +61,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           {original}
         </span>
       )}
-      {gloss && <p className={styles.gloss} lang="en" dir="ltr">{gloss.text}
-        <small>{gloss.rough ? readerStrings.roughMt : readerStrings.mt}</small></p>}
+      <EnglishLine title={title} lang={lang} gloss={gloss} />
       <div className={styles.meta}>
         <span className={styles.lang} title={lang.startsWith("und-") ? readerStrings.scriptOnly : undefined}>{headlineLanguageLabel(lang)}</span>
         <bdi>{outlet}</bdi>
@@ -98,6 +98,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
                   </bdi>
                     {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}
                       target="_blank" rel="noopener noreferrer">{dir === "auto" || original.lang.startsWith("und-") ? <bdi>{original.title}</bdi> : original.title}</a>}
+                    {original && original.title !== title && <EnglishLine title={original.title} lang={original.lang} gloss={original.gloss} />}
                   </dd>
                 </div>;
               })}

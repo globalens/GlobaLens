@@ -204,4 +204,6 @@ export const information = {
   providerPolicy: "Read OpenFreeMap’s privacy policy",
   headlinesHeading: "Opening a headline",
   headlines: "GlobaLens displays the original headline, outlet and source link from GDELT. Selecting a headline takes you to the publisher’s website, where its own privacy policy applies.",
+  translationHeading: "English lines on your device",
+  translation: "When you ask for a translation, your browser’s own translator makes it on your device. The headline is not sent to GlobaLens or to a translation service. Your browser may first download a language pack from its maker, which can see that download. If you choose to translate every headline, your browser remembers the choice on this device until you turn it off.",
 } as const;

@@ -1,7 +1,7 @@
 "use client";
 
 import { type LensCap } from "@globalens/lens/cap";
-import { headlineLanguage, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
+import { EnglishLinesNote, headlineLanguage, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
@@ -130,6 +130,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
+      {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
+        <EnglishLinesNote className={styles.english} />}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (

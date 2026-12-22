@@ -140,6 +140,7 @@ export class StoryGroups {
       ...(count > 1 && {byOutlet:[...outlets.values()].sort((a,b) =>
         b.count - a.count || a.firstAt - b.firstAt || a.outlet.localeCompare(b.outlet, "en"))
         .map(({linked,...copy}) => linked ? {...copy, original:{href:linked.href, title:linked.row.title,
+          ...(linked.row.gloss && {gloss:linked.row.gloss}),
           lang:headlineLanguage(linked.row.title, langByIndex(linked.row.lang)?.tag ?? "und")}} : copy)}),
     }));
     const preferred = new Set(preferredLanguages?.map(tag => tag.toLowerCase().split("-")[0]));

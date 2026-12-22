@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { Badge, Chip, ListRow, Panel, Readout, Time } from "./index";
+import { Badge, Chip, EnglishLine, ListRow, Panel, Readout, Time } from "./index";
 
 const html = (node: React.ReactElement) => renderToStaticMarkup(node);
 const t = Date.parse("2026-11-25T14:02:09Z");
@@ -45,6 +45,20 @@ describe("Time: the viewer's zone, UTC on hover", () => {
   test("a <time> with a machine-readable datetime and the UTC time as its title", () => {
     const out = html(<Time at={t} now={t} timeZone="Europe/Kyiv" />);
     expect(out).toBe('<time dateTime="2026-11-25T14:02:09.000Z" title="2026-11-25 14:02 UTC">16:02</time>');
+  });
+});
+
+describe("EnglishLine: what stands under a headline that is not in English", () => {
+  test("a published line is English text with its mark, never markup", () => {
+    const out = html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "<em>Example</em>", rough: true }} />);
+    expect(out).toMatch(/^<p[^>]* lang="en" dir="ltr">&lt;em&gt;Example&lt;\/em&gt; <small>/);
+  });
+
+  test("an English title gets nothing; an unconfirmed one says why only when its script is not Latin", () => {
+    expect(html(<EnglishLine title="Library opens" lang="en" />)).toBe("");
+    expect(html(<EnglishLine title="Library opens" lang="und" />)).toBe("");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" />)).toContain("The language of this title isn’t confirmed.");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" quiet />)).toBe("");
   });
 });
 
