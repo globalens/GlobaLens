@@ -22,7 +22,7 @@ The workload warms two hours in an empty store. The local filesystem’s page ca
 `run.py` warms two hours. A publisher that restarts rebuilds 24. `restart.py` writes a real day into a fresh ledger as published and sealed, then starts the three roles cold and together under the given limits: the publisher rebuilds the day while the worker loads the busiest hour that has a full day before it, and then compacts that hour. PostgreSQL runs under its own limit from the node's Compose file. The stores are the signed local HTTPS server described below.
 
 ```sh
-uv run --no-sync python bench/capacity/restart.py /path/to/gkg-week --tag "$TAG" \
+mise run bench:restart -- /path/to/gkg-week --tag "$TAG" \
   --caps-mib 48 284 168 --lake-cache /path/outside/the/repository
 ```
 
