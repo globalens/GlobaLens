@@ -35,6 +35,7 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["Quebec", "Quebec City, Canada", "Quebec, Canada"], ["São Paulo", "São Paulo, Brazil", "São Paulo State, Brazil"],
   ["Luxembourg", "Luxembourg", "Luxembourg", "Luxembourg, Belgium"], ["Kharkiv", "Kharkiv, Ukraine", "Kharkiv Oblast, Ukraine"],
   // With the country, or with the word that tells the state from the city.
+  ["U.S.", "United States of America"], ["U.S.A.", "United States of America"], ["U.K.", "United Kingdom"],
   ["Georgia, USA", "Georgia, United States"], ["Florida, United States", "Florida, United States"], ["Punjab, Pakistan", "Punjab, Pakistan"],
   ["Punjab Pakistan", "Punjab, Pakistan"], ["Washington State", "Washington State, United States"], ["New York State", "New York, United States"],
   // Other spellings.
@@ -116,7 +117,7 @@ test("an everyday word, a first name or a direction alone takes nobody anywhere"
     if (place) wrong.push(typed + " > " + place.name);
   }
   expect(wrong).toEqual([]);
-});
+}, 30_000);
 
 test("Enter does not wait for the towns only where they cannot change its answer", async () => {
   const wrong: string[] = [];

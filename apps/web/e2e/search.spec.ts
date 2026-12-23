@@ -145,6 +145,7 @@ test("a day that was searched in part does not say that it lacks the words", asy
   await longDay(page, () => "Synthetic report without the word");
   await page.goto("/?ll=20,30&q=dispatch");
   await expect(list(page).getByRole("status")).toHaveText("The newest headlines on this day’s map have no “dispatch”. The older ones were not searched.");
+  await expect(list(page).getByText("Look in reports placed only in a country or region")).toBeAttached();
 });
 
 test("one hour of an empty area says that the worldwide headlines are of the whole day", async ({ page }) => {
@@ -155,6 +156,19 @@ test("one hour of an empty area says that the worldwide headlines are of the who
 test("with a language chosen, the page says that the worldwide headlines are in all of them", async ({ page }) => {
   await page.goto("/?ll=-35,140&q=dispatch&lang=en");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here, so these come from the whole world. They are in all languages.");
+});
+
+test("words that the whole day lacks are not looked for in a country, but a search that failed leaves that way open", async ({ page }) => {
+  await page.route("**/reader-search/v3/*/terms-*.json", route => route.abort());
+  await page.goto("/?ll=20,30&q=nothing-like-this");
+  const broader = list(page).getByText("Look in reports placed only in a country or region");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “nothing-like-this” here. Worldwide search could not load.");
+  await expect(broader).toBeAttached();
+  await page.unroute("**/reader-search/v3/*/terms-*.json");
+  await list(page).getByRole("button", { name: "Search worldwide" }).press("Enter");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” on this day’s map.");
+  await expect(broader).toHaveCount(0);
+  await expect(list(page).getByRole("button", { name: /^(Country|State|Region)/ })).toHaveCount(0);
 });
 
 test("a misspelled place without headlines is offered again on the empty page", async ({ page }) => {
