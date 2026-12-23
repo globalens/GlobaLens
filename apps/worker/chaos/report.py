@@ -18,7 +18,7 @@ class Caught:
 
     runs: int = 0
     by_rule: list[int] = field(default_factory=list[int])  # the seeds in which a rule was broken
-    by_result: list[int] = field(default_factory=list[int])  # and in which the end was different
+    by_result: list[int] = field(default_factory=list[int])  # and in which the end was wrong
     first: str = ""
 
     @property
@@ -196,7 +196,7 @@ def markdown(judged: Judged) -> str:
     ]
     if any(entry.runs for entry in judged.mutants.values()):
         out += ["### Broken versions, which must be caught", "",
-                "| Version | A rule was broken | The end was different | First sign |",
+                "| Version | A rule was broken | The end was wrong | First sign |",
                 "|---|---|---|---|"]  # fmt: skip
         for name, entry in judged.mutants.items():
             first = entry.first.replace("|", "/")
