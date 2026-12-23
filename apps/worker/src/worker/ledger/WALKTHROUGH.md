@@ -582,7 +582,7 @@ is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why
 | `StaleEpochNeverChangesARow` | After a promotion, nobody who began before it changes a row (Phase 2) |
 | `OlderPassNeverWritesAfterANewer` | Once a newer pass has begun, an older one changes nothing in the ledger |
 | `ThePointerNeverGoesBack` | An older pass never replaces the `now.json` of a newer one |
-| `EveryPublishedFileIsShown` | A published file is in what `now.json` shows, so it does not vanish from the page. The exception is a file set aside because its lake files are damaged: it comes back with the first `now.json` after its repair |
+| `EveryPublishedFileIsShown` | A published file stays on the page. If its data turns out to be damaged it leaves, and it is back with the first page whose pass read the ledger after the repair |
 | `ListingNeverChangesUnderALease` | The size and MD5 that a worker checks against stay as its lease returned them |
 
 **What it cannot show.** A mistake in the SQL or the Python; anything beyond its bounds; and what
@@ -599,6 +599,12 @@ lost database with its journal.
   `verified`, and a worker tries it again every five minutes.
 - That GDELT lists the file, and that a process that stops for ever is at some point killed. A
   publisher that hangs and is never killed keeps the publisher's lock, and then nobody publishes.
+
+**A repaired file can come back, leave and come back again.** One pass reads the ledger before a file
+is set aside, the next one while it is aside, and then the file is repaired. The first pass writes a
+`now.json` with the file, the second one without it. That takes two publishers at once, which `LOCK`
+prevents. The next pass shows the file again, and `DataPlane.due` asks for one, because the last page
+did not show a file that is published.
 
 **What rests on the publisher's lock, `LOCK`.** The model leaves it out on purpose and lets two
 publishers overlap. Nothing bad happens then: no other property needs the lock. But that every file
