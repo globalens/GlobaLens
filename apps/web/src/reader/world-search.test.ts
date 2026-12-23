@@ -165,3 +165,18 @@ test("a search stops after 72 files, and does not say that nothing is there", as
   await query.next(signal);
   expect(await query.next(signal)).toMatchObject({rows:[],more:false});
 });
+
+test("after a ring's own list comes only what it did not list", async () => {
+  // The same report also names a second place, and another outlet has the ring's headline there, newer.
+  const {found} = index([row("Synthetic market opens",kyiv,report(40),report(39,"daily.example")), row("Synthetic harbour",kyiv,report(30)),
+    row("Synthetic market opens",kansas,report(45,"other.example"),report(40)), row("Synthetic market closes",kansas,report(35))],{market:[2,0,3],synthetic:[2,0,3,1]});
+  const query = new TopicQuery(found,"market",createLensCap(30,50,200 / 6371),undefined,null);
+  const {rows:listed} = await query.next(signal);
+  expect(listed.map(({title}) => title)).toEqual(["Synthetic market opens"]);
+  const world = await searchWorld(found,"market",{rows:listed,has:hit => query.has(hit)});
+  expect(titles(world)).toEqual(["Synthetic market closes"]);
+  expect(world.more).toBe(false);
+  // By its reports alone too, when no wording tells.
+  expect(titles(await searchWorld(found,"market",{rows:[],has:hit => query.has(hit)}))).toEqual(["Synthetic market closes"]);
+  expect(titles(await searchWorld(found,"market"))).toEqual(["Synthetic market opens","Synthetic market closes"]);
+});

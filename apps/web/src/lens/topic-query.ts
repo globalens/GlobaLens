@@ -1,5 +1,6 @@
 import type {LensCap} from "@globalens/lens/cap";
 import {selectPointRows} from "@globalens/lens/selection";
+import type {CityTitle} from "@globalens/lens/title-table";
 import {inArea, nearRing, placeOf, vectorsOf, type SearchIndex} from "../reader/search-index";
 import type {AreaCode} from "./areas";
 import {localityForCap, placeNames} from "./locality";
@@ -49,6 +50,7 @@ export class TopicQuery {
   }
 
   get loadedStories() { return this.#hits.size; }
+  has(row: Pick<CityTitle, "iv" | "key">) { return this.#hits.has(row); }
 
   async next(signal: AbortSignal): Promise<LensPage> {
     if (!this.#ids) {

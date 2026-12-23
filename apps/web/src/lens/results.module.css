@@ -17,6 +17,10 @@
 .actions button:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 /* An empty list says so in the reader's own type. */
 .results > .none { padding: 18px var(--edge) 6px; font: var(--type-body); color: var(--color-text-1); overflow-wrap: anywhere; }
+/* Where a ring's own list ends and the rest of the world begins. */
+.world { padding: 18px var(--edge) 8px; border-block-end: 1px solid var(--color-divider); }
+.world h3 { margin: 0; font: var(--type-ui); color: var(--color-text-1); }
+.world p { margin: 4px 0 0; font: var(--type-caption); color: var(--color-text-2); }
 .actions .first { border-color: var(--color-text-1); font: var(--type-ui); }
 .group > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px var(--edge); border: 0; border-top: 1px solid var(--color-divider); color: var(--color-text-2); background: var(--color-surface-2); font: var(--type-caption); font-variant-numeric: tabular-nums; text-align: start; cursor: pointer; }
 .group > button span:last-child { margin-inline-start: auto; }

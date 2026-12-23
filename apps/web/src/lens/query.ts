@@ -135,6 +135,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   }
 
   get loadedStories() { return this.#hits.size; }
+  has(row: Pick<CityTitle, "iv" | "key">) { return this.#hits.has(row); }
   get leftOut() { return this.#hits.leftOut; }
 
   #reader(kind: Selection["kind"], ref: Ref): Read {
