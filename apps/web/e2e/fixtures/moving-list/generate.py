@@ -9,8 +9,9 @@ The browser server runs it into each run's temporary data directory, so no shard
     uv run --no-sync python apps/web/e2e/fixtures/moving-list/generate.py <data-dir>
 
 The immutable objects go under live/ and the pointers to moving-list/first.json and next.json.
-Two more pointers use the same place: two-hours.json, whose window needs an older hour's file, and
-foreign.json, sixty invented Spanish headlines.
+Three more pointers use the same place: two-hours.json, whose window needs an older hour's file,
+foreign.json, sixty invented Spanish headlines, and older.json, whose older hour gives the list two
+more pages.
 """
 
 import sys
@@ -31,14 +32,19 @@ FAR = "4#Far locality#XX#XX02##-20#-150#102#1"
 
 
 def source_row(
-    stamp: datetime, number: int, title: str, place: str, code: str | None = None
+    stamp: datetime,
+    number: int,
+    title: str,
+    place: str,
+    code: str | None = None,
+    desk: str = "desk",
 ) -> bytes:
     fields = [""] * 27
     fields[0] = f"{stamp:%Y%m%d%H%M%S}-{'T' if code else ''}{number}"
     fields[1] = f"{stamp:%Y%m%d%H%M%S}"
     fields[2] = "1"
-    fields[3] = f"desk-{number}.example"
-    fields[4] = f"https://desk-{number}.example/moving/{number}"
+    fields[3] = f"{desk}-{number}.example"
+    fields[4] = f"https://{desk}-{number}.example/moving/{number}"
     fields[10] = place
     if code:
         fields[25] = f"srclc:{code};eng:fixture"
@@ -54,6 +60,23 @@ def main(out: Path) -> None:
     foreign = [
         source_row(FIRST, n, f"Titular sintético número {n}", HERE, "spa") for n in range(1, 61)
     ]
+    # Stories that two outlets carry, copies of three headlines on the first page, and single ones.
+    # Sorted with the newer hour, the first two kinds would stand at the top of the list.
+    before = [
+        *(
+            source_row(EARLIER, half + n, f"Synthetic shared story {n}", HERE, desk="wire")
+            for half in (0, 100)
+            for n in range(1, 21)
+        ),
+        *(
+            source_row(EARLIER, 200 + n, f"Synthetic dispatch number {n}", HERE, desk="copy")
+            for n in (1, 30, 60)
+        ),
+        *(
+            source_row(EARLIER, 300 + n, f"Synthetic older dispatch {n}", HERE, desk="old")
+            for n in range(1, 61)
+        ),
+    ]
     store = MemoryStore()
     intervals = []
     for stream, stamp, lines in (
@@ -61,6 +84,7 @@ def main(out: Path) -> None:
         (Stream.ENGLISH, NEXT, later),
         (Stream.ENGLISH, EARLIER, earlier),
         (Stream.TRANSLATED, FIRST, foreign),
+        (Stream.ENGLISH, EARLIER, before),
     ):
         parsed = parse_gkg(b"\n".join(lines) + b"\n")
         assert len(parsed.rows) == len(lines)
@@ -70,12 +94,13 @@ def main(out: Path) -> None:
         store.put(display_key, display)
         intervals.append(Interval(stream, stamp, facts_key, stamp))
     plane = DataPlane(dataplane.lake_reader(store.get))
-    base, update, older, spanish = intervals
+    base, update, older, spanish, long = intervals
     for seq, name, ready in (
         (1, "first", [base]),
         (2, "next", [base, update]),
         (3, "two-hours", [older, base]),
         (4, "foreign", [spanish]),
+        (5, "older", [long, base]),
     ):
         plan = plane.plan(seq=seq, now=ready[-1].stamp, ready=ready, published=[])
         for key, data in [(p.key, p.data) for p in plan.puts]:

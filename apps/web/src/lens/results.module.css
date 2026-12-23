@@ -13,7 +13,7 @@
 .results > p, .actions { margin: 0; padding: 12px var(--edge); font: var(--type-caption); color: var(--color-text-2); }
 .actions { display: flex; align-items: center; gap: 12px; }
 .actions button { font: inherit; color: var(--color-text-1); background: var(--color-surface-2); border: 1px solid var(--color-border-strong); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
-.actions button:disabled { opacity: .6; cursor: progress; }
+.actions button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 .actions button:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 /* An empty list says so in the reader's own type. */
 .results > .none { padding: 18px var(--edge) 6px; font: var(--type-body); color: var(--color-text-1); overflow-wrap: anywhere; }

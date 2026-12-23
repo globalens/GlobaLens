@@ -388,6 +388,61 @@ test("the rule only orders: no row is lost, merged or counted anew", () => {
   expect(rows.every(row => row.copies === 0 && row.outlets === 1)).toBe(true);
 });
 
+/** Shows the first rows, as a page of the list does. */
+function shownRows(groups: StoryGroups, count: number) {
+  const rows = groups.ranked(undefined,["en"]).slice(0,count);
+  groups.keep(rows);
+  return rows;
+}
+
+test("rows on the page keep their order, and later stories go below them", () => {
+  const late = ["Marathon runners cross the old town before the river bridge opens", "Harbour lamps go out for one night"];
+  const addLater = (groups: StoryGroups) => {
+    for (const i of [1,2,3]) groups.add(story(200 + i,late[0] ?? "","paper" + i + ".example",{lang:en}),0,2);
+    groups.add(story(300,late[1] ?? "","lamp.example",{lang:en}),0,2);
+  };
+  // A new list would start with them: one is in three outlets, the other is the newest.
+  const fresh = listed(others);
+  addLater(fresh);
+  expect(fresh.ranked(undefined,["en"]).slice(0,2).map(row => row.title)).toEqual(late);
+
+  const groups = listed(others);
+  const before = shownRows(groups,others.length);
+  addLater(groups);
+  const after = groups.ranked(undefined,["en"]);
+  expect(after.slice(0,before.length)).toEqual(before);
+  expect(after.slice(before.length).map(row => row.title)).toEqual(late);
+});
+
+test("a later copy joins the row on the page, which keeps its title, its link and its place", () => {
+  const title = "Transit workers reopen the river crossing after weekend repairs";
+  const groups = listed([...others.slice(0,4), title, ...others.slice(4)]);
+  const before = shownRows(groups,others.length + 1);
+  // The same words with an outlet's name behind them, newer and nearer than the report that is shown.
+  groups.add(story(500,title + " | Regional Post","copy.example",{lang:en,url:"https://copy.example/4"}),0,1);
+  const after = groups.ranked(undefined,["en"]);
+  expect(after.map(row => row.key)).toEqual(before.map(row => row.key));
+  expect(after[4]).toMatchObject({title,outlet:"desk4.example",url:null,distanceKm:2,copies:1,outlets:2});
+});
+
+test("of any eight rows at most two tell the big event, also where a page was added", () => {
+  const more = ["Kite festival fills the beach", "Clockmaker repairs the station clock", "School garden grows giant pumpkins", "Ice rink opens a month early",
+    "Village band seeks a drummer", "Old cinema screens silent films", "Fishermen mend nets in the snow", "Potter fires her largest vase",
+    "Bridge toll ends after forty years", "Astronomers name a small comet", "Theatre finds a lost script", "Swimmers cross the cold bay"];
+  const groups = listed([...theft, ...others]);
+  // The page ends with two rows about the theft.
+  const before = shownRows(groups,10).map(row => row.title);
+  expect(before.slice(-2).every(title => theft.includes(title))).toBe(true);
+  for (const [i,title] of more.entries()) groups.add(story(50 - i,title,"later" + i + ".example",{lang:en}),0,2);
+  const rows = groups.ranked(undefined,["en"]).map(row => row.title);
+  expect(rows.slice(0,10)).toEqual(before);
+  expect([...rows].sort()).toEqual([...theft, ...others, ...more].sort());
+  // Behind the last other story, only the event is left.
+  const end = rows.findLastIndex(title => !theft.includes(title));
+  expect(end).toBeGreaterThan(20);
+  for (let i = 0; i + 8 <= end; i++) expect(rows.slice(i,i + 8).filter(title => theft.includes(title)).length, "from row " + i).toBeLessThan(3);
+});
+
 test("a place with one event only keeps its list as it was", () => {
   expect(listed(theft).ranked(undefined,["en"]).map(row => row.title)).toEqual(theft);
 });
