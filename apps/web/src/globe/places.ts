@@ -241,6 +241,12 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(({place}) => isDirection && !place.isCountry ? {...place, exact:false} : place);
 }
 
+/** Where Enter goes: the first place, if the text is a whole name of it. Null means the headlines. The box
+ * says so with the same answer. */
+export function enterGoesTo(places: readonly PlaceHit[]): PlaceHit | null {
+  return places[0]?.exact ? places[0] : null;
+}
+
 /** The state that a shared link names. The link carries only the code; the name comes from our own list. */
 export function regionByCode(code: string, regions: Regions): Region["place"] | null {
   return regions.rows.find(({place}) => place.code === code)?.place ?? null;

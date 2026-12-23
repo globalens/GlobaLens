@@ -2,8 +2,8 @@
 // the files that visitors download, so that new names cannot push a right answer away unnoticed.
 import {readFileSync} from "node:fs";
 import {beforeAll, afterAll, expect, test, vi} from "vitest";
-import {distanceKm, nearestPlace, searchPlaces, type PlaceHit, type Regions, type Towns} from "../globe/places";
-import {allPlaceNames, placeRegions, placeTowns} from "./place-names";
+import {distanceKm, enterGoesTo, nearestPlace, searchPlaces, type PlaceHit, type Regions, type Towns} from "../globe/places";
+import {allPlaceNames, placeNames, placeRegions, placeTowns} from "./place-names";
 
 let towns: Towns, regions: Regions;
 beforeAll(async () => {
@@ -61,7 +61,8 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["Valencia, Spain", "Valencia, Spain"], ["Córdoba", "Córdoba, Argentina"], ["Santiago", "Santiago, Chile"], ["Birmingham", "Birmingham, United Kingdom"],
   ["York", "York, United Kingdom"], ["Portland, Maine", "Portland, Maine, United States"], ["Florida, Uruguay", "Florida, Uruguay"],
   ["Niger", "Niger"], ["Hong Kong", "Hong Kong, Hong Kong S.A.R."], ["Sevastopol", "Sevastopol"], ["Donetsk", "Donetsk, Ukraine"], ["Cologne", "Cologne, Germany"],
-  ["UK", "United Kingdom"], ["Holland", "Netherlands"], ["Key West", "Key West, United States"], ["Guadalajara", "Guadalajara, Mexico"],
+  ["UK", "United Kingdom"], ["Holland", "Netherlands"], ["Key West", "Key West, United States"],
+  ["Vitória", "Vitoria, Brazil"], ["Vitoria", "Vitoria, Brazil"], ["Vitória, Brazil", "Vitoria, Brazil"], ["Guadalajara", "Guadalajara, Mexico"],
 ];
 
 test("a whole name goes to the place most people mean", async () => {
@@ -104,16 +105,32 @@ const goesNowhere: readonly string[] = [
   "ceară", "montană", "מרכז", "אסון", "טוב", "кампания", "мета", "айти", "сум", "πάρα", "βόλτα", "الاستقلال", "الجزيرة", "صباح", "أمازون", "独立", "獨立", "亚马逊", "中央", "北部", "西部", "メタ", "モノ",
   "チョコ", "우리", "메타", "북부", "আইন", "উত্তর", "sur", "sud", "du nord-est", "est", "oeste", "zentral", "północ", "észak", "kuzey", "barat daya", "phía bắc", "север", "північ", "βόρεια", "צפון",
   "पश्चिम", "the north", "north-west", "capitale",
+
+  "marche", "acre", "môn", "zelanda", "vašington", "judische", "اين", "تو", "Μπαλκάν", "中南", "东方", "東方", "восток", "déli",
 ];
 
 test("an everyday word, a first name or a direction alone takes nobody anywhere", async () => {
   const wrong: string[] = [];
   for (const typed of goesNowhere) {
-    const [first] = await search(typed);
-    if (first?.exact) wrong.push(typed + " > " + first.name);
+    const place = enterGoesTo(await search(typed));
+    if (place) wrong.push(typed + " > " + place.name);
   }
   expect(wrong).toEqual([]);
 });
+
+test("Enter does not wait for the towns only where they cannot change its answer", async () => {
+  const wrong: string[] = [];
+  let early = 0;
+  for (const typed of [...goesTo.map(([typed]) => typed), ...goesNowhere]) {
+    const place = enterGoesTo(searchPlaces(typed, await placeNames(typed), null, regions));
+    if (!place || place.radiusKm) continue;
+    early++;
+    const [first] = await search(typed);
+    if (!first?.exact || distanceKm(first.longitude, first.latitude, place.longitude, place.latitude) > 1) wrong.push(typed);
+  }
+  expect(wrong).toEqual([]);
+  expect(early).toBeGreaterThan(30);
+}, 30_000);
 
 test("a ring fits the state", async () => {
   for (const [typed, inside, smallest, largest] of [
