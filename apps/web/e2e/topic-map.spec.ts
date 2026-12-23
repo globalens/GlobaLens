@@ -89,7 +89,10 @@ test("a restored location and historical hour clear the preceding topic pin", as
     } else {
       await expect(card).toHaveCount(0);
       await expect(section.getByText(/^No headlines with “dispatch” here( yet)?[.,]/)).toBeAttached();
-      await expect(pin).toHaveCount(0);
+      // What is listed now comes from the whole world, not from the area the map left.
+      const pins = section.getByRole("button", {name:/Show on map/});
+      const world = section.getByRole("list", {name:"Worldwide headlines"}).getByRole("button", {name:/Show on map/});
+      await expect.poll(async () => await pins.count() - await world.count()).toBe(0);
     }
   }
 });

@@ -340,8 +340,8 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
           aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(zoneSuffix(), "")}<span className={styles.zone}>{zoneSuffix()}</span> <span aria-hidden="true">×</span></button>}
-        {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
-          {readerStrings.topic} · <bdi>{topic}</bdi> ×
+        {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.topic + " · " + topic + ". " + readerStrings.clearTopic}>
+          {readerStrings.topic} · <bdi>{topic}</bdi> <span aria-hidden="true">×</span>
         </button>}
       </div>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
