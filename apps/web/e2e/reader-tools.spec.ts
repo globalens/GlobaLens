@@ -59,7 +59,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   // On the reader's clock, day first, like every other moment on the page.
   await expect(explore.locator("time")).toContainText(/30 Nov \d\d:\d\d/);
   await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
-  const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
+  const collectionHour = (await explore.locator("time").getAttribute("datetime"))?.slice(0,13);
   await explore.scrollIntoViewIfNeeded();
   const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
   expect(scrollTop).toBeGreaterThan(0);

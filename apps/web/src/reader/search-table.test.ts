@@ -48,6 +48,11 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   // Several places have the name, and this one is meant.
   ["Antioquia", "Antioquia, Colombia"], ["Nara", "Nara, Japan"], ["Zabul", "Zabul, Afghanistan"], ["Ararat", "Ararat, Armenia"], ["Huila", "Huila, Colombia"],
   ["پنجاب", "Punjab, Pakistan"],
+  // Areas that are a group of states, and countries whose city our list marks as no capital.
+  ["Kashmir", "Kashmir", "Jammu and Kashmir, India", "Azad Kashmir, Pakistan"], ["Kaschmir", "Kashmir"], ["کشمیر", "Kashmir"], ["Donbas", "Donbas, Ukraine"], ["Донбасс", "Donbas, Ukraine"],
+  ["Siberia", "Siberia, Russia"], ["Alsace", "Alsace, France"], ["Patagonia", "Patagonia"], ["Kurdistan", "Kurdistan Region, Iraq"],
+  ["Palestine", "Palestine"], ["فلسطين", "Palestine"], ["South Sudan", "South Sudan"], ["Greenland", "Greenland"], ["Grönland", "Greenland"],
+  ["Puerto Rico", "Puerto Rico"], ["臺灣", "Taiwan"], ["台灣", "Taiwan"], ["臺北", "Taipei, Taiwan"], ["Bosnia", "Bosnia and Herzegovina"],
   // Disputed land: no country where our two sources disagree.
   ["Crimea", "Crimea"], ["Somaliland", "Somaliland"], ["Gaza Strip", "Gaza Strip, Palestine"], ["West Bank", "West Bank, Palestine"],
   // Right before there were states, and still right.
@@ -77,13 +82,37 @@ test("the start of a name offers the best-known places first", async () => {
 });
 
 test("a word or a name without one meaning is listed, and Enter searches the headlines", async () => {
-  // Kashmir lies on both sides of a line, and Victoria is a queen, two cities and a state.
-  for (const [typed, ...listed] of [["Kashmir", "Jammu and Kashmir, India", "Azad Kashmir, Pakistan"], ["Victoria", "Victoria, Canada", "Victoria, Australia"],
+  // Victoria is a queen, two cities and a state.
+  for (const [typed, ...listed] of [["Victoria", "Victoria, Canada", "Victoria, Australia"],
     ["Central"], ["Western"], ["Eastern"], ["capital"], ["delta"], ["unity"], ["orange"], ["reading"], ["war"], ["oil"], ["election"], ["lot"], ["bay"]] as const) {
     const found = await search(typed);
     expect(found.filter(place => place.exact), typed).toEqual([]);
     expect(found.map(place => place.name), typed).toEqual(expect.arrayContaining([...listed]));
   }
+});
+
+/** Everyday words, names of people and directions that are also some state's name in some language. A review
+ * marked the first group by hand in one day's headlines, and the second came from a week of them. */
+const goesNowhere: readonly string[] = [
+  "jewish", "diana", "karen", "zealand", "north west", "north east", "south east", "south-east", "balkan", "bale", "lola", "mara", "herrera", "vargas", "césar", "во", "од", "гур",
+  "сила", "пара", "ваш", "кювет", "диана", "nacional", "norte", "lugar", "queda", "cortes", "litoral", "siga", "marcas", "portuguesa", "liberdade", "pescadores", "hermanas", "montaña",
+  "madera", "mayo", "noroeste", "sudeste", "balé", "volta", "tigre", "marché", "les marchés", "l'amour", "la capitale", "du sud", "metà", "somma", "sensi", "federale", "mila", "sind",
+  "jüdische", "vår", "norra", "karas", "kara", "meci", "mâine", "artă", "albă", "vár", "fehér", "μετά", "μόνο", "παρά", "tengah", "selatan", "utara", "barat", "saja", "bóng", "món",
+  "diễn biến", "جنوب", "شمال", "مركز", "الداخلية", "أين", "أن", "اور", "والے", "سامنے", "شمالی", "عمران", "دو", "این", "آن", "दक्षिण", "उत्तर", "मिला", "वार", "पारा", "두", "주", "경기",
+
+  "kaja", "duarte", "falcon", "atlantic", "atlántico", "mar rojo", "la montaña", "la estrella", "beca", "gracias a dios", "bahía", "campanie", "bâle", "gäller", "gård", "kép",
+  "ceară", "montană", "מרכז", "אסון", "טוב", "кампания", "мета", "айти", "сум", "πάρα", "βόλτα", "الاستقلال", "الجزيرة", "صباح", "أمازون", "独立", "獨立", "亚马逊", "中央", "北部", "西部", "メタ", "モノ",
+  "チョコ", "우리", "메타", "북부", "আইন", "উত্তর", "sur", "sud", "du nord-est", "est", "oeste", "zentral", "północ", "észak", "kuzey", "barat daya", "phía bắc", "север", "північ", "βόρεια", "צפון",
+  "पश्चिम", "the north", "north-west", "capitale",
+];
+
+test("an everyday word, a first name or a direction alone takes nobody anywhere", async () => {
+  const wrong: string[] = [];
+  for (const typed of goesNowhere) {
+    const [first] = await search(typed);
+    if (first?.exact) wrong.push(typed + " > " + first.name);
+  }
+  expect(wrong).toEqual([]);
 });
 
 test("a ring fits the state", async () => {

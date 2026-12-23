@@ -298,7 +298,7 @@ test("the towns' files have one row per town and stay small", () => {
 
 test("the states' files have one row per state, stay small and give every ring a size the globe can show", () => {
   for (const column of ["kind","code","country","longitude","latitude","radius"] as const) expect(regionFile[column], column).toHaveLength(regionFile.name.length);
-  expect(gzipSync(JSON.stringify(regionFile)).length).toBeLessThan(40_000);
+  expect(gzipSync(JSON.stringify(regionFile)).length).toBeLessThan(45_000);
   for (const script of scripts) {
     expect(read("regions-" + script), script).toHaveLength(regionFile.name.length);
     expect(gzipSync(JSON.stringify(read("regions-" + script))).length, script).toBeLessThan(55_000);

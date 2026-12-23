@@ -42,15 +42,22 @@ const elsewhere = new Set(["albert", "armadale", "badung", "bandon", "castres", 
   "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "northwest", "palamu", "palanga", "petrolia", "rayleigh", "samaria",
   "stawley", "taian", "whitehouse", "yunlin", "yunyang", "yuyang", "zhangjiang"]);
 
+// The list marks no capital for these. The usual ring around Ramallah holds the West Bank and Gaza.
+const seats: ReadonlyMap<string, string> = new Map([["Falkland Islands", "Stanley"], ["French Polynesia", "Papeete"],
+  ["Greenland", "Nuuk"], ["Guam", "Hagåtña"], ["New Caledonia", "Noumea"], ["Palestine", "Ramallah"],
+  ["Puerto Rico", "San Juan"], ["South Sudan", "Juba"], ["Western Sahara", "Laayoune"]]);
+
 // Persian and Urdu keyboards have their own kaf, yeh and heh.
 const letters: Readonly<Record<string, string>> = {ł:"l", ø:"o", đ:"d", ı:"i", ß:"ss", æ:"ae", œ:"oe",
-  ک:"ك", ی:"ي", ى:"ي", ہ:"ه"};
+  ک:"ك", ی:"ي", ى:"ي", ہ:"ه",
+  // Taiwan writes its own name in two ways.
+  臺:"台"};
 /** Compare names without accents, case or punctuation. Vowel signs of Indic scripts are letters and stay.
  * Hindi writes a nasal before its own consonant as a letter or as a dot: मुम्बई and मुंबई are one name. */
 export const foldPlace = (text: string) => text.normalize("NFKD").replace(/[\p{sc=Zinh}\p{Mn}]/gu,
   mark => /[\p{sc=Deva}\p{sc=Beng}\p{sc=Thai}]/u.test(mark) || mark === "\u3099" || mark === "\u309a" ? mark : "")
   .toLowerCase().replace(/ङ्(?=[क-घ])|ञ्(?=[च-झ])|ण्(?=[ट-ढ])|न्(?=[त-ध])|म्(?=[प-भ])/gu, "ं")
-  .replace(/[łøđıßæœکیىہ]/gu, letter => letters[letter] ?? letter)
+  .replace(/[łøđıßæœکیىہ臺]/gu, letter => letters[letter] ?? letter)
   .replace(/['’‘ʼʻ`.]/gu, "").replace(/[\s,()-]+/gu, " ").trim();
 const fold = foldPlace;
 /** The same for a whole list. One pass over a long text is many times faster than thousands of short
@@ -101,7 +108,10 @@ export function readTowns(file: TownFile): Towns {
 /** States, provinces and the like (gen-regions.py), the best known first. `kind` is the word that
  * tells one from a city of the same name: "Kharkiv Oblast". */
 export interface RegionFile {
-  countries: readonly string[]; words: readonly string[]; major: number; known: number; name: readonly string[]; kind: readonly string[];
+  countries: readonly string[]; words: readonly string[];
+  /** "North", "norte" and "شمال": whoever types only these means no place. */
+  directions: readonly string[];
+  major: number; known: number; name: readonly string[]; kind: readonly string[];
   /** A name of several places, and the one that people mean by it. */
   meant: Readonly<Record<string, number>>;
   code: readonly string[];
@@ -109,7 +119,7 @@ export interface RegionFile {
 }
 /** `sharesName`: a town of its name lies in it, and people who type the name mean the town. */
 interface Region { place: Place & {radiusKm: number; code: string}; sharesName: boolean; country: string; names: readonly string[]; countryKey: string }
-export interface Regions { rows: readonly Region[]; major: number; known: number; words: ReadonlySet<string>; meant: ReadonlyMap<string, number>; labels: ReadonlySet<string> }
+export interface Regions { rows: readonly Region[]; major: number; known: number; words: ReadonlySet<string>; directions: ReadonlySet<string>; meant: ReadonlyMap<string, number>; labels: ReadonlySet<string> }
 
 export function readRegions(file: RegionFile): Regions {
   const names = foldAll(file.name), kinds = foldAll(file.kind), countries = foldAll(file.countries);
@@ -120,7 +130,7 @@ export function readRegions(file: RegionFile): Regions {
     return {place: {name: name + (kind ? " " + kind : "") + (country && ", " + short(country)), longitude: longitude / 100, latitude: latitude / 100, radiusKm, code},
       sharesName: !!kind, country, names: kind ? [key, key + " " + (kinds[i] ?? "")] : [key], countryKey: countries[at] ?? ""};
   });
-  return {rows, major: file.major, known: file.known, words: new Set(file.words), meant: new Map(Object.entries(file.meant)), labels: new Set(rows.map(({place}) => place.name))};
+  return {rows, major: file.major, known: file.known, words: new Set(file.words), directions: new Set(file.directions.map(fold)), meant: new Map(Object.entries(file.meant)), labels: new Set(rows.map(({place}) => place.name))};
 }
 
 const spellings = new WeakMap<object, string[][]>();
@@ -182,7 +192,7 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
     const key = keys[i];
     if (!key) return;
     const isTown = i >= cities.length;
-    if (capital && !countries.has(country)) {
+    if ((capital || seats.get(country) === city[0]) && !countries.has(country)) {
       const rank = rankOf([key.country, ...countryNames?.get(country) ?? []]);
       if (rank !== null) {
         // Like a city below, a country listed for a spelling the row does not show comes later.
@@ -227,7 +237,8 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
       found.push({place: {...place, exact: false}, rank: order(2, true, kind)});
     }
   });
-  return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
+  const isDirection = !!regions && (regions.directions.has(term) || term.split(" ").every(word => regions.directions.has(word)));
+  return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(({place}) => isDirection && !place.isCountry ? {...place, exact:false} : place);
 }
 
 /** The state that a shared link names. The link carries only the code; the name comes from our own list. */

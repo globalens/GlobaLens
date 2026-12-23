@@ -279,7 +279,8 @@ JOINED = {("Norway", "Nord-Trøndelag"): "Trøndelag", ("Norway", "Sør-Trøndel
 GENERIC = {
     *("capital", "central", "centre", "coast", "delta", "east", "eastern", "gulf", "littoral"),
     *("maritime", "mountain", "nord", "nord est", "nord ouest", "north", "north eastern"),
-    *("northeastern", "northern", "northwest", "northwestern", "ouest", "plateau", "plateaux"),
+    *("north east", "north west", "northeastern", "northern", "northwest", "northwestern"),
+    *("ouest", "plateau", "plateaux", "south east", "south west"),
     *("pool", "red sea", "rivers", "savanes", "south", "southern", "southwest", "sud", "sud est"),
     *("unity", "upper east", "upper west", "west", "west coast", "western", "lakes", "lac"),
 }
@@ -295,7 +296,6 @@ WORDS = {
         "Independencia",
         "Isabel",
         "Kef",
-        "Kurdistan",
         "Lara",
     ),
     *(
@@ -315,6 +315,94 @@ WORDS = {
 }
 
 # Spellings that are everyday words.
+# A direction alone, or a word like "centre", "coast" and "capital", names no place in any language.
+# Enter looks for headlines when somebody types nothing but such words ("norte", "la capitale").
+# They are the words that the spellings of two or more provinces like "Northern District" share, and
+# articles.
+DIRECTIONS = """
+al, ash, ar, el, la, le, les, du, de, des, dell, della, del, do, da, the, of, of the
+north, northern, south, southern, east, eastern, west, western, central, centre, center, middle
+upper, lower, capital, coast, coastal, littoral, plateau, plateaux, highlands, interior
+northeast, northeastern, northwest, northwestern, southeast, southeastern, southwest
+southwestern
+norte, sur, sul, este, leste, oeste, oriental, occidental, ocidental, centro, litoral, noroeste
+nordeste, noreste, sudeste, sureste, suroeste, sudoeste, septentrional, meridional, costa
+altiplano
+nord, sud, est, ouest, nordest, nord est, nord ouest, nordovest, sud est, sud ouest, sudest
+sudovest
+ovest, centrale, orientale, occidentale, settentrionale, meridionale, litorale, capitale, côte
+norden, süden, süd, osten, ost, westen, zentral, mitte, küste, hauptstadt, noord, zuid, oost
+midden
+norra, södra, östra, västra, nordre, søndre, øst, vest, norr, söder, öster, väster, syd
+północ, południe, wschód, zachód, północny, północna, północne, południowy, południowa
+południowe
+wschodni, wschodnia, wschodnie, zachodni, zachodnia, zachodnie, centralny, centralna, centralne
+centru, centrală, central, sever, severní, jih, jižní, východ, východní, západ, západní, střední
+észak, északi, dél, déli, kelet, keleti, nyugat, nyugati, közép, központi
+kuzey, güney, doğu, batı, orta, merkez, başkent, kuzeybatı, kuzeydoğu, güneybatı, güneydoğu
+utara, selatan, timur, barat, tengah, barat laut, timur laut, tenggara, barat daya, pusat
+bắc, nam, đông, tây, phía bắc, phía nam, phía đông, phía tây, trung tâm, miền bắc, miền nam
+đông bắc
+tây bắc, đông nam, tây nam
+север, юг, восток, запад, северный, северная, северное, южный, южная, южное, восточный
+восточная
+восточное, западный, западная, западное, центральный, центральная, центральное, центр, столица
+північ, південь, схід, захід, північний, північна, південний, південна, східний, східна
+західний
+західна, центральний, центральна, исток, источни, источна, западни, јужни, јужна, северни
+северна
+βορράς, νότος, ανατολή, δύση, βόρεια, νότια, ανατολική, δυτική, κεντρική, κέντρο, πρωτεύουσα
+شمال, جنوب, شرق, غرب, الشمال, الجنوب, الشرق, الغرب, الشمالية, الجنوبية, الشرقية, الغربية
+شمالية, جنوبية, شرقية, غربية, الشمالي, الجنوبي, الشرقي, الغربي, الوسطى, وسط, الوسط, مركز, المركز
+المركزية, العاصمة, الساحل, شمالی, جنوبی, شرقی, غربی, مشرق, مغرب, مشرقی, مغربی, مرکز, مرکزی, وسطی
+دارالحکومت, پایتخت
+צפון, דרום, מזרח, מערב, מרכז, הצפון, הדרום, המזרח, המערב, המרכז, צפוני, דרומי, מזרחי, מערבי
+उत्तर, दक्षिण, पूर्व, पूरब, पश्चिम, उत्तरी, दक्षिणी, पूर्वी, पश्चिमी, मध्य, केंद्रीय, राजधानी
+উত্তর, দক্ষিণ, পূর্ব, পশ্চিম, মধ্য, কেন্দ্রীয়, উত্তরাঞ্চল, দক্ষিণাঞ্চল
+东, 南, 西, 北, 東, 中, 东部, 南部, 西部, 北部, 東部, 中部, 中央, 东北, 西北, 东南, 西南, 東北
+東南, 北東, 北西, 南東
+南西, 北方, 南方, 东方, 西方, 東方, 首都, 沿海, 高原
+북부, 남부, 동부, 서부, 중부, 중앙, 북동, 북서, 남동, 남서, 북쪽, 남쪽, 동쪽, 서쪽, 수도
+"""
+
+# Spellings that are everyday words or names of people, as they are typed. The list shows the state,
+# and Enter looks for headlines. They come from the words in headlines of 9 to 15 November 2026 that
+# rarely stand near the state (research).
+EVERYDAY = """
+jewish, diana, karen, zealand, bosnia, balkan, bale, lola, mara, herrera, vargas, cesar, césar
+lori
+kaja, duarte, valverde, henao, soriano, soriana, rayan, sacha, isabela, bolivar, dorel, orhun
+saba, sava
+falcon, seti, quiche, choco, sila, mila
+atlantic, atlantico, atlántico, atlântico, atlantique, atlantik, nilo, amazon
+red sea, mar rojo, mar vermelho, mar rosso, mer rouge, rotes meer, czerwone morze, biển đỏ
+laut merah
+nacional, lugar, queda, cortes, cortés, siga, marcas, portuguesa, liberdade, pescadores
+hermanas
+montaña, la montaña, madera, mayo, balé, volta, tigre, la estrella, beca, seno, foca, el oro
+gracias a dios, abra, bahía, las naciones, das nações, libertador, loira, cabañas, cabanas
+marché, les marchés, l'amour, campanie, bâle, corsé, eure, lacs, fédérale, federal, federale
+des montagnes
+metà, meta, somma, sensi, sind, jüdische, joodse, marken, vår, var, gäller, gård, karas, kara
+karą
+meci, mâine, artă, arta, albă, mie, montană, bie, ceară, milă, vár, fehér, kép, žalą, žala, šajā
+jost
+torba, sıla, siła, öğün, asam, saja, bóng, món, diễn biến, túy, tùy, tuý, tụy, tuy, kẹp, chửi
+quân năm
+во, од, гур, сила, пара, ваш, кювет, диана, мон, сум, шефа, кампания, мен, зала, боргу, туве
+кара
+юра, мета, бие, айти, мит, гаса, чин, нил, эдо, мара, лола
+μετά, μετα, μόνο, μονο, παρά, πάρα, παρα, μπει, βόλτα, βολτα, όρο, σερ, μον, μέτα
+الداخلية, أين, أن, إن, ان, أنه, إنه, كاف, الاستقلال, الجزيرة, لولا, ريان, صباح, إليه, امور, أمور
+أمازون, ملاكي, لاند, عمران, شأن, أوهام, جرس, العصابة, البحر الأحمر, نوبل
+اور, والے, سامنے, کپ, فوج, دو, این, آن, وار, شیر, آزاد, اقوام, آور, بالی
+א, שר, טוב, טובה, רון, בנו, אסון, פרק, היו, עתיק, ים סוף
+मिला, वार, पारा, मी, सारे, लारा, मेटा, আইন, মন, ها
+独立, 獨立, 内地, 內地, 海岸, 大湾, 大灣, 亚马逊, 亞馬遜, 峡谷, 山谷, 河口, 大西洋, 赤道, 紅海
+红海, 尼罗, 尼羅
+メタ, モノ, チョコ, イモ, カレン, ローラ, ララ, ランド, メイン, ガール, サバ, アン, マラ, ミラ
+두, 주, 경기, 우리, 보니, 오른, 메타, 상가, 판도, 홍해, 마라, 불구
+"""
 ORDINARY = GENERIC | {
     *("altiplano", "ambar", "bantam", "belga", "benefactor", "cote", "costa", "dali", "equator"),
     *(
@@ -360,11 +448,55 @@ MEANT = {
     "Antioquia": ("Antioquia", "Colombia"),
     "Ararat": ("Ararat", "Armenia"),
     "Huila": ("Huila", "Colombia"),
+    "Kurdistan": ("Kurdistan Region", "Iraq"),
     "Nara": ("Nara", "Japan"),
     "Zabul": ("Zabul", "Afghanistan"),
     "پنجاب": ("Punjab", "Pakistan"),
 }
 
+# Areas that people search for and that no list of states has. Each is a group of states, so its
+# ring is computed like any other. Where the group is in two countries, or in dispute, the name
+# stands alone (ADR-0044).
+WIDER = {
+    "Alsace": (
+        "France",
+        {"Bas-Rhin", "Haute-Rhin"},
+        "Elsass|Alsacia|Alsazia",
+    ),
+    "Kashmir": (
+        None,
+        {"Azad Kashmir", "Jammu and Kashmir", "Ladakh", "Northern Areas"},
+        "Kaschmir|Cachemire|Cachemira|Caxemira|Kaşmir|Kaszmir|Кашмир|Кашмір|كشمير|کشمیر|克什米尔|克什米爾|"
+        "カシミール|카슈미르|कश्मीर|কাশ্মীর|Κασμίρ|קשמיר",
+    ),
+    "Donbas": (
+        "Ukraine",
+        {"Donets'k", "Luhans'k"},
+        "Donbass|Donbás|Donbasz|Донбас|Донбасс|دونباس|دونباس|顿巴斯|頓巴斯|ドンバス|돈바스|डोनबास|Ντονμπάς|דונבאס",
+    ),
+    "Siberia": (
+        "Russia",
+        {"Altay", "Buryat", "Chita", "Gorno-Altay", "Irkutsk", "Kemerovo", "Khakass"}
+        | {"Khanty-Mansiy", "Krasnoyarsk", "Novosibirsk", "Omsk", "Tomsk", "Tuva", "Tyumen'"}
+        | {"Yamal-Nenets"},
+        "Sibirien|Sibérie|Sibéria|Siberië|Syberia|Sibirya|Сибирь|Сибір|Сибир|سيبيريا|سیبری|سائبیریا|西伯利亚|"
+        "西伯利亞|シベリア|시베리아|साइबेरिया|সাইবেরিয়া|Σιβηρία|סיביר",
+    ),
+    "Patagonia": (
+        None,
+        {"Neuquén", "Río Negro", "Chubut", "Santa Cruz", "Tierra del Fuego"}
+        | {"Aisén del General Carlos Ibáñez del Campo", "Magallanes y Antártica Chilena"},
+        "Patagonien|Patagonie|Patagônia|Patagonië|Patagonya|Патагония|Патагонія|باتاغونيا|پاتاگونیا|"
+        "巴塔哥尼亚|巴塔哥尼亞|パタゴニア|파타고니아|Παταγονία|פטגוניה",
+    ),
+}
+WIDER_IN = {
+    "Alsace": {"France"},
+    "Kashmir": {"India", "Pakistan"},
+    "Donbas": {"Ukraine"},
+    "Siberia": {"Russia"},
+    "Patagonia": {"Argentina", "Chile"},
+}
 # Spellings that Natural Earth lacks. The regions made from smaller units have only these.
 BY_HAND = {
     "Andalusia": (
@@ -553,9 +685,7 @@ BY_HAND = {
         "कोर्सिका|Κορσική|קורסיקה"
     ),
     "Grand Est": (
-        "Gran Este|Alsace|Lorraine|Elsass|Alsacia|Alsazia|Гранд-Эст|غراند إيست|"
-        "グラン・テスト|大东部|"
-        "그랑테스트|Γκραντ Εστ"
+        "Gran Este|Lorraine|Гранд-Эст|غراند إيست|グラン・テスト|大东部|그랑테스트|Γκραντ Εστ"
     ),
     "Hauts-de-France": (
         "Alta Francia|Picardy|Picardie|О-де-Франс|أو دو فرانس|オー＝ド＝フランス|上法兰西|"
@@ -894,6 +1024,15 @@ for feature in features:
     group = groups.setdefault((admin, name), [unit["min_label"], [], False])
     group[0] = min(group[0], unit["min_label"])
     group[1].append(feature)
+for name, (_, parts, _) in WIDER.items():
+    units = [
+        f
+        for f in features
+        if f["properties"]["admin"] in WIDER_IN[name] and f["properties"]["name"] in parts
+    ]
+    if missing := parts - {f["properties"]["name"] for f in units}:
+        raise SystemExit(f"{name} lacks {sorted(missing)}")
+    groups[(name, name)] = [6, units, True]
 unmatched = {row[3] for row in REGIONS} - {name for _, name in groups}
 if unmatched:
     raise SystemExit(f"no unit makes up {sorted(unmatched)}")
@@ -927,6 +1066,8 @@ iso = Counter(feature["properties"]["iso_3166_2"] for feature in features)
 
 
 def link_code(units, name):
+    if name in WIDER:
+        return f"XX-{name.upper()}"
     unit = units[0]["properties"]
     code = unit["iso_3166_2"] if len(units) == 1 else ""
     if len(units) > 1 and unit["region_cod"] and unit["admin"] in {"France", "Italy", "Spain"}:
@@ -957,8 +1098,13 @@ for (admin, name), (label, units, by_hand) in groups.items():
     # The ring of a city shows the whole of a small region around it, so "Bern, Switzerland" once.
     if any(distance + radius <= CITY_RING_KM for distance, _ in same):
         continue
-    generic = fold(name) in GENERIC
-    if generic:
+    # "Northern District" has its kind already.
+    bare_name = fold(name)
+    has_kind = bare_name.endswith(" district") and bare_name.removesuffix(" district") in GENERIC
+    generic = fold(name) in GENERIC or has_kind
+    if name in WIDER:
+        kind, country = "", WIDER[name][0]
+    elif generic and not has_kind:
         name, kind = f"{name} {kind}", ""
     elif kind == "Oblast":
         # "Leningrad Oblast" is what people write, and the republics have names of their own.
@@ -1015,7 +1161,7 @@ def other_names(row, taken):
     """Other spellings of one region, by script. `taken` holds the main names of everything else."""
     main = fold(row["name"])
     seen, found = {main}, {}
-    by_hand = BY_HAND.get(row["name"], "").split("|")
+    by_hand = (BY_HAND.get(row["name"]) or WIDER.get(row["name"], ("",))[-1]).split("|")
     for name in [*by_hand, *row["spellings"]]:
         script = script_of(name)
         if not script or name.endswith("."):
@@ -1041,6 +1187,13 @@ def other_names(row, taken):
     return found
 
 
+def as_list(text):
+    """The words of a block above, each once and as the page compares them."""
+    return sorted(
+        {unicodedata.normalize("NFC", w).lower() for w in re.split(r"[,\n]\s*", text.strip())}
+    )
+
+
 def write(name, value):
     """One entry on a line, so that a change shows as the lines it touches."""
     text = json.dumps(value, ensure_ascii=False, separators=(",\n", ":"))
@@ -1063,15 +1216,16 @@ write(
         # Rivers State.
         "words": sorted(
             {word.casefold() for word in WORDS}
+            | set(as_list(EVERYDAY))
             | {
                 name
                 for name, count in Counter(row["name"].casefold() for row in rows).items()
-                if count > 1 and any(row["name"].casefold() == name for row in rows if row["generic"])
+                if count > 1
+                and any(row["name"].casefold() == name for row in rows if row["generic"])
             }
         ),
-        "meant": {
-            fold(typed): at[place] for typed, place in MEANT.items()
-        },
+        "directions": as_list(DIRECTIONS),
+        "meant": {fold(typed): at[place] for typed, place in MEANT.items()},
         # The first ones are as well known as a large city, and the list shows them beside those.
         "major": sum(row["label"] <= 5 for row in rows),
         # The next ones, a third of all, still come before a town of the same name.

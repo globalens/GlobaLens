@@ -21,7 +21,8 @@ const scripts: readonly Script[] = [
 // Names people use that are not a country's formal name in any language.
 const everyday: Readonly<Record<string, readonly string[]>> = {
   US:["USA", "U.S.", "America"], GB:["UK", "U.K.", "Britain", "Great Britain"], AE:["UAE"],
-  NL:["Holland"], MM:["Burma"], CZ:["Czech Republic"], CD:["DRC", "DR Congo"], HK:["Hong Kong"], KR:["Korea"],
+  NL:["Holland"], MM:["Burma"], CZ:["Czech Republic"], CD:["DRC", "DR Congo"], HK:["Hong Kong"], KR:["Korea"], BA:["Bosnia"],
+  PS:["Palästina", "Palestina", "Filistin", "Palestyna", "Палестина", "فلسطين", "فلسطین", "パレスチナ", "巴勒斯坦", "팔레스타인", "फ़िलिस्तीन", "फिलिस्तीन", "ফিলিস্তিন", "Παλαιστίνη", "פלסטין"],
 };
 // Foreign country names that are everyday English words: Granada in French, Sweden in French, and so on.
 const words = new Set(["grenade", "suede", "chili", "island", "swiss", "chine", "inde"]);
@@ -60,7 +61,7 @@ function countries({languages, file}: Script): PlaceNames["countries"] {
       const name = code && known.of(code);
       if (!name || words.has(foldPlace(name)) || (file === "latin" && foldPlace(name).length < 4)) continue;
       const list = names.get(country) ?? [];
-      if (!list.length && file === "latin") list.push(...everyday[code] ?? []);
+      if (!list.length) list.push(...everyday[code] ?? []);
       if (!list.includes(name)) list.push(name);
       names.set(country, list);
     }
