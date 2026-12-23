@@ -1,6 +1,7 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
+import type {Coordinates} from "../globe/news-point";
 import {addedWords, eventMarks, eventStem, headlineCore, isPageName, mainPart, markWeight, sameEvent, turned, wording} from "./story-identity";
 import {articleUrl, headlineWords} from "./syndicated";
 
@@ -8,6 +9,8 @@ export interface RankedTitle extends CityTitle {
   namesPlace?: boolean;
   proximity: number;
   distanceKm?: number;
+  /** Where it is, for a report whose hour the map has not loaded. */
+  place?: Coordinates;
   copies: number;
   outlets: number;
   languages: readonly number[];
@@ -151,7 +154,7 @@ export class StoryGroups {
   }
 
   /** Gives the story that the report belongs to, the same object for each of its copies. */
-  add(found: CityTitle, proximity = 0, distanceKm?: number): object | null {
+  add(found: CityTitle & {place?: Coordinates}, proximity = 0, distanceKm?: number): object | null {
     const id = found.iv + "/" + found.key;
     if (this.#identities.has(id)) return null;
     this.#identities.add(id);

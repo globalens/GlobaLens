@@ -1,6 +1,6 @@
 import type {LensCap} from "@globalens/lens/cap";
 import {selectPointRows} from "@globalens/lens/selection";
-import {inArea, nearRing, vectorsOf, type SearchIndex} from "../reader/search-index";
+import {inArea, nearRing, placeOf, vectorsOf, type SearchIndex} from "../reader/search-index";
 import type {AreaCode} from "./areas";
 import {localityForCap, placeNames} from "./locality";
 import type {LensPage} from "./query";
@@ -77,7 +77,8 @@ export class TopicQuery {
       near.forEach(({reports}, i) => {
         if (!bands[i]) return;
         const chord = Math.hypot(...this.#cap.center.map((value, axis) => (vectors[3 * i + axis] as number) - value));
-        for (const row of reports) this.#hits.add(row, (bands[i] as number) - 1, Math.round(2 * 6371 * Math.asin(Math.min(1, chord / 2))));
+        const place = placeOf(near[i]?.point as [number, number, number]);
+        for (const row of reports) this.#hits.add({...row, place}, (bands[i] as number) - 1, Math.round(2 * 6371 * Math.asin(Math.min(1, chord / 2))));
       });
     }
     if (!this.#area && this.#hits.size && this.#locality === undefined) {
