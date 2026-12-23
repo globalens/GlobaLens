@@ -89,10 +89,12 @@ The index holds every headline that the site shows, also those that name only a 
 **What changed on 23 December 2026.**
 
 - Korean is cut like Chinese, because it writes "at" and "of" onto the word. The Turkish İ and ı count as i. The index is version 3.
-- The parts of one typed word stand side by side in the headline: "9/11", "A.I.", 北海道. The index files two short neighbours together, and the whole rule is asked again when a row is read.
+- Single letters with dots between them are one word without the dots, in every script that writes spaces: "U.S." is "US", and "D.C." is "DC". The letters touch, and a name that follows directly ("A.I.Matics") keeps them apart.
+- The parts of one typed word stand side by side in the headline: "9/11", "AT&T", 北海道. The index files two short neighbours together, and the whole rule is asked again when a row is read.
 - One function decides what Enter will do. The sentence in the box and the key both ask it.
 - "Vitória" goes to Brazil's city, and ten more names that are everyday words search the headlines.
 - When the whole day has none, the page speaks of "this day's map", because reports whose place nothing supports are not on it and are not searched.
+- Words that the whole day lacks are in no country's reports either, so the page then offers no list of countries. It still does when the search failed or stopped early.
 - A search stops after 72 files, which only a rare language or a very common word reaches. The page then says that not everything was searched.
 - One story from a chain of radio stations is one row of the worldwide list. A station is recognised by its web address and its frequency.
 - Every row with a place has its light and its "Show on map", also when the map has not loaded its hour. The index knows the place, and the light and the button open that hour.

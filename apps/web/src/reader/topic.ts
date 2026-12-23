@@ -15,6 +15,11 @@ const han = "\\u3005\\u3007\\u3041-\\u3096\\u3099-\\u30ff\\u31f0-\\u31ff\\u3400-
 const thai = "\\u0e01-\\u0e4e\\u0e81-\\u0ece\\u1000-\\u103f\\u1050-\\u109f\\u1780-\\u17d3";
 const words = new RegExp(`[${han}]+|[${thai}]+|(?:(?![${han}${thai}])[\\p{L}\\p{M}\\p{N}])+`, "gu");
 const isHan = new RegExp(`^[${han}]`, "u"), isThai = new RegExp(`^[${thai}]`, "u");
+// "U.S.", "D.C." and "भा.ज.पा." are one word, written without the dots. The letters touch, and a word that
+// follows directly is a name of its own: "A.I.Matics". Thai dates and the like, "พ.ย.", stay two letters,
+// because writing without spaces would hold the joined ones inside other words.
+const letter = `(?![${han}${thai}])\\p{L}\\p{M}*`;
+const initials = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${letter}(?:\\.${letter})+(?!\\.?[\\p{L}\\p{M}\\p{N}])`, "gu");
 /** How many letters in a row are looked up, or 0 for writing that has words. */
 const reach = (word: string) => isHan.test(word) ? 2 : isThai.test(word) ? 3 : 0;
 // Accents that writers leave out, or that capitals never carry, count nowhere: Greek accents, Hebrew and
@@ -38,14 +43,15 @@ function split(text: string): string[] {
   return text.replace(/İ|ı|[Ii]\u0307/gu, "i").normalize("NFKC").toLowerCase()
     // A mark after a Latin letter is that letter's own accent, and it is decided word by word.
     .replace(optional, found => /^\p{M}/u.test(found) && found.charCodeAt(0) < 0x370 ? found : unmarked(found))
-    .replace(/[ςёکیىہـ]/gu, letter => same[letter] ?? letter).match(words) ?? [];
+    .replace(/[ςёکیىہـ]/gu, letter => same[letter] ?? letter)
+    .replace(initials, found => found.replaceAll(".", "")).match(words) ?? [];
 }
 
 const runs = (word: string, length: number) => {
   const characters = Array.from(word);
   return characters.slice(length - 1).map((_, i) => characters.slice(i, i + length).join(""));
 };
-/** A letter or two say nothing alone. Beside another such word they are "A.I.", "9/11" and "1-1". */
+/** A letter or two say nothing alone. Beside another such word they are "9/11", "1-1" and "AT&T". */
 const isShort = (word: string | undefined) => !!word && !reach(word) && Array.from(word).length <= 2;
 /** The words of a search as they were typed, each in its parts: "covid-19 test" has two and one. */
 const typedWords = (topic: string) => cleanTopic(topic).split(" ").map(split).filter(parts => parts.length);
