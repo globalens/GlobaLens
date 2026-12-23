@@ -6,6 +6,7 @@ TLC. It keeps the bridge between the model and the code from falling down unseen
 
 import inspect
 import re
+from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 
@@ -101,19 +102,142 @@ def test_every_public_function_is_in_the_model_or_left_out_with_a_reason() -> No
     assert not named & set(LEFT_OUT)
 
 
-def test_every_run_is_checked_and_a_broken_one_checks_only_its_property() -> None:
-    assert {file.stem for file in SPEC.glob("*.cfg")} == {*check.MUST_HOLD, *check.MUST_FAIL}
+@dataclass(frozen=True)
+class Settings:
+    """What one run file tells TLC to do."""
+
+    files: int
+    workers: int
+    publishers: int
+    trouble: int
+    promotions: int
+    off: frozenset[str]  # the rules that are taken away
+    checks: frozenset[str]
+    fair: bool = False  # only with fair scheduling does anything have to end
+    mirrors: bool = True  # skip mirror images, which TLC must not do for a run about an end
+
+
+RULES = {
+    "TokenCheck",
+    "EpochCheck",
+    "PassCheck",
+    "PointerCheck",
+    "KeepOldRow",
+    "ListOnlyFreeRows",
+    "LeaseEnds",
+    "NumberFirst",
+}
+
+SAFETY = frozenset(
+    {
+        "NoIntervalIsCommittedTwice",
+        "StaleTokenNeverChangesARow",
+        "TheHolderFindsTheRowAsItLeftIt",
+        "StaleEpochNeverChangesARow",
+        "OlderPassNeverWritesAfterANewer",
+        "EveryPublishedFileIsShown",
+        "ListingNeverChangesUnderALease",
+        "RowsAreWellFormed",
+        "ThePointerNeverGoesBack",
+    }
+)
+END = frozenset({"NoIntervalIsLost"})
+TODAY = frozenset({"EpochCheck"})  # the one rule that today's code does not have
+PHASE_2 = frozenset[str]()
+
+
+def _broken(
+    prop: str, *rules: str, files: int = 2, workers: int = 2, publishers: int = 2, trouble: int = 2
+) -> Settings:
+    """Today's rules without `rules`, and only the property that has to fail."""
+    off, checks = TODAY | set(rules), frozenset({prop})
+    return Settings(files, workers, publishers, trouble, 0, off, checks)
+
+
+def _promoted(prop: str) -> Settings:
+    """Today's rules with a promotion added."""
+    return Settings(1, 2, 2, 2, 1, TODAY, frozenset({prop}))
+
+
+RUNS = {
+    "today": Settings(2, 2, 2, 4, 0, TODAY, SAFETY),
+    "today-ends": Settings(2, 2, 2, 2, 0, TODAY, END, fair=True, mirrors=False),
+    "promotion": Settings(1, 2, 2, 3, 1, PHASE_2, SAFETY),
+    "promotion-ends": Settings(1, 2, 2, 2, 1, PHASE_2, END, fair=True, mirrors=False),
+    "no-token-check": _broken("TheHolderFindsTheRowAsItLeftIt", "TokenCheck"),
+    "no-epoch-check": _promoted("StaleEpochNeverChangesARow"),
+    "no-epoch-in-pointer": _promoted("ThePointerNeverGoesBack"),
+    "no-pass-check": _broken("OlderPassNeverWritesAfterANewer", "PassCheck"),
+    "no-pointer-check": _broken("ThePointerNeverGoesBack", "PointerCheck"),
+    "read-before-number": _broken("EveryPublishedFileIsShown", "NumberFirst"),
+    "list-again-resets": _broken(
+        "NoIntervalIsCommittedTwice", "KeepOldRow", files=1, workers=1, publishers=1, trouble=0
+    ),
+    "listing-under-a-lease": _broken("ListingNeverChangesUnderALease", "ListOnlyFreeRows"),
+    "lease-never-ends": Settings(
+        1, 2, 2, 2, 0, TODAY | {"LeaseEnds"}, END, fair=True, mirrors=False
+    ),
+}
+
+
+def _settings(name: str) -> Settings:
+    """Read a run file. A section or a constant that this does not know is an error."""
+    parts: dict[str, list[str]] = {}
+    lines: list[str] = []
+    for line in (SPEC / f"{name}.cfg").read_text(encoding="utf-8").splitlines():
+        if line.startswith("\\*"):
+            continue
+        if line.startswith("  "):
+            lines.append(line.strip())
+            continue
+        section, _, value = line.partition(" ")
+        assert section not in parts, f"{section} twice"
+        lines = parts[section] = [value] if value else []
+    assert set(parts) <= {"SPECIFICATION", "CONSTANTS", "SYMMETRY", "INVARIANTS", "PROPERTIES"}
+
+    constants = dict(line.split(" = ") for line in parts["CONSTANTS"])
+    assert len(constants) == len(parts["CONSTANTS"]), "a constant twice"
+    sizes = {
+        kind: len(set(constants.pop(kind).strip("{}").split(", ")))
+        for kind in ("Intervals", "Workers", "Publishers")
+    }
+    trouble, promotions = int(constants.pop("MaxTrouble")), int(constants.pop("MaxEpoch"))
+    assert set(constants) == RULES
+    assert set(constants.values()) <= {"TRUE", "FALSE"}
+    assert parts.get("SYMMETRY", ["Alike"]) == ["Alike"]
+    return Settings(
+        files=sizes["Intervals"],
+        workers=sizes["Workers"],
+        publishers=sizes["Publishers"],
+        trouble=trouble,
+        promotions=promotions,
+        off=frozenset(rule for rule, value in constants.items() if value == "FALSE"),
+        checks=frozenset(parts.get("INVARIANTS", []) + parts.get("PROPERTIES", [])),
+        fair={"Spec": False, "FairSpec": True}[parts["SPECIFICATION"][0]],
+        mirrors="SYMMETRY" in parts,
+    )
+
+
+def test_check_py_runs_every_run_file() -> None:
+    files = {file.stem for file in SPEC.glob("*.cfg")}
+    assert files == {*check.MUST_HOLD, *check.MUST_FAIL} == set(RUNS)
+
+
+@pytest.mark.parametrize("name", sorted(RUNS))
+def test_a_run_file_has_its_bounds_its_rules_and_its_properties(name: str) -> None:
+    assert _settings(name) == RUNS[name]
+
+
+def test_a_broken_run_expects_the_property_that_it_checks() -> None:
     for name, expected in check.MUST_FAIL.items():
-        text = (SPEC / f"{name}.cfg").read_text(encoding="utf-8")
-        checked = re.split(r"^(?:INVARIANTS|PROPERTIES)$", text, flags=re.M)[1:]
-        assert [part.split() for part in checked] == [[expected]], name
+        assert RUNS[name].checks == {expected}, name
 
 
-def test_every_property_is_checked_by_a_run_that_must_hold() -> None:
-    held = "".join((SPEC / f"{name}.cfg").read_text(encoding="utf-8") for name in check.MUST_HOLD)
-    for name in set(check.MUST_FAIL.values()):
-        assert re.search(rf"^  {name}$", held, re.M), name
+def test_every_property_is_defined_and_in_the_walkthrough() -> None:
+    walkthrough = (LEDGER / "WALKTHROUGH.md").read_text(encoding="utf-8")
+    for name in SAFETY | END:
         assert re.search(rf"^{name} ==", MODEL, re.M), name
+        assert f"| `{name}` |" in walkthrough or name == "RowsAreWellFormed", name
 
 
 @pytest.mark.parametrize(

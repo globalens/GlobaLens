@@ -28,17 +28,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-LIMIT_SECONDS = 240
-"""No run may take longer. The whole job has to stay under five minutes."""
+LIMIT_SECONDS = 480
+"""No run may take longer. The runs go side by side and the job stops after ten minutes, so this
+leaves room for a slow machine and still prints what TLC said."""
 
 MUST_HOLD = ("today", "today-ends", "promotion", "promotion-ends")
 
 MUST_FAIL = {
-    "no-token-check": "StaleTokenNeverChangesARow",
+    "no-token-check": "TheHolderFindsTheRowAsItLeftIt",
     "no-epoch-check": "StaleEpochNeverChangesARow",
     "no-epoch-in-pointer": "ThePointerNeverGoesBack",
     "no-pass-check": "OlderPassNeverWritesAfterANewer",
     "no-pointer-check": "ThePointerNeverGoesBack",
+    "read-before-number": "EveryPublishedFileIsShown",
     "list-again-resets": "NoIntervalIsCommittedTwice",
     "listing-under-a-lease": "ListingNeverChangesUnderALease",
     "lease-never-ends": "NoIntervalIsLost",

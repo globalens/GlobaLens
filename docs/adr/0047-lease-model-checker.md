@@ -32,11 +32,12 @@ Option 1, version 1.7.4, pinned by its SHA-256 in `.github/workflows/ci.yml`.
 
 ## Evidence
 - The runs and what each one found: the job `lease-model` of the pull request that adds this record. `spec/check.py` prints the states and the time of each run.
-- Eight variants, each without one rule, fail at the property that the rule is for. The job goes red if one of them passes, or fails at another property.
+- Nine variants, each without one rule, fail at the property that the rule is for. The job goes red if one of them passes, or fails at another property.
 
 ## Consequences
 - Easier: a change to the protocol can be tried in the model first. Phase 2's promotion already has one, and it shows that today's code must not be promoted before the ledger epoch is in its commits and in the comparison of `now.json`.
 - Harder: a change to a ledger function may also need a change to the model. A unit test ties each action to its function by name. Whether the two still mean the same is for the reviewer to judge.
-- The model is small and is not the code. `spec/lease.tla` starts with what it cannot show.
+- The model is small and is not the code. `spec/lease.tla` starts with what it cannot show and what it takes for granted.
+- A unit test names the bounds, the rules and the properties of every run, so that none can be emptied unseen.
 - Rollback: remove the job, its entry in `ci-ok` and the folder `spec/`. No code depends on them.
 - Next: when Phase 2 adds the epoch, its functions replace "not built" in the walkthrough's table.

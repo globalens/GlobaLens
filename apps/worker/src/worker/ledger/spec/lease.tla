@@ -6,18 +6,27 @@
 (* WHAT IT SHOWS. Take a few files, two workers and two publishers. Let    *)
 (* them crash, stop for longer than their lease and wake up, fail, and     *)
 (* overlap, in every possible order, up to a fixed number of troubles.     *)
-(* Then no file is published twice, no file is forgotten, and nobody who   *)
-(* has lost the right to write changes anything. The names of these        *)
-(* properties are at the end of this file.                                 *)
+(* Then nobody who has lost the right to write changes the ledger or       *)
+(* now.json. Within one ledger no file is published twice. A published     *)
+(* file stays on the page, unless its lake files are damaged. And once     *)
+(* things stop going wrong, every file that GDELT lists ends published, or *)
+(* marked as missing or unusable. The names of these properties are at the *)
+(* end of this file.                                                       *)
 (*                                                                         *)
 (* WHAT IT CANNOT SHOW. This is a model with small bounds, not the code.   *)
 (* It says nothing about a bug in the SQL or the Python, about more files, *)
 (* workers or troubles than the bounds allow, or about parts it leaves     *)
 (* out: the bytes in the object store (every object has a name made from   *)
 (* its content), how long a wait is, which ready file is taken first, the  *)
-(* limit of eight files set aside, the hourly files, a lost database and   *)
-(* its journal, and a PostgreSQL that breaks its own promises. It assumes  *)
-(* that a process that stops for ever is at some point killed.             *)
+(* limit of eight files set aside, the hourly files, the day after which a *)
+(* file leaves the page, a lost database and its journal, and a PostgreSQL *)
+(* that breaks its own promises.                                           *)
+(*                                                                         *)
+(* WHAT IT TAKES FOR GRANTED. The lock SERIAL: a pass asks whether it is   *)
+(* the newest and writes to the ledger in one step. And for the ends of    *)
+(* files: GDELT lists the file at some point, things stop going wrong, a   *)
+(* process that stops for ever is killed, and publishers do not overlap    *)
+(* for ever, which is what the publisher's own lock is for.                *)
 (*                                                                         *)
 (* TODAY AND PHASE 2. The code has one database and no ledger epoch. The   *)
 (* runs called `today` check that. Promoting a standby database, and the   *)
@@ -46,7 +55,8 @@ CONSTANTS
   PointerCheck,     \* now.json is replaced only if it is still the one that was read
   KeepOldRow,       \* listing a file again leaves its row alone
   ListOnlyFreeRows, \* a late listing is filled in only while nobody holds the row
-  LeaseEnds         \* a lease runs out when its holder does nothing
+  LeaseEnds,        \* a lease runs out when its holder does nothing
+  NumberFirst       \* a pass takes its number before it reads the ledger
 
 VARIABLES
   rows,             \* ingest.interval, one row per file
@@ -55,7 +65,8 @@ VARIABLES
   standby,          \* what the standby database has received so far
   former,           \* the highest pass number in the database that was replaced
   issued,           \* how many tokens each file ever had: a token never comes back
-  pointer,          \* now.json, the one public object that is written over
+  pointer,          \* now.json, the one public object that is written over, with the
+                    \*   files that a visitor finds through it
   worker,           \* what each worker remembers
   publisher,        \* what each publisher remembers
   trouble,          \* how much may still go wrong
@@ -76,10 +87,17 @@ NoRow == [state |-> "absent", listing |-> FALSE, token |-> 0, running |-> FALSE,
 
 NoWork == [at |-> "idle", on |-> "none", token |-> 0, epoch |-> 0, listing |-> FALSE]
 
-NoPointer == [epoch |-> 0, seq |-> 0]
+(* `shows` is the files on the page. `late` only watches: published files  *)
+(* that are not in `shows` and were repaired after the pass had read the   *)
+(* ledger, so the pass could not know that they are back.                  *)
+NoPointer == [epoch |-> 0, seq |-> 0, shows |-> {}, late |-> {}]
+
+(* The version of now.json that the store compares before it replaces it.  *)
+Version(p) == [epoch |-> p.epoch, seq |-> p.seq]
 
 (* A publisher that rests. Its process belongs to the database of epoch e. *)
-Resting(e) == [at |-> "idle", epoch |-> e, seq |-> 0, ready |-> {}, seen |-> NoPointer]
+Resting(e) == [at |-> "idle", epoch |-> e, seq |-> 0, ready |-> {}, shows |-> {},
+               late |-> {}, seen |-> Version(NoPointer)]
 
 Empty == [rows |-> [i \in Intervals |-> NoRow], top |-> 0]
 
@@ -171,13 +189,25 @@ MayWrite(w) ==
 
 Holds(w, at) == worker[w].at = at /\ MayWrite(w)
 
+(* Published file i is no longer aside. A pass that has read the ledger    *)
+(* does not learn of it, and neither does the now.json that it writes.     *)
+ComesBack(i) ==
+  /\ pointer' = [pointer EXCEPT !.late = @ \cup ({i} \ pointer.shows)]
+  /\ publisher' = [p \in Publishers |->
+       IF publisher[p].at \in {"looked", "read", "checked"}
+         THEN [publisher[p] EXCEPT !.late = @ \cup ({i} \ publisher[p].shows)]
+         ELSE publisher[p]]
+
 (* Writes `row`. The worker goes on at state `at`, or is done if "idle".   *)
 (* The last two lines only watch: they do not know the rules above.        *)
 Write(w, row, at) ==
   LET held == worker[w]
   IN  /\ rows' = [rows EXCEPT ![held.on] = row]
       /\ worker' = [worker EXCEPT ![w] = IF at = "idle" THEN NoWork ELSE [held EXCEPT !.at = at]]
-      /\ UNCHANGED <<top, epoch, standby, former, issued, pointer, publisher, overtaken>>
+      /\ UNCHANGED <<top, epoch, standby, former, issued, overtaken>>
+      /\ IF held.at = "aside" /\ ~row.aside /\ row.state = "published"
+           THEN ComesBack(held.on)
+           ELSE UNCHANGED <<pointer, publisher>>
       /\ staleToken' = (staleToken \/ rows[held.on].token # held.token)
       /\ staleEpoch' = (staleEpoch \/ held.epoch # epoch)
 
@@ -273,6 +303,9 @@ WorkerStep(w) ==
 
 Loaded == {i \in Intervals : rows[i].state = "loaded" /\ ~rows[i].aside}
 
+Published(table) ==
+  {i \in Intervals : table[i].state = "published" /\ ~table[i].aside}
+
 Old(p) == publisher[p].epoch # epoch   \* it still runs beside the replaced database
 
 PublisherGoes(p, to) == publisher' = [publisher EXCEPT ![p] = to]
@@ -283,22 +316,29 @@ PassEnds(p) == PublisherGoes(p, Resting(publisher[p].epoch))
 (* as trouble.                                                             *)
 TakeNumber(p) ==
   LET next == IF Old(p) THEN former + 1 ELSE top + 1
-  IN  /\ publisher[p].at = "idle"
+  IN  /\ publisher[p].at = IF NumberFirst THEN "idle" ELSE "looked"
       /\ Spend(IF \/ Old(p)
                   \/ Loaded = {}
-                  \/ \E q \in Publishers : publisher[q].at # "idle"
+                  \/ \E q \in Publishers \ {p} : publisher[q].at # "idle"
                  THEN 1 ELSE 0)
       /\ IF Old(p) THEN former' = next /\ top' = top ELSE top' = next /\ former' = former
-      /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "numbered", !.seq = next])
+      /\ PublisherGoes(p, [publisher[p] EXCEPT
+           !.at = IF NumberFirst THEN "numbered" ELSE "read", !.seq = next])
       /\ UNCHANGED <<rows, epoch, standby, issued, pointer, worker,
                      staleToken, staleEpoch, overtaken>>
 
 (* Which loaded files are ready depends on their age and on the other      *)
-(* stream. Here it may be any of them, but at least one.                   *)
+(* stream. Here it may be any of them, but at least one. The now.json of   *)
+(* the pass will show these and every file that is published by now. What  *)
+(* a replaced database holds is not followed, so its pass shows nothing.   *)
+(* Without NumberFirst this step comes before TakeNumber.                  *)
 ReadLedger(p) ==
-  /\ publisher[p].at = "numbered"
+  /\ publisher[p].at = IF NumberFirst THEN "numbered" ELSE "idle"
   /\ \E ready \in (IF Old(p) \/ Loaded = {} THEN {{}} ELSE SUBSET Loaded \ {{}}) :
-       PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.ready = ready])
+       PublisherGoes(p, [publisher[p] EXCEPT
+         !.at = IF NumberFirst THEN "read" ELSE "looked",
+         !.ready = ready,
+         !.shows = IF Old(p) THEN {} ELSE ready \cup Published(rows)])
   /\ UNCHANGED <<rows, top, epoch, standby, former, issued, pointer, worker,
                  trouble, staleToken, staleEpoch, overtaken>>
 
@@ -325,31 +365,52 @@ SetAside(p, i) ==
   /\ WatchPass(p, TRUE)
   /\ UNCHANGED <<top, epoch, standby, former, issued, pointer, worker, staleToken>>
 
+(* now.json is already the one that this pass wrote.                       *)
+IsMine(p) == pointer.epoch = publisher[p].epoch /\ pointer.seq = publisher[p].seq
+
 (* Before it writes now.json, a pass reads it and asks its own database    *)
 (* whether it is still the newest.                                         *)
 IsBehind(p) ==
   \/ PassCheck /\ publisher[p].seq # (IF Old(p) THEN former ELSE top)
-  \/ pointer.seq >= publisher[p].seq
+  \/ pointer.seq >= publisher[p].seq /\ ~IsMine(p)
   \/ EpochCheck /\ pointer.epoch > publisher[p].epoch
 
 CheckPointer(p) ==
   /\ publisher[p].at = "read"
   /\ ~IsBehind(p)
-  /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "checked", !.seen = pointer])
+  /\ PublisherGoes(p, IF IsMine(p)
+                         THEN [publisher[p] EXCEPT !.at = "exposed", !.shows = {}, !.late = {}]
+                         ELSE [publisher[p] EXCEPT !.at = "checked", !.seen = Version(pointer)])
   /\ UNCHANGED <<rows, top, epoch, standby, former, issued, pointer, worker,
                  trouble, staleToken, staleEpoch, overtaken>>
+
+Expose(p) ==
+  /\ pointer' = [epoch |-> publisher[p].epoch, seq |-> publisher[p].seq,
+                 shows |-> publisher[p].shows, late |-> publisher[p].late]
 
 (* The store replaces now.json if it is still the version that was read.   *)
 (* If it is not, the pass looks again.                                     *)
 PutPointer(p) ==
   /\ publisher[p].at = "checked"
-  /\ IF PointerCheck => pointer = publisher[p].seen
-       THEN /\ pointer' = [epoch |-> publisher[p].epoch, seq |-> publisher[p].seq]
-            /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "exposed", !.seen = NoPointer])
-       ELSE /\ pointer' = pointer
-            /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.seen = NoPointer])
+  /\ IF PointerCheck => Version(pointer) = publisher[p].seen
+       THEN /\ Expose(p)
+            /\ PublisherGoes(p, [publisher[p] EXCEPT
+                 !.at = "exposed", !.shows = {}, !.late = {}, !.seen = Version(NoPointer)])
+       ELSE /\ UNCHANGED pointer
+            /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.seen = Version(NoPointer)])
   /\ UNCHANGED <<rows, top, epoch, standby, former, issued, worker,
                  trouble, staleToken, staleEpoch, overtaken>>
+
+(* now.json is replaced, but the answer gets lost, so the pass looks again *)
+(* and finds its own.                                                      *)
+AnswerIsLost(p) ==
+  /\ publisher[p].at = "checked"
+  /\ PointerCheck => Version(pointer) = publisher[p].seen
+  /\ Spend(1)
+  /\ Expose(p)
+  /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.seen = Version(NoPointer)])
+  /\ UNCHANGED <<rows, top, epoch, standby, former, issued, worker,
+                 staleToken, staleEpoch, overtaken>>
 
 MayPublish(p) ==
   /\ PassMayWrite(p)
@@ -397,6 +458,7 @@ PublisherStep(p) ==
   \/ \E i \in Intervals : SetAside(p, i)
   \/ CheckPointer(p)
   \/ PutPointer(p)
+  \/ AnswerIsLost(p)
   \/ Publish(p)
   \/ PassIsRefused(p)
   \/ StartOnPromoted(p)
@@ -421,7 +483,8 @@ Promote ==
       /\ epoch' = epoch + 1
       /\ rows' = standby.rows
       /\ top' = highest + 1
-      /\ pointer' = [epoch |-> epoch + 1, seq |-> highest + 1]
+      /\ pointer' = [epoch |-> epoch + 1, seq |-> highest + 1,
+                     shows |-> Published(standby.rows), late |-> {}]
       /\ former' = top
       /\ standby' = Empty
       /\ UNCHANGED <<issued, worker, publisher, trouble, staleToken, staleEpoch, overtaken>>
@@ -459,13 +522,25 @@ Alike == Permutations(Intervals) \cup Permutations(Workers) \cup Permutations(Pu
 (* that what was published in them is published again.)                    *)
 NoIntervalIsCommittedTwice == \A i \in Intervals : rows[i].times <= 1
 
-(* Every listed file ends published or set aside, or in one of the two     *)
-(* endings that say why there is no file: `gap` and `dead`. It stays so.   *)
-Ended(i) == rows[i].state \in {"published", "gap", "dead"} \/ rows[i].aside
+(* Once things stop going wrong, and if GDELT lists the file: every file   *)
+(* ends published, or in one of the two endings that say why there is no   *)
+(* file, `gap` and `dead`. It stays so. A file that is set aside has not   *)
+(* ended: it must come back. In the model the trouble stops because it is  *)
+(* paid for from a fixed sum. A file that goes wrong every time never ends.*)
+Ended(i) == rows[i].state \in {"published", "gap", "dead"} /\ ~rows[i].aside
 NoIntervalIsLost == \A i \in Intervals : <>[]Ended(i)
 
 (* A worker whose lease has passed to another never changes a row.         *)
 StaleTokenNeverChangesARow == ~staleToken
+
+(* What the token check is for: whoever holds the current token of a row   *)
+(* finds the row as it left it. (A promotion takes the row back to an      *)
+(* earlier moment. There the epoch stops the old holder, not the token.)   *)
+TheHolderFindsTheRowAsItLeftIt ==
+  \A w \in Workers :
+    LET held == worker[w]
+    IN  (held.at # "idle" /\ held.token = Row(w).token /\ held.epoch = epoch)
+          => IF held.at = "aside" THEN Row(w).aside ELSE Row(w).state = held.at
 
 (* Nobody who began under an older epoch ever changes a row.               *)
 StaleEpochNeverChangesARow == ~staleEpoch
@@ -476,6 +551,11 @@ OlderPassNeverWritesAfterANewer == ~overtaken
 ThePointerNeverGoesBack ==
   [][\/ pointer'.epoch > pointer.epoch
      \/ pointer'.epoch = pointer.epoch /\ pointer'.seq >= pointer.seq]_pointer
+
+(* What a visitor sees: a published file stays on the page. If its lake    *)
+(* files turn out to be damaged it is set aside and leaves, and it is back *)
+(* with the first page whose pass read the ledger after the repair.        *)
+EveryPublishedFileIsShown == Published(rows) \ pointer.late \subseteq pointer.shows
 
 (* A worker checks its download against the listing its lease returned.    *)
 ListingNeverChangesUnderALease ==
@@ -491,6 +571,7 @@ RowsAreWellFormed ==
        /\ rows[i].aside => rows[i].state \in {"loaded", "published"}
        /\ rows[i].running => rows[i].token # 0
        /\ rows[i].token <= issued[i]
+  /\ pointer.shows \cup pointer.late \subseteq Intervals
   /\ trouble \in 0..MaxTrouble
   /\ epoch \in 0..MaxEpoch
 =============================================================================
