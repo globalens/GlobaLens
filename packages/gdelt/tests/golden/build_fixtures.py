@@ -412,7 +412,7 @@ def centroid_blocklist() -> bytes:
     planted = "3#Somewhere, Kansas, United States#US#USKS#KS000#39.828175#-98.5795#999999#10"
     planted_world = "4#Somewhere, United States#US#US00##39.828175#-98.5795#-999999#10"
     wichita = "3#Wichita, Kansas, United States#US#USKS#KS173#37.6922#-97.3375#473862#500"
-    kansas = "2#Kansas, United States#US#USKS##38.5111#-96.8005#KS#700"
+    kansas = "2#Kansas, United States#US#USKS##38.5111#-96.8005#KS#200"
 
     def r(seq: int, locs: str) -> bytes:
         return row(
@@ -444,6 +444,7 @@ def place_rule() -> bytes:
     new_delhi = "4#New Delhi, Delhi, India#IN#IN07#17911#28.6#77.2#-2106102#77"
     brussels = "4#Brussels, Bruxelles-Capitale, Belgium#BE#BE11#5850#50.8333#4.33333#-1955538#900"
     late_lyon = LYON.replace("#58", "#900")
+    suede = "1#Suede#SW#SW##62#15#SW#12"
 
     def r(seq: int, locs: str) -> bytes:
         return row(
@@ -456,7 +457,7 @@ def place_rule() -> bytes:
 
     return lines(
         r(0, f"{a_person};{ankara}"),  # a name that is no place: the next town
-        r(1, f"{turkey};{a_person}"),  # no other town: no place, and never the country
+        r(1, f"{turkey};{a_person}"),  # no other town: the country, because it is named early
         r(2, a_state),  # a state's name is an area, not a point
         r(3, wrong_spot),  # the right town at the wrong spot: the right spot
         r(4, late_lyon),  # nothing else speaks for this town: no place
@@ -464,6 +465,9 @@ def place_rule() -> bytes:
         r(6, LYON),  # named early
         r(7, f"{delhi};{new_delhi}"),  # two names at one character: the longer one
         r(8, brussels),  # a seat of government
+        r(9, f"{late_lyon};{TEXAS}"),  # nothing speaks for the town, but the state is named early
+        r(10, FRANCE),  # nothing speaks for this country either: no place
+        r(11, f"{suede};{late_lyon}"),  # a leather that GDELT takes for Sweden: no place
     )
 
 

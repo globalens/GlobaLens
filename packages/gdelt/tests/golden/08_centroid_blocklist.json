@@ -206,7 +206,7 @@
           "lat": 38.5111,
           "lon": -96.8005,
           "feature_id": "KS",
-          "offset": 700
+          "offset": 200
         }
       ],
       "primary": {
@@ -217,7 +217,7 @@
         "lat": null,
         "lon": null,
         "feature_id": "KS",
-        "offset": 700,
+        "offset": 200,
         "demoted": false,
         "is_point": false
       }
