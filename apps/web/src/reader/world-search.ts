@@ -30,7 +30,7 @@ export function groupWorldHits(rows: readonly WorldHit[]) {
 export async function searchWorld(index:SearchIndex, topic:string):Promise<{hits:WorldHit[]; more:boolean}> {
   const ids = await index.find(topic);
   for (let at = 0; at < ids.length; at += WORLD_ROWS) {
-    const found = await index.read(ids.slice(at,at + WORLD_ROWS));
+    const found = await index.read(ids.slice(at,at + WORLD_ROWS),topic);
     // Titles that no list shows are left out. There can be twelve in a row of those.
     if (found.length) return {more:at + WORLD_ROWS < ids.length, hits:found.flatMap(({reports,point,area}) => reports.map(row =>
       ({...row,...(point && {place:placeOf(point)}),...(area?.name && {area:area.name})})))};

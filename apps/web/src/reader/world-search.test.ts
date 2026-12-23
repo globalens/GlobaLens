@@ -17,7 +17,7 @@ const rows = [row("Synthetic market opens",kyiv,report(40),report(39,"daily.exam
 
 /** The index as the job writes it, two headlines to a file and four parts. */
 function index(headlines:Row[] = rows, terms:Record<string,number[]> = {market:[3,2,0],opens:[0],harbour:[1],synthetic:[2,0,1]}) {
-  const files:Record<string,unknown> = {"places.json":{v:2,chunk:2,parts:4,squares:[140 * 360 + 210,2,130 * 360 + 80,1],
+  const files:Record<string,unknown> = {"places.json":{v:3,chunk:2,parts:4,squares:[140 * 360 + 210,2,130 * 360 + 80,1],
     areas:[[1,"UP",1,"Ukraine"]]}};
   for (let part = 0; part < 4; part++) files[`terms-${part}.json`] = Object.fromEntries(Object.entries(terms).filter(([word]) => bucket(word,4) === part));
   for (let i = 0; i < headlines.length; i += 2) files[`rows-${i / 2}.json`] = headlines.slice(i,i + 2);
@@ -62,7 +62,7 @@ test("one lookup answers for a ring, a country and the world", async () => {
 test("a long list comes in pages, each from a few files", async () => {
   const many = Array.from({length:120},(_,i) => row(`Synthetic item ${i} ${String.fromCharCode(97 + i % 26)}${i}`,kyiv,report(1000 - i)));
   const {found,fetcher,files} = index(many,{synthetic:many.map((_,i) => i)});
-  files["places.json"] = {v:2,chunk:2,parts:4,squares:[140 * 360 + 210,120],areas:[]};
+  files["places.json"] = {v:3,chunk:2,parts:4,squares:[140 * 360 + 210,120],areas:[]};
   const query = new TopicQuery(found,"synthetic",createLensCap(30.5,50.4,0.1),undefined,null);
   const first = await query.next(signal);
   expect(first).toMatchObject({more:true});
@@ -81,6 +81,19 @@ test("titles that no list shows are not an answer", async () => {
 test.each([[60,1,900,"weekly.example","javascript:alert(1)"],[Number.MAX_SAFE_INTEGER,1,900,"weekly.example",null],
   [60,1,900,"weekly.example",null,["","model",false]]])("an unusable report is refused: %j", async (...broken) => {
   await expect(searchWorld(index([row("Synthetic market opens",kyiv,broken)],{market:[0]}).found,"market")).rejects.toThrow("Invalid search result");
+});
+
+test("the parts of one typed word stand side by side, in the world and in a ring", async () => {
+  // The index offers both, because both have the pair "9 11" or the letters somewhere.
+  const {found,files} = index([row("Court hears 9/11 case",kyiv,report(40)),row("Score 9 to 3, then 11",kyiv,report(30)),
+    row("北海道の大雪",kyiv,report(20)),row("海道から北海へ",kyiv,report(10))],
+  {"9 11":[0,1],北海:[2,3],海道:[2,3]});
+  files["places.json"] = {v:3,chunk:2,parts:4,squares:[140 * 360 + 210,4],areas:[]};
+  const ring = async (topic:string) => (await new TopicQuery(found,topic,createLensCap(30.5,50.4,0.1),undefined,null).next(signal)).rows.map(row => row.title);
+  expect(titles(await searchWorld(found,"9/11"))).toEqual(["Court hears 9/11 case"]);
+  expect(await ring("9/11")).toEqual(["Court hears 9/11 case"]);
+  expect(titles(await searchWorld(found,"北海道"))).toEqual(["北海道の大雪"]);
+  expect(await ring("北海道")).toEqual(["北海道の大雪"]);
 });
 
 test("an English line is found and stays with its report", async () => {

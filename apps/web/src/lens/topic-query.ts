@@ -60,7 +60,7 @@ export class TopicQuery {
     // One read is a page. Reading goes on only while nothing is found: by language, or beside the ring.
     for (let read = 0; this.#at < this.#ids.length && (read === 0 || (this.#hits.size <= this.#visible && read < PATIENCE)); read++) {
       const batch = this.#batch(this.#ids);
-      const found = await this.#index.read(batch);
+      const found = await this.#index.read(batch, this.#topic);
       signal.throwIfAborted();
       this.#at += batch.length;
       if (this.#area) {
