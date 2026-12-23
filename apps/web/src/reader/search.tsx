@@ -5,7 +5,7 @@ import {useGlobeStage} from "../globe/provider";
 import {destinationOf} from "../globe/picked-place";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Regions, type Towns} from "../globe/places";
+import {enterGoesTo, nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Regions, type Towns} from "../globe/places";
 import {allPlaceNames, placeNames, placeRegions, placeTowns} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
@@ -52,7 +52,7 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
   const places = useMemo(() => searchPlaces(text,names,towns,regions), [text,names,towns,regions]);
   // Enter never uses a guess. It waits for the other places, one of which may be what was typed.
   const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text,regions) : null, [places,text,names,regions,settled]);
-  const destination = places[0]?.exact ? places[0] : null;
+  const destination = enterGoesTo(places);
   function choosePlace(place: Place) {
     goToPlace(place.longitude,place.latitude,destinationOf(place)); done();
   }
@@ -79,23 +79,24 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
     if (peeking) setDetent("half");
     done();
   }
-  /** Enter goes to a place only when the text is a whole name of it. Other words search the headlines. */
+  /** Enter does what the box says, which can be before every list is there to say it. */
   async function submit() {
     if (!text) return;
     // "kiev" and Enter can arrive before the other spellings do. The choices below work meanwhile.
     setWaiting(text);
     const late = new Promise<null>(resolve => window.setTimeout(resolve,ENTER_WAIT_MS,null));
     const inTime = <T,>(file: Promise<T> | null) => Promise.race([file?.catch(() => null) ?? null,late]);
-    const known = await inTime(placeNames(text)) ?? names;
-    let [first] = searchPlaces(text,known);
-    // A city comes before a town or a state of the same name, so only other words wait for those.
-    if (!first?.exact) {
-      const [all, states, every] = await Promise.all([inTime(placeTowns()), inTime(placeRegions()), inTime(allPlaceNames(text))]);
-      [first] = searchPlaces(text,every ?? known,all ?? towns,states ?? regions);
+    // The states' list also knows which words are a direction, such as 东方, and no place.
+    const [known, states] = await Promise.all([inTime(placeNames(text)), inTime(placeRegions())]);
+    let place = enterGoesTo(searchPlaces(text,known ?? names,towns,states ?? regions));
+    // A country or a city comes before every town of its name, so only other words wait for the towns.
+    if (!place || place.radiusKm) {
+      const [all, every] = await Promise.all([inTime(placeTowns()), inTime(allPlaceNames(text))]);
+      place = enterGoesTo(searchPlaces(text,every ?? known ?? names,all ?? towns,states ?? regions));
     }
     if (latest.current !== text) return;
     setWaiting(null);
-    if (first?.exact) choosePlace(first);
+    if (place) choosePlace(place);
     else findTopic();
   }
   function moveFocus(event: KeyboardEvent<HTMLFormElement>) {

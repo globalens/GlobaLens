@@ -112,7 +112,7 @@ test("words that nothing here has bring the whole world's headlines, said once, 
 
 test("words that the whole day lacks say so and offer another word", async ({ page }) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
-  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” in this day’s news.");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” on this day’s map.");
   // The whole day was searched, so nothing older can be left.
   await expect(list(page).getByRole("button", { name: "Show more headlines" })).toHaveCount(0);
   await expect(list(page).getByRole("button", { name: /^Show all news/ })).toBeAttached();
@@ -124,6 +124,34 @@ test("words that the whole day lacks say so and offer another word", async ({ pa
   await expect(field).toHaveValue("war");
 });
 
+/** A day with 100 headlines near 20° N 30° E, each in a file of its own, that the index files under "dispatch". */
+async function longDay(page: Page, title: (i: number) => string) {
+  await page.route("**/reader-search/v3/*/places.json", route => route.fulfill({ json: { v: 3, chunk: 1, parts: 1, squares: [110 * 360 + 210, 100], areas: [] } }));
+  await page.route("**/reader-search/v3/*/terms-0.json", route => route.fulfill({ json: { dispatch: Array.from({ length: 100 }, (_, i) => i) } }));
+  await page.route("**/reader-search/v3/*/rows-*.json", route => {
+    const i = Number(/rows-(\d+)/.exec(route.request().url())?.[1]);
+    return route.fulfill({ json: [[title(i), 28, "hash" + i, [26534, 15505, 11368], [[1000 - i, i, 29_000_000, "daily.example", null]]]] });
+  });
+}
+
+test("a list that stopped early says that not all was searched, and that the newest are shown", async ({ page }) => {
+  await longDay(page, i => `Synthetic dispatch ${"abcdefghij"[i % 10]}${"klmnopqrst"[Math.floor(i / 10)]} arrives`);
+  await page.goto("/?ll=20,30&q=dispatch&lang=en");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here so far. Not all of them were searched. These come from the whole world. The newest ones are shown. They are in all languages.");
+  await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("listitem")).toHaveCount(12);
+});
+
+test("a day that was searched in part does not say that it lacks the words", async ({ page }) => {
+  await longDay(page, () => "Synthetic report without the word");
+  await page.goto("/?ll=20,30&q=dispatch");
+  await expect(list(page).getByRole("status")).toHaveText("The newest headlines on this day’s map have no “dispatch”. The older ones were not searched.");
+});
+
+test("one hour of an empty area says that the worldwide headlines are of the whole day", async ({ page }) => {
+  await page.goto("/?ll=-35,140&q=dispatch&at=2026-11-30T00&span=1");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here at this time, so these come from the whole world and the whole day.");
+});
+
 test("with a language chosen, the page says that the worldwide headlines are in all of them", async ({ page }) => {
   await page.goto("/?ll=-35,140&q=dispatch&lang=en");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here, so these come from the whole world. They are in all languages.");
@@ -131,17 +159,17 @@ test("with a language chosen, the page says that the worldwide headlines are in 
 
 test("a misspelled place without headlines is offered again on the empty page", async ({ page }) => {
   await page.goto("/?ll=20,30&q=Johanesburg");
-  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “Johanesburg” in this day’s news.");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “Johanesburg” on this day’s map.");
   await list(page).getByRole("button", { name: "Did you mean Johannesburg, South Africa?" }).press("Enter");
   await expect.poll(() => at(page).get("ll")).toMatch(/^-26\./);
   expect(at(page).has("q")).toBe(false);
 });
 
 test("a worldwide search that fails says so and can be tried again", async ({ page }) => {
-  await page.route("**/reader-search/v2/*/terms-*.json", route => route.abort());
+  await page.route("**/reader-search/v3/*/terms-*.json", route => route.abort());
   await page.goto("/?ll=-35,140&q=dispatch");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here. Worldwide search could not load.");
-  await page.unroute("**/reader-search/v2/*/terms-*.json");
+  await page.unroute("**/reader-search/v3/*/terms-*.json");
   await list(page).getByRole("button", { name: "Search worldwide" }).press("Enter");
   // The button is gone, and the keyboard goes on at the first thing that it brought.
   await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("link").first()).toBeFocused();
@@ -155,7 +183,7 @@ test("a headline that names only a country is found in the world and has no map 
 });
 
 test("without the index, the ring still finds its headlines", async ({ page }) => {
-  await page.route("**/reader-search/v2/*/*.json", route => route.abort());
+  await page.route("**/reader-search/v3/*/*.json", route => route.abort());
   await page.goto("/?ll=20,30&q=dispatch");
   await expect(list(page).getByRole("link", { name: "Synthetic city dispatch" })).toBeVisible();
   await expect(list(page).getByRole("list", { name: "Worldwide headlines" })).toHaveCount(0);

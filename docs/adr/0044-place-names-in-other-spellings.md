@@ -84,4 +84,16 @@ A reader can type "Kiev", "Deutschland", "東京" or "Key West". A place outside
 
 **A search for words.** When no headline in the ring has the words, the list goes on to the whole day's headlines by itself. It does so for a search that was entered, pressed or opened from a link, and never while someone types. The words stay in the browser, as before; the page reads the index files they fall in.
 
-The index holds every headline that the site shows, also those that name only a state or a country; such a row says what it names and has no map button. Beside each headline stands a coarse cell of the map, so one lookup answers for the ring, for a country or state, and for the world, over the whole day. One rule decides whether a headline has the words, in Python and in TypeScript, and both are tested with the same cases (`tests/fixtures/search-words.json`): writing with spaces is cut into words, writing without spaces into single letters and pairs (Thai into threes), and whoever types no accents finds the words with and without them. When the whole day has none, the page says "Found no headlines with …", because reports without any place are not on the site and are not searched.
+The index holds every headline that the site shows, also those that name only a state or a country; such a row says what it names and has no map button. Beside each headline stands a coarse cell of the map, so one lookup answers for the ring, for a country or state, and for the world, over the whole day. One rule decides whether a headline has the words, in Python and in TypeScript, and both are tested with the same cases (`tests/fixtures/search-words.json`): writing with spaces is cut into words, writing without spaces into single letters and pairs (Thai into threes), and whoever types no accents finds the words with and without them.
+
+**What changed on 23 December 2026.**
+
+- Korean is cut like Chinese, because it writes "at" and "of" onto the word. The Turkish İ and ı count as i. The index is version 3.
+- The parts of one typed word stand side by side in the headline: "9/11", "A.I.", 北海道. The index files two short neighbours together, and the whole rule is asked again when a row is read.
+- One function decides what Enter will do. The sentence in the box and the key both ask it.
+- "Vitória" goes to Brazil's city, and ten more names that are everyday words search the headlines.
+- When the whole day has none, the page speaks of "this day's map", because reports whose place nothing supports are not on it and are not searched.
+- A search stops after 72 files, which only a rare language or a very common word reaches. The page then says that not everything was searched.
+- One story from a chain of radio stations is one row of the worldwide list. A station is recognised by its web address and its frequency.
+- Every row with a place has its light and its "Show on map", also when the map has not loaded its hour. The index knows the place, and the light and the button open that hour.
+- GDELT puts a whole city at one point, where the map writes the city's name. While a topic is chosen, the name of a lit town stands below its light, or above it. We also drew the lights over the names, which made both hard to read. Where lights stand close together, a name can give way entirely.

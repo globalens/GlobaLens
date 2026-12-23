@@ -1,11 +1,10 @@
 import {useEffect,useState} from "react";
 import {headlineLanguage,langByIndex,type OutletCopies} from "@globalens/ui";
-import type {WorldHit} from "./world-search";
+import type {World,WorldHit} from "./world-search";
 
-interface Groups { groups: readonly (readonly WorldHit[])[]; /** There are older ones too. */ more: boolean }
-type Found = Groups | "failed";
+type Found = World | "failed";
 // The day's index never changes, so a ring that moves on over an empty sea asks for nothing twice.
-let last: {root:string; topic:string; found:Groups} | null = null;
+let last: {root:string; topic:string; found:World} | null = null;
 
 /** The whole world's headlines with these words, for a list that found none in its ring. Null while
  * they load, or without a `root`. */
@@ -15,12 +14,11 @@ export function useWorld(root: string | null, topic: string, attempt: number): F
   useEffect(() => {
     if (!root || known) return;
     const abort = new AbortController();
-    Promise.all([import("./world-search"),import("./search-index")]).then(async ([{searchWorld,groupWorldHits},{searchIndex}]) => {
-      const {hits,more} = await searchWorld(searchIndex(root),topic);
-      const groups = {groups:groupWorldHits(hits),more};
+    Promise.all([import("./world-search"),import("./search-index")]).then(async ([{searchWorld},{searchIndex}]) => {
+      const world = await searchWorld(searchIndex(root),topic);
       if (abort.signal.aborted) return;
-      last = {root,topic,found:groups};
-      setFound({root,topic,attempt,result:groups});
+      last = {root,topic,found:world};
+      setFound({root,topic,attempt,result:world});
     }).catch(() => {if (!abort.signal.aborted) setFound({root,topic,attempt,result:"failed"});});
     return () => abort.abort();
   },[root,topic,attempt,known]);

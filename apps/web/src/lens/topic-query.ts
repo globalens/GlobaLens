@@ -1,6 +1,6 @@
 import type {LensCap} from "@globalens/lens/cap";
 import {selectPointRows} from "@globalens/lens/selection";
-import {inArea, nearRing, vectorsOf, type SearchIndex} from "../reader/search-index";
+import {inArea, nearRing, placeOf, vectorsOf, type SearchIndex} from "../reader/search-index";
 import type {AreaCode} from "./areas";
 import {localityForCap, placeNames} from "./locality";
 import type {LensPage} from "./query";
@@ -9,8 +9,9 @@ import {StoryGroups} from "./story-groups";
 const PAGE = 50;
 /** Files read at once, about 8 kB each. The headlines of one place share them. */
 const FILES = 24;
-/** After this many reads without a match, the list waits for a press. */
-const PATIENCE = 12;
+/** After this many reads without a match the list says so, and waits for a press. The index does not know
+ * the languages, so a rare one would otherwise read every file of a common word. */
+const PATIENCE = 3;
 
 /** The headlines of a ring or an area with some words, from the index of the whole day. The same rows
  * as LensQuery, without reading an hour of titles for each few that match. */
@@ -60,7 +61,7 @@ export class TopicQuery {
     // One read is a page. Reading goes on only while nothing is found: by language, or beside the ring.
     for (let read = 0; this.#at < this.#ids.length && (read === 0 || (this.#hits.size <= this.#visible && read < PATIENCE)); read++) {
       const batch = this.#batch(this.#ids);
-      const found = await this.#index.read(batch);
+      const found = await this.#index.read(batch, this.#topic);
       signal.throwIfAborted();
       this.#at += batch.length;
       if (this.#area) {
@@ -76,7 +77,8 @@ export class TopicQuery {
       near.forEach(({reports}, i) => {
         if (!bands[i]) return;
         const chord = Math.hypot(...this.#cap.center.map((value, axis) => (vectors[3 * i + axis] as number) - value));
-        for (const row of reports) this.#hits.add(row, (bands[i] as number) - 1, Math.round(2 * 6371 * Math.asin(Math.min(1, chord / 2))));
+        const place = placeOf(near[i]?.point as [number, number, number]);
+        for (const row of reports) this.#hits.add({...row, place}, (bands[i] as number) - 1, Math.round(2 * 6371 * Math.asin(Math.min(1, chord / 2))));
       });
     }
     if (!this.#area && this.#hits.size && this.#locality === undefined) {

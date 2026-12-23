@@ -27,7 +27,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   // "patch" occurs within the displayed word "dispatch" only.
   await field.fill("patch");
   await field.press("Enter");
-  await expect(page.getByText("Found no headlines with “patch” in this day’s news.")).toBeAttached();
+  await expect(page.getByText("Found no headlines with “patch” on this day’s map.")).toBeAttached();
   await expect(card).toHaveCount(0);
   await expect.poll(centrePixels).toBe(0);
   await globe.hover();
@@ -40,6 +40,35 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   await expect.poll(centrePixels).toBeGreaterThan(0);
   await globe.click();
   await expect(card.getByRole("link")).toBeAttached();
+});
+
+test("a listed headline whose hour is not loaded has its light and its button, which open that hour", async ({page}) => {
+  // The index names reports that the loaded hours do not hold.
+  await page.route("**/reader-search/v3/*/rows-*.json", async route => {
+    const response = await route.fetch();
+    const rows = await response.json() as [string, number, string, unknown, [number, number, ...unknown[]][]][];
+    for (const [,,,, reports] of rows) for (const report of reports) report[1] += 1_000_000;
+    await route.fulfill({response, json:rows});
+  });
+  const start = "/?ll=20,30&z=4&q=dispatch";
+  await page.goto(start);
+  const list = page.getByRole("region", {name:"Headlines from this area"});
+  const pin = list.getByRole("button", {name:/Show on map/}).first();
+  await expect(pin).toBeAttached();
+  const globe = page.getByRole("region", {name:"Interactive globe"});
+  const box = await globe.boundingBox();
+  if (!box) throw new Error("Missing globe bounds");
+  await expect.poll(() => warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2)).toBeGreaterThan(60);
+  const story = () => new URL(page.url()).searchParams;
+  for (const press of [() => pin.click(), () => globe.click()]) {
+    await press();
+    await expect.poll(() => story().get("story")).toMatch(/^\d+\.1\d{6}$/);
+    expect(story().get("at")).toBe("2026-11-30T00");
+    await page.goBack();
+    await expect.poll(() => story().get("q")).toBe("dispatch");
+    await expect(pin).toBeAttached();
+    await expect.poll(() => warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2)).toBeGreaterThan(60);
+  }
 });
 
 test("failed title loads have no topic marks, and retry and language changes update the visible point", async ({page}) => {

@@ -58,9 +58,26 @@ export function headlineCore(row: Published): string {
   return headlineParts(row).join(" – ");
 }
 
+const frequency = /(?<![\d.])(?:8[7-9]|9\d|10[0-8])\.\d(?!\d)/;
+/** Whether a part behind a headline is a radio or television station's own name: its call sign, or its
+ * name with the frequency, as its address spells it. "97.9 WRMF" on wrmf.com, "WARM 106.9" on warm1069.com. */
+function isStation(part: string, sites: readonly Site[]): boolean {
+  if (headlineWords(part).length > 6) return false;
+  const names = /\p{N}/u.test(part) ? [compact(part), compact(part.replace(frequency,""))] : [];
+  return sites.some(({labels}) => names.some(name => labels.includes(name)) ||
+    (part.match(/\b[KW][A-Z]{2,3}\b/g) ?? []).some(sign => labels.includes(sign.toLowerCase())));
+}
+
 function headlineParts(row: Published): string[] {
   const kept = row.title.trim().slice(0,768).split(divider).filter(Boolean);
   const sites = kept.length < 2 ? [] : sitesOf(row);
+  // One radio chain gives its story to fifty stations. Behind a station's name comes only its slogan,
+  // and before it at most its frequency.
+  const station = kept.findIndex((part,i) => i > 0 && isStation(part,sites));
+  if (station > 0) {
+    kept.length = station;
+    while (kept.length > 1 && frequency.test(kept.at(-1) as string)) kept.pop();
+  }
   while (kept.length > 1 && pagePart(kept.at(-1) as string, sites)) kept.pop();
   while (kept.length > 1 && pagePart(kept[0] as string, sites)) kept.shift();
   return kept;

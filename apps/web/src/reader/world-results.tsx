@@ -7,11 +7,11 @@ import {NEAR_KM,nearestCity} from "../globe/places";
 import {storyCollectionHour} from "./edition";
 import type {WorldSearchReturn} from "./world-history";
 import {searchIndex} from "./search-index";
-import {groupWorldHits,searchWorld,type WorldHit} from "./world-search";
+import {searchWorld,type World,type WorldHit} from "./world-search";
 import styles from "./tools.module.css";
 
 // Keep only the list the reader last left. Older entries can replay the same immutable index.
-let lastExplored:{root:string;query:string;groups:WorldHit[][];more:boolean} | null = null;
+let lastExplored:{root:string;query:string;world:World} | null = null;
 const story = (row:WorldHit) => row.iv + "." + row.key;
 
 function WorldResult({row, focus, replay}: {
@@ -40,35 +40,34 @@ function WorldResult({row, focus, replay}: {
 export function WorldResults({root,query,input,position,done}:{
   root:string;query:string;input:string;position:WorldSearchReturn | null;done:()=>void;
 }) {
-  const [groups,setGroups] = useState<WorldHit[][] | null>(null);
-  const [more,setMore] = useState(false);
+  const [world,setWorld] = useState<World | null>(null);
   const [failed,setFailed] = useState(false);
   const selected = useRef<HTMLButtonElement>(null);
   const {goToPlace} = useGlobeStage();
   useEffect(() => {
     if (position && lastExplored?.root === root && lastExplored.query === query) {
-      setGroups(lastExplored.groups); setMore(lastExplored.more);
+      setWorld(lastExplored.world);
       return;
     }
     const abort = new AbortController();
-    setGroups(null); setFailed(false);
+    setWorld(null); setFailed(false);
     searchWorld(searchIndex(root),query)
-      .then(({hits,more}) => {if (!abort.signal.aborted) {setGroups(groupWorldHits(hits)); setMore(more);}})
+      .then(found => {if (!abort.signal.aborted) setWorld(found);})
       .catch(() => {if (!abort.signal.aborted) setFailed(true);});
     return () => abort.abort();
   },[root,query,position]);
   useEffect(() => {
     const button = selected.current;
     const dialog = button?.closest("dialog");
-    if (!groups || !position || !button || !dialog) return;
+    if (!world || !position || !button || !dialog) return;
     button.focus({preventScroll:true});
     dialog.scrollTop = position.top;
-  },[groups,position]);
-  if (failed || !groups?.length) return <p role="status">{failed ? copy.worldError : groups
-    ? interpolate<ReactNode>(copy.worldEmpty,{topic:<bdi key="topic">{query}</bdi>}) : copy.searching}</p>;
-  const results = groups;
+  },[world,position]);
+  if (failed || !world?.groups.length) return <p role="status">{failed ? copy.worldError : world
+    ? interpolate<ReactNode>(world.more ? copy.worldEmptyYet : copy.worldEmpty,{topic:<bdi key="topic">{query}</bdi>}) : copy.searching}</p>;
+  const results = world;
   function replay(row:WorldHit, place:NonNullable<WorldHit["place"]>, button:HTMLButtonElement) {
-    lastExplored = {root,query,groups:results,more};
+    lastExplored = {root,query,world:results};
     const edition = root.split("/").at(-2) ?? "";
     const dialog = button.closest("dialog");
     const open = [...(dialog?.querySelectorAll("details[open][data-world-group]") ?? [])]
@@ -80,7 +79,7 @@ export function WorldResults({root,query,input,position,done}:{
   function headline(row:WorldHit) {
     return <WorldResult row={row} replay={replay} focus={story(row) === position?.story ? selected : null}/>;
   }
-  return <>{more && <p>{copy.worldNewest}</p>}<ul className={styles.world}>{results.map(([lead,...copies]) => {
+  return <>{results.more && <p>{copy.worldNewest}</p>}<ul className={styles.world}>{results.groups.map(([lead,...copies]) => {
     if (!lead) return null;
     const id = story(lead);
     return <li key={id}>{headline(lead)}

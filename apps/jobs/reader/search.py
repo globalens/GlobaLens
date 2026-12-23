@@ -34,7 +34,7 @@ from worker.dataplane import is_content_key
 from worker.manifest import Points, TitleIndex, read_hour_manifest, read_now, read_pass_manifest
 from worker.manifest import read_title_index as parse_title_index
 
-VERSION = 2
+VERSION = 3
 CHUNK = 64
 PARTS = 1024
 AREA_NAMES = Path(__file__).with_name("area-names.json")
@@ -56,11 +56,13 @@ def _ranges(kept: str) -> str:
     return "".join(found)
 
 
-# These are written without spaces between words. Han and kana have thousands of letters, so two in
-# a row say enough. Thai, Lao, Burmese and Khmer have few, so there it takes three.
+# These are written without spaces between words, or, as Korean, with "at" and "of" joined to the
+# word. Han, kana and Hangul have thousands of letters, so two in a row say enough. Thai, Lao,
+# Burmese and Khmer have few, so there it takes three.
 _HAN = (
     r"\u3005\u3007\u3041-\u3096\u3099-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
     r"\U00020000-\U0003ffff"
+    r"\u1100-\u115e\u1161-\u11ff\ua960-\ua97c\uac00-\ud7a3\ud7b0-\ud7fb"
 )
 _THAI = r"\u0e01-\u0e4e\u0e81-\u0ece\u1000-\u103f\u1050-\u109f\u1780-\u17d3"
 _WORDS = re.compile(rf"([{_HAN}]+)|([{_THAI}]+)|((?:(?![{_HAN}{_THAI}])[{_ranges('LMN')}])+)")
@@ -69,8 +71,10 @@ _WORDS = re.compile(rf"([{_HAN}]+)|([{_THAI}]+)|((?:(?![{_HAN}{_THAI}])[{_ranges
 _OPTIONAL = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff\u0590-\u06ff\u0300-\u036f]+")
 _LATIN = re.compile(r"[a-z\u00df-\u024f\u1e00-\u1eff][\u0300-\u036f]*")
 _SAME = str.maketrans({"ς": "σ", "ё": "е", "ک": "ك", "ی": "ي", "ى": "ي", "ہ": "ه", "\u0640": None})
+# Turkish writes "İklim" and "ılık", and elsewhere the same letters are I and i. All four are one.
+_DOTTED = re.compile("İ|ı|[Ii]\u0307")
 _LETTERS = str.maketrans(
-    {"ł": "l", "ø": "o", "đ": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "ð": "d", "þ": "th"}
+    {"ł": "l", "ø": "o", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe", "ð": "d", "þ": "th"}
 )
 
 
@@ -91,15 +95,24 @@ def _bare(word: str) -> str:
 
 
 def headline_words(text: str) -> set[str]:
-    """Everything one headline can be found by.
+    """Everything one line, a title or its gloss, can be found by.
 
     A word with accents is there twice, as written and without them: whoever types none finds both.
-    Writing without spaces is there by its single letters, its pairs and, in Thai, its threes."""
-    lowered = unicodedata.normalize("NFKC", text).lower()
+    Writing without spaces is there by its single letters, its pairs and, in Thai, its threes. Two
+    neighbours of a letter or two are there together as well, for "A.I.", "9/11" and "1-1"."""
+    lowered = unicodedata.normalize("NFKC", _DOTTED.sub("i", text)).lower()
     found: set[str] = set()
+    before: tuple[str, str] | None = None
     for han, thai, word in _WORDS.findall(_OPTIONAL.sub(_optional, lowered).translate(_SAME)):
+        short = None
         if word:
-            found.update((word, _bare(word)))
+            spellings = (word, _bare(word))
+            found.update(spellings)
+            if len(word) <= 2:
+                short = spellings
+                if before:
+                    found.update(f"{a} {b}" for a, b in zip(before, short, strict=True))
+        before = short
         run = han or thai
         for length in range(1, 3 if han else 4):
             found.update(run[i : i + length] for i in range(len(run) - length + 1))
@@ -249,7 +262,7 @@ def build_search(source: Path, destination: Path) -> Path:
     terms: dict[int, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
     newest_first = sorted(enumerate(ordered), key=lambda item: item[1].newest, reverse=True)
     for number, row in newest_first:
-        for word in sorted(headline_words("\n".join((row.title, *sorted(row.glosses))))):
+        for word in sorted(set[str]().union(*map(headline_words, (row.title, *row.glosses)))):
             terms[bucket(word)][word].append(number)
     for part in range(PARTS):
         _write(target / f"terms-{part}.json", terms.get(part, {}))

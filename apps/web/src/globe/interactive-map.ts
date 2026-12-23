@@ -15,8 +15,8 @@ import { createPinLabel } from "./pin-label";
 import { nearbyCity, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
 import { dismissListPlace } from "../reader/world-history";
-import { coordinatesAt } from "./news-point";
-import { findStoryPoint, storyId, type StoryPoint, type StoryId } from "./story-point";
+import { coordinatesAt, type Coordinates } from "./news-point";
+import { findStoryPoint, storyId, type ListedStory, type StoryPoint, type StoryId, type UnloadedStory } from "./story-point";
 import styles from "./stage.module.css";
 import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
@@ -58,6 +58,8 @@ interface Options {
   onPlace(name: string | null): void;
   onPreview(point: StoryPoint | null, pinned: boolean): void;
   onPick(id: StoryId | null): void;
+  /** A click on the light of a listed headline whose hour is not loaded. */
+  onUnloaded(story: UnloadedStory): void;
   onExplore(): void;
   onCamera(sample: CameraSample, phase: CameraPhase): void;
   /** Where a flight will land, sent as it departs so the newspaper can load on the way. */
@@ -72,7 +74,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onExplore, toggleTiming }: Options) {
+export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onUnloaded, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -135,7 +137,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   let washes: ReturnType<typeof createWashes> | undefined;
   let lights: ReturnType<typeof createLights> | undefined;
   const empty = [] as const;
-  let topicRows: readonly StoryId[] | null = null;
+  let topicRows: readonly ListedStory[] | null = null;
   let topicPoints: ReturnType<typeof createTopicPoints> | undefined;
   let language: number | null = initial.language;
   let lastLanguage: number | null | undefined;
@@ -162,6 +164,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   /** Names come and go with the zoom and the tiles, so this follows every rest of the map. */
   function labelPin() {
     if (!loaded) return;
+    topicPoints?.arrange();
     if (!marker) { pinLabel.hide(); return; }
     const {lng, lat} = marker.getLngLat();
     pinLabel.show(lng, lat);
@@ -175,9 +178,10 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     viewport.dataset.pinCard = y >= viewport.clientHeight * 0.4 ? "above" : "below";
   }
 
-  function highlight(point: StoryPoint | null) {
-    if (!point) { marker?.remove(); marker = null; labelPin(); return; }
-    const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+  const placeOf = (point: StoryPoint | null) => point && coordinatesAt(vectorsFor(point.entry), point.row);
+  function highlight(place: Coordinates | null) {
+    if (!place) { marker?.remove(); marker = null; labelPin(); return; }
+    const {longitude, latitude} = place;
     if (!marker) {
       const element = document.createElement("div");
       element.className = styles.marker ?? "";
@@ -191,7 +195,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     if (pinned === pin && point?.entry === preview?.entry && point?.row === preview?.row) return;
     pinned = pin;
     preview = point;
-    highlight(point);
+    highlight(placeOf(point));
     placePinnedCard();
     onPreview(point, pin);
     if (pin || !point) onPick(point ? storyId(point) : null);
@@ -212,10 +216,11 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     inspect(point, true);
   }
   /** What a click on the globe does: open the light found there, or go to that ground. */
-  function visit(ground: LngLat, point: StoryPoint | null | undefined, wait = false) {
+  function visit(ground: LngLat, light: StoryPoint | UnloadedStory | null | undefined, wait = false) {
     navigationStarted = true;
     onExplore();
-    if (point) { openPoint(point, wait); return; }
+    if (light && "place" in light) { onUnloaded(light); return; }
+    if (light) { openPoint(light, wait); return; }
     inspect(null, false);
     const radiusKm = flight?.announced ? flight.camera.radiusKm : sample().radiusKm;
     travel(() => { map.jumpTo({center:ground}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm, wait});
@@ -250,7 +255,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   }
 
 
-  function setTopicRows(rows: readonly StoryId[] | null) {
+  function setTopicRows(rows: readonly ListedStory[] | null) {
     const changedMode = (rows === null) !== (topicRows === null);
     if (rows === topicRows && loaded) return;
     topicRows = rows;
@@ -260,7 +265,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       drawLights(sample());
     }
     if (rows?.length && !topicPoints) topicPoints = createTopicPoints(map);
-    topicPoints?.update(entries, rows ?? empty);
+    topicPoints?.update(entries, rows);
     if (rows !== null && (!preview || !topicPoints?.find(storyId(preview)))) {
       inspect(null, false);
       highlight(null);
@@ -272,7 +277,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   }
 
   function findPoint(id: StoryId) {
-    return topicRows === null ? findStoryPoint(entries,id) : topicPoints?.find(id);
+    return topicRows === null || topicPoints?.find(id) ? findStoryPoint(entries,id) : null;
   }
 
   /** Look at a view without showing it: every change is undone before the next frame. */
@@ -642,9 +647,9 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     window.clearTimeout(hoverTimer);
     const {x,y} = event.point;
     hoverTimer = window.setTimeout(() => {
-      const point = pick(x,y,6) ?? null;
-      map.getCanvas().style.cursor = point ? "pointer" : "";
-      inspect(point, false);
+      const light = pick(x,y,6) ?? null;
+      map.getCanvas().style.cursor = light ? "pointer" : "";
+      inspect(light && !("place" in light) ? light : null, false);
     }, 110);
   });
   map.on("click", event => {
@@ -695,7 +700,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       return !!point;
     },
     highlightStory(id: StoryId | null) {
-      if (!pinned) highlight(id ? findPoint(id) ?? null : preview);
+      if (!pinned) highlight(id ? topicRows === null ? placeOf(findPoint(id)) : topicPoints?.find(id) ?? null : placeOf(preview));
     },
     dismiss(focusMap = true) {
       inspect(null, false);

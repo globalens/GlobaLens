@@ -5,7 +5,7 @@ import {boundedBody, readJson} from "../data/point-window-http";
 import type {AreaCode} from "../lens/areas";
 import {isTitleTemplate} from "../lens/display-title";
 import {isPageName} from "../lens/story-identity";
-import {searchWords} from "./topic";
+import {searchWords, topicMatcher} from "./topic";
 
 /** One title about one place: the reports that carry it, newest first. */
 export interface Found {
@@ -40,7 +40,7 @@ export function bucket(word: string, parts: number) {
 
 function readPlaces(value: unknown): Places {
   const {v, chunk, parts, squares, areas} = (value ?? {}) as Record<string, unknown>;
-  if (v !== 2 || !whole(chunk) || !chunk || !whole(parts) || !parts || !Array.isArray(squares) || squares.length % 2 ||
+  if (v !== 3 || !whole(chunk) || !chunk || !whole(parts) || !parts || !Array.isArray(squares) || squares.length % 2 ||
       !squares.every(n => whole(n)) || !Array.isArray(areas)) throw new Error("Invalid search places");
   const result: Places = {chunk, parts, starts:[0], squares:[], areas:[]};
   let next = 0;
@@ -131,14 +131,18 @@ export class SearchIndex {
     return (lists[0] ?? []).filter(id => others.every(ids => ids.has(id)));
   }
 
-  /** The headlines with these numbers, in the same order. Titles that the lists never show are left out. */
-  async read(ids: readonly number[]): Promise<Found[]> {
+  /** The headlines with these numbers, in the same order. The index knows which words a headline has, but
+   * not where they stand, so the whole rule for `topic` is asked here. Titles that the lists never show
+   * are left out too. */
+  async read(ids: readonly number[], topic: string): Promise<Found[]> {
+    const matches = topicMatcher(topic);
     const places = await this.places();
     const rows = await Promise.all(ids.map(async id => {
       const page = await this.#read("rows-" + Math.floor(id / places.chunk) + ".json");
       return readFound(Array.isArray(page) ? page[id % places.chunk] : null, places);
     }));
-    return rows.filter(({reports:[row]}) => row && !isTitleTemplate(row.title) && !isPageName(row));
+    return rows.filter(({reports}) => reports[0] && matches(reports[0].title, ...reports.map(({gloss}) => gloss?.text)) &&
+      !isTitleTemplate(reports[0].title) && !isPageName(reports[0]));
   }
 }
 

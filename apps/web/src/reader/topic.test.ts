@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {expect,test} from "vitest";
-import {headlineWords,searchWords,topicMatcher} from "./topic";
+import {searchWords,topicMatcher} from "./topic";
 
 const {cases} = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/search-words.json", import.meta.url), "utf8")) as
   {cases: {topic:string; asks:string[]; title:string; found:boolean}[]};
@@ -20,6 +20,7 @@ test("no topic takes every headline", () => {
   expect(topicMatcher("  ")("Rain on Friday")).toBe(true);
 });
 
-test("a headline is filed with and without its accents", () => {
-  expect([...headlineWords("Çalışma, 大雪")]).toEqual(["çalışma", "calisma", "大", "雪", "大雪"]);
+test("the parts of a word do not reach from the title into the English line", () => {
+  expect(topicMatcher("x-ray")("Doctor X", "Ray of hope")).toBe(false);
+  expect(topicMatcher("doctor hope")("Doctor X", "Ray of hope")).toBe(true);
 });

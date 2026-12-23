@@ -3,7 +3,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from worker.translation import Gloss
 
+from apps.jobs.reader import search
 from apps.jobs.reader.search import CHUNK, bucket, build_search, headline_words, square
 
 FIXTURE = Path(__file__).resolve().parents[2] / "web/e2e/fixtures/lens-feed"
@@ -51,6 +53,22 @@ def test_the_index_holds_the_headlines_of_towns_and_those_that_name_only_a_count
             assert ends[place] - places["areas"][place][2] <= number < ends[place]
 
 
+def test_a_headline_is_found_by_its_english_line_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    read_titles = search.shards.read_titles
+    line = Gloss("A quiet harbour", "fixture", rough=True)
+    monkeypatch.setattr(
+        search.shards,
+        "read_titles",
+        lambda data: [title._replace(gloss=line) for title in read_titles(data)],  # type: ignore[reportUnknownLambdaType]
+    )
+    directory = build_search(FIXTURE, tmp_path)
+    found = lookup(directory, "harbour")
+    assert "Synthetic city dispatch" in {row[0] for _, row in found}
+    assert len(found) == len(lookup(directory, "synthetic"))
+
+
 def test_a_word_lists_its_newest_headlines_first(tmp_path: Path):
     found = lookup(build_search(FIXTURE, tmp_path), "synthetic")
     newest = [max((r[0], r[1]) for r in row[4]) for _, row in found]
@@ -60,10 +78,14 @@ def test_a_word_lists_its_newest_headlines_first(tmp_path: Path):
 
 @pytest.mark.parametrize("case", json.loads(WORDS.read_text())["cases"], ids=lambda c: c["topic"])
 def test_a_headline_is_filed_under_the_words_that_find_it(case: dict[str, Any]):
-    # What a search asks for is topic.ts's half of the rule. Its words, as this side writes them:
-    asked = str(case["topic"])
+    # What a search asks for, and whether the parts of a word stand together, is topic.ts's half.
     title = headline_words(str(case["title"]))
-    assert (bool(case["asks"]) and set(case["asks"]) <= title) is case["found"], (asked, title)
+    filed = bool(case["asks"]) and set(case["asks"]) <= title
+    assert filed is (case["found"] or case.get("filed", False)), (case["topic"], title)
+
+
+def test_a_headline_is_filed_with_and_without_its_accents():
+    assert headline_words("Çalışma, 大雪") == {"çalişma", "calisma", "大", "雪", "大雪"}
 
 
 def test_squares():
