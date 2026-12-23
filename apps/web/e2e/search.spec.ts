@@ -138,10 +138,10 @@ test("a misspelled place without headlines is offered again on the empty page", 
 });
 
 test("a worldwide search that fails says so and can be tried again", async ({ page }) => {
-  await page.route("**/reader-search/v2/*/terms-*.json", route => route.abort());
+  await page.route("**/reader-search/v3/*/terms-*.json", route => route.abort());
   await page.goto("/?ll=-35,140&q=dispatch");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here. Worldwide search could not load.");
-  await page.unroute("**/reader-search/v2/*/terms-*.json");
+  await page.unroute("**/reader-search/v3/*/terms-*.json");
   await list(page).getByRole("button", { name: "Search worldwide" }).press("Enter");
   // The button is gone, and the keyboard goes on at the first thing that it brought.
   await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("link").first()).toBeFocused();
@@ -155,7 +155,7 @@ test("a headline that names only a country is found in the world and has no map 
 });
 
 test("without the index, the ring still finds its headlines", async ({ page }) => {
-  await page.route("**/reader-search/v2/*/*.json", route => route.abort());
+  await page.route("**/reader-search/v3/*/*.json", route => route.abort());
   await page.goto("/?ll=20,30&q=dispatch");
   await expect(list(page).getByRole("link", { name: "Synthetic city dispatch" })).toBeVisible();
   await expect(list(page).getByRole("list", { name: "Worldwide headlines" })).toHaveCount(0);

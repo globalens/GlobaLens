@@ -60,10 +60,14 @@ def test_a_word_lists_its_newest_headlines_first(tmp_path: Path):
 
 @pytest.mark.parametrize("case", json.loads(WORDS.read_text())["cases"], ids=lambda c: c["topic"])
 def test_a_headline_is_filed_under_the_words_that_find_it(case: dict[str, Any]):
-    # What a search asks for is topic.ts's half of the rule. Its words, as this side writes them:
-    asked = str(case["topic"])
+    # What a search asks for, and whether the parts of a word stand together, is topic.ts's half.
     title = headline_words(str(case["title"]))
-    assert (bool(case["asks"]) and set(case["asks"]) <= title) is case["found"], (asked, title)
+    filed = bool(case["asks"]) and set(case["asks"]) <= title
+    assert filed is (case["found"] or case.get("filed", False)), (case["topic"], title)
+
+
+def test_a_headline_is_filed_with_and_without_its_accents():
+    assert headline_words("Çalışma, 大雪") == {"çalişma", "calisma", "大", "雪", "大雪"}
 
 
 def test_squares():

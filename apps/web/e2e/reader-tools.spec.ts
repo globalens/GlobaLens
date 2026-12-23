@@ -72,7 +72,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   expect(new URL(destination).searchParams.get("at")).toBe(collectionHour);
   expect(new URL(destination).searchParams.get("span")).toBe("1");
   // The prior immutable list is already in this tab.
-  await page.route("**/reader-search/v2/*/terms-*.json",route => route.abort());
+  await page.route("**/reader-search/v3/*/terms-*.json",route => route.abort());
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBe("-35,140");
   await expect(pinned).toHaveCount(0);

@@ -4,7 +4,7 @@ import {TopicQuery} from "../lens/topic-query";
 import {bucket,SearchIndex} from "./search-index";
 import {groupWorldHits,searchWorld} from "./world-search";
 
-const root = "https://example.test/reader-search/v2/" + "0".repeat(32) + "/";
+const root = "https://example.test/reader-search/v3/" + "0".repeat(32) + "/";
 const signal = new AbortController().signal;
 type Row = [title:string, language:number, hash:string, place:number | number[], reports:unknown[][]];
 const point = (longitude:number, latitude:number) => createLensCap(longitude,latitude,0).center.map(n => Math.round(n * 32767));

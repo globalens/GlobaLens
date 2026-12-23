@@ -57,7 +57,7 @@ test("the phone peek names the saved view and keeps the way to the latest", asyn
 for (const lost of ["index","headlines"] as const) {
   test(`a saved view whose ${lost} were deleted says so and offers only the latest`, async ({page}) => {
     const link = await sharedLink(page);
-    const deleted = lost === "index" ? "**/data/reader-search/v2/*/now.json" : "**/data/live/**";
+    const deleted = lost === "index" ? "**/data/reader-search/v3/*/now.json" : "**/data/live/**";
     await page.route(deleted,route => route.fulfill({status:404,body:""}));
     await page.goto(link);
     await expect(panel(page).getByText("This saved view is no longer available.")).toBeVisible();
@@ -95,11 +95,11 @@ test("a saved view ends when its oldest hour is deleted, which the share box say
 
 test("a saved view that could not be reached can be tried again", async ({page}) => {
   const link = await sharedLink(page);
-  await page.route("**/data/reader-search/v2/*/now.json",route => route.abort());
+  await page.route("**/data/reader-search/v3/*/now.json",route => route.abort());
   await page.goto(link);
   await expect(panel(page).getByText("Couldn’t load this saved view.")).toBeVisible();
   await expect(latest(page)).toBeVisible();
-  await page.unroute("**/data/reader-search/v2/*/now.json");
+  await page.unroute("**/data/reader-search/v3/*/now.json");
   await panel(page).getByRole("button",{name:"Retry",exact:true}).click();
   await expect(headline(page)).toBeVisible();
 });

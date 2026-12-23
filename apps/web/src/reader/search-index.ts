@@ -40,7 +40,7 @@ export function bucket(word: string, parts: number) {
 
 function readPlaces(value: unknown): Places {
   const {v, chunk, parts, squares, areas} = (value ?? {}) as Record<string, unknown>;
-  if (v !== 2 || !whole(chunk) || !chunk || !whole(parts) || !parts || !Array.isArray(squares) || squares.length % 2 ||
+  if (v !== 3 || !whole(chunk) || !chunk || !whole(parts) || !parts || !Array.isArray(squares) || squares.length % 2 ||
       !squares.every(n => whole(n)) || !Array.isArray(areas)) throw new Error("Invalid search places");
   const result: Places = {chunk, parts, starts:[0], squares:[], areas:[]};
   let next = 0;

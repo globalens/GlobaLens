@@ -45,7 +45,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The word index of a day. An older one lacks the headlines without a town, so it is not used. */
-export const SEARCH_FOLDER = "reader-search/v2/";
+export const SEARCH_FOLDER = "reader-search/v3/";
 
 /** Read a parsed now.json, or null if it is not a version 1 document. */
 export function parseNow(value: unknown): NowDoc | null {
