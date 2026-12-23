@@ -26,7 +26,8 @@ export function objectKey(value: unknown, kind: keyof typeof FILE_TYPES): string
 /** The data plane answered that it no longer has this object. */
 export class ObjectGone extends Error {}
 
-export async function boundedBody(response: Response, limit: number): Promise<Uint8Array> {
+/** `heard` is called for each piece that arrives. */
+export async function boundedBody(response: Response, limit: number, heard?: () => void): Promise<Uint8Array> {
   if (response.status === 404 || response.status === 410) {
     await response.body?.cancel();
     throw new ObjectGone(`data plane returned HTTP ${response.status}`);
@@ -46,6 +47,7 @@ export async function boundedBody(response: Response, limit: number): Promise<Ui
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      heard?.();
       size += value.byteLength;
       if (size > limit) throw new Error("data-plane object exceeds its byte budget");
       chunks.push(value);

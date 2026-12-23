@@ -4,12 +4,14 @@ import {dayFetch} from "./day-limit";
 type Args = Parameters<typeof decodePointShard>;
 export type DecodeReply = {data:DecodedPointShard; vectors:Float32Array} | {error:true};
 
+export const loadDecoder = () => import("@globalens/lens/point-shard");
+
 export async function decodeLocally(...args:Args) {
-  const {decodePointShard} = await import("@globalens/lens/point-shard");
+  const {decodePointShard} = await loadDecoder();
   return decodePointShard(...args);
 }
 
-/** Only one shard is in flight in the bounded window reader. Keep its original bytes in
+/** The bounded window reader hands over one shard at a time. Keep its original bytes in
  * this thread until the worker replies, so a blocked or lost worker costs no second fetch.
  * Load the window with `fetcher`: the worker starts with the first request for a point file, and not
  * at all when there is none. */

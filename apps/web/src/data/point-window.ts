@@ -5,6 +5,7 @@ import { editionEnd, HOUR, latestEdition, type Edition } from "../reader/edition
 import { dayFetch } from "./day-limit";
 import { lastDataTime, parseUtcTimestamp, type NowDoc, type StreamName } from "./now";
 import { FIRST_LOAD_BYTES, UPDATE_BYTES, boundedBody, objectKey, readJson } from "./point-window-http";
+import { readTogether } from "./read-together";
 
 export interface WindowPointRef {
   key: string;
@@ -274,7 +275,9 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
   const hours = [...counts.keys()].sort((a,b) => a-b);
   const hourlyCounts = hours.map(hour => counts.get(hour) ?? 0);
   const cache = new Map((previous?.entries ?? []).map((entry) => [entry.ref.key, entry]));
-  const entries: PointWindowEntry<T>[] = [];
+  // The manifest names the rows and bytes of every file, so the choice needs none of them.
+  const chosen: Candidate[] = [];
+  const missing = new Map<string, WindowPointRef>();
   let pointRows = 0;
   let limited = false;
   const eligible: Candidate[] = [];
@@ -285,35 +288,34 @@ export async function loadPointWindow<T>(options: LoadOptions<T>): Promise<Point
     if (candidate.earliestMs <= cutoff) limited = true;
     else eligible.push(candidate);
   }
-  async function admit(available: readonly Candidate[], maxRows: number) {
+  function admit(available: readonly Candidate[], maxRows: number) {
     const skipped: Candidate[] = [];
     for (const candidate of available) {
-      const {stamps, ref, titles} = candidate;
-      const cached = cache.get(ref.key);
-      if (cached && !sameRef(cached.ref, ref)) throw new Error("inconsistent immutable point reference");
-      if (pointRows + ref.rows > maxRows || (!cached && ref.bytes > budget - bytesFetched)) {
+      const {ref} = candidate;
+      const known = cache.get(ref.key)?.ref ?? missing.get(ref.key);
+      if (known && !sameRef(known, ref)) throw new Error("inconsistent immutable point reference");
+      if (pointRows + ref.rows > maxRows || (!known && ref.bytes > budget - bytesFetched)) {
         skipped.push(candidate);
         continue;
       }
-      let data: T;
-      if (cached) data = cached.data;
-      else {
-        const bytes = await read(ref.key, ref.bytes);
-        if (bytes.length !== ref.bytes) throw new Error("short point-shard body");
-        data = await decode(bytes, ref);
-        signal.throwIfAborted();
+      if (!known) {
+        missing.set(ref.key, ref);
+        bytesFetched += ref.bytes;
       }
-      const entry = {ref, stamps, titles, data};
-      cache.set(ref.key, entry);
-      entries.push(entry);
+      chosen.push(candidate);
       pointRows += ref.rows;
     }
     return skipped;
   }
   // A desktop loads the same first window, then uses any remaining budget for older material.
-  const skipped = await admit(eligible, Math.min(maxPoints, PHONE_POINT_LIMIT));
-  const sharedEntryCount = entries.length;
-  const omitted = maxPoints > PHONE_POINT_LIMIT ? await admit(skipped, maxPoints) : skipped;
+  const skipped = admit(eligible, Math.min(maxPoints, PHONE_POINT_LIMIT));
+  const sharedEntryCount = chosen.length;
+  const omitted = maxPoints > PHONE_POINT_LIMIT ? admit(skipped, maxPoints) : skipped;
+  const loaded = await readTogether([...missing.values()], {base, signal, fetcher, decode});
+  const entries = chosen.map(({ref, stamps, titles}): PointWindowEntry<T> => {
+    const cached = cache.get(ref.key);
+    return {ref, stamps, titles, data: cached ? cached.data : loaded.get(ref.key) as T};
+  });
   return { base, seq: now.seq, selection, hours, hourlyCounts, maxPoints, entries, sharedEntryCount,
     pointRows, bytesFetched, limited: limited || omitted.length > 0, hour };
 }
