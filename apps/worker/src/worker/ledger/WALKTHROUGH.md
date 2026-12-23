@@ -581,6 +581,7 @@ is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why
 | `StaleEpochNeverChangesARow` | After a promotion, nobody who began before it changes a row (Phase 2) |
 | `OlderPassNeverWritesAfterANewer` | Once a newer pass has begun, an older one changes nothing in the ledger |
 | `ThePointerNeverGoesBack` | An older pass never replaces the `now.json` of a newer one |
+| `EveryPublishedFileIsShown` | A published file is in what `now.json` shows, so it does not vanish from the page. The exception is a file set aside because its lake files are damaged: it comes back with the first `now.json` after its repair |
 | `ListingNeverChangesUnderALease` | The size and MD5 that a worker checks against stay as its lease returned them |
 
 **What it cannot show.** A mistake in the SQL or the Python; anything beyond its bounds; and what
@@ -592,7 +593,7 @@ publishers may always overlap, so the properties do not rest on it.
 
 **The runs that must fail.** Each file in `spec/` named after a missing rule takes that rule away,
 and has to break the one property it is for: `no-token-check`, `no-pass-check`,
-`no-pointer-check`, `list-again-resets`, `listing-under-a-lease`, `lease-never-ends`, and the two
+`no-pointer-check`, `read-before-number`, `list-again-resets`, `listing-under-a-lease`, `lease-never-ends`, and the two
 about the epoch. `no-epoch-check` and `no-epoch-in-pointer` are today's rules with a promotion
 added. They show what "The fence lives in one database" means: Phase 2 has to put the epoch into
 every commit and into the comparison of `now.json` before a standby is ever promoted. Comparing
@@ -621,7 +622,7 @@ action that is not here, when a function named here is gone, and when `fence.py`
 | `WriteIsRefused` | `tier1.walk`, `aside.mend` | A commit changed 0 rows, so the worker stops |
 | `WorkerDies` | none: the process ends | Its row keeps its token until the lease runs out |
 | `TakeNumber` | `publish.take_seq` | A pass begins |
-| `ReadLedger` | `publish.ready`, `publish.published` | It reads what it will show |
+| `ReadLedger` | `publish.ready`, `publish.published` | It reads what its `now.json` will show: the files that are ready, and all that are published by now |
 | `SetAside` | `publish.set_aside` | It finds damaged lake files and marks the row |
 | `CheckPointer` | `publish.is_newest`, `publish._expose` | It reads `now.json`, and asks whether it is still the newest |
 | `PutPointer` | `publish._expose` | `now.json` is replaced, if it is still the one that was read |

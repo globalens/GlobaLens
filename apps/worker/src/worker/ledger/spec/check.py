@@ -39,6 +39,7 @@ MUST_FAIL = {
     "no-epoch-in-pointer": "ThePointerNeverGoesBack",
     "no-pass-check": "OlderPassNeverWritesAfterANewer",
     "no-pointer-check": "ThePointerNeverGoesBack",
+    "read-before-number": "EveryPublishedFileIsShown",
     "list-again-resets": "NoIntervalIsCommittedTwice",
     "listing-under-a-lease": "ListingNeverChangesUnderALease",
     "lease-never-ends": "NoIntervalIsLost",
