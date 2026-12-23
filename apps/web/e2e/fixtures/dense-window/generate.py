@@ -17,7 +17,8 @@ report an ocean away, for the check that the crowd never hides the village. A fo
 click-targets/now.json has four places, for the checks that a click takes the nearest light,
 that the globe hides what is behind it, and that the flat map goes on across the date line. A fifth
 window in one-city/now.json has reports from London alone, for the check that the pin and the names
-on the map keep clear of each other.
+on the map keep clear of each other. A sixth window in beside-city/now.json has them 18 km north of
+London, for the check that a pin there leaves the city its name.
 """
 
 import math
@@ -44,6 +45,7 @@ CROWD = 12_000
 TARGETS = [(-25.0, 0.0), (-24.2, 0.0), (-140.0, 0.0), (179.9913, 0.0)]
 # Where GDELT puts London.
 CITY = (-0.1167, 51.5)
+BESIDE_CITY = (-0.1167, 51.66)
 LANGUAGES = ["eng", "ara", "hin", "tha", "jpn", "heb"]
 
 
@@ -127,6 +129,7 @@ def main(out: Path) -> None:
     write_window(out, "lonely-village", crowd_and_village())
     write_window(out, "click-targets", TARGETS)
     write_window(out, "one-city", [CITY] * 40)
+    write_window(out, "beside-city", [BESIDE_CITY] * 40)
 
 
 if __name__ == "__main__":
