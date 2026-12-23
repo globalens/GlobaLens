@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,7 @@ def test_search_builds_from_the_published_manifest_and_leaves_the_source_alone(t
     assert build_search(FIXTURE, tmp_path) == directory
 
 
-def lookup(directory: Path, word: str) -> list[tuple[int, list[object]]]:
+def lookup(directory: Path, word: str) -> list[tuple[int, list[Any]]]:
     ids = json.loads((directory / f"terms-{bucket(word)}.json").read_bytes()).get(word, [])
     rows = {
         n: json.loads((directory / f"rows-{n}.json").read_bytes())
@@ -38,31 +39,31 @@ def test_the_index_holds_the_headlines_of_towns_and_those_that_name_only_a_count
     for _, _, count, _ in places["areas"]:
         ends.append((ends[-1] if ends else in_squares) + count)
     for number, row in found:
-        if isinstance(row[3], list):
+        place: Any = row[3]
+        if not isinstance(place, int):
             assert number < in_squares
             start = 0
             for at, count in zip(places["squares"][::2], places["squares"][1::2], strict=True):
                 if start <= number < start + count:
-                    assert square(*row[3]) == at
+                    assert square(*place) == at
                 start += count
         else:
-            assert isinstance(row[3], int)
-            assert ends[row[3]] - places["areas"][row[3]][2] <= number < ends[row[3]]
+            assert ends[place] - places["areas"][place][2] <= number < ends[place]
 
 
 def test_a_word_lists_its_newest_headlines_first(tmp_path: Path):
     found = lookup(build_search(FIXTURE, tmp_path), "synthetic")
-    newest = [max((r[0], r[1]) for r in row[4]) for _, row in found]  # type: ignore[union-attr,index]
+    newest = [max((r[0], r[1]) for r in row[4]) for _, row in found]
     assert len(newest) == 2
     assert newest == sorted(newest, reverse=True)
 
 
 @pytest.mark.parametrize("case", json.loads(WORDS.read_text())["cases"], ids=lambda c: c["topic"])
-def test_a_headline_is_filed_under_the_words_that_find_it(case: dict[str, str | bool]):
+def test_a_headline_is_filed_under_the_words_that_find_it(case: dict[str, Any]):
     # What a search asks for is topic.ts's half of the rule. Its words, as this side writes them:
     asked = str(case["topic"])
     title = headline_words(str(case["title"]))
-    assert (bool(case["asks"]) and set(case["asks"]) <= title) is case["found"], (asked, title)  # type: ignore[arg-type]
+    assert (bool(case["asks"]) and set(case["asks"]) <= title) is case["found"], (asked, title)
 
 
 def test_squares():
