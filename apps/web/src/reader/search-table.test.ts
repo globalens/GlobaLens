@@ -103,5 +103,5 @@ test("a state with one letter missing, extra or swapped is offered", () => {
   for (const [typed, name] of [["Flordia", "Florida, United States"], ["Californa", "California, United States"], ["Pensylvania", "Pennsylvania, United States"],
     ["Berln", "Berlin, Germany"]] as const) expect(nearestPlace(typed, regions)?.name, typed).toBe(name);
   // A changed letter is often another name.
-  for (const word of ["Alberto", "tariffs", "Hubei"]) expect(nearestPlace(word, regions), word).toBeNull();
+  for (const word of ["Alberto", "Albert", "tariffs", "Hubei", "crime", "marine", "northwest"]) expect(nearestPlace(word, regions), word).toBeNull();
 });

@@ -33,11 +33,11 @@ const everyday = new Set(["brandon", "david", "douglas", "eureka", "george", "he
   "male", "mary", "nancy", "natal", "orange", "pierre", "regina", "resolute", "trinidad", "troll", "victoria",
   "cork", "flint", "ganja", "hue", "luck", "mobile", "nice", "providence", "split", "tamale", "tyre", "van"]);
 
-// Real places that are not among these cities and are one letter from one, and the word "media".
-// Nobody mistyped them.
-const elsewhere = new Set(["armadale", "badung", "bandon", "castres", "changdu", "charlestown", "chiang rai", "chitra",
-  "constantia", "frankfort", "georgina", "guigang", "hainan", "huadian", "icheon", "indre", "katanga", "khanpur", "malabon", "media", "mendota", "milwaukie",
-  "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "palamu", "palanga", "petrolia", "rayleigh", "samaria",
+// Real places that are not among these cities and are one letter from one, and words such as "media",
+// "crime" and "marine". Nobody mistyped them.
+const elsewhere = new Set(["albert", "armadale", "badung", "bandon", "castres", "changdu", "charlestown", "chiang rai", "chitra",
+  "constantia", "crime", "florid", "frankfort", "georgina", "guigang", "hainan", "huadian", "icheon", "indre", "katanga", "khanpur", "malabon", "media", "marine", "mendota", "milwaukie",
+  "monterey", "montpelier", "mulanje", "nagaon", "nangang", "nanping", "northwest", "palamu", "palanga", "petrolia", "rayleigh", "samaria",
   "stawley", "taian", "whitehouse", "yunlin", "yunyang", "yuyang", "zhangjiang"]);
 
 // Persian and Urdu keyboards have their own kaf, yeh and heh.

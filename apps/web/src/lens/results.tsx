@@ -176,9 +176,13 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     // Back from a worldwide headline to the one that was opened.
     const saved = worldSearchReturn(history.state);
     if (!worldRows.length || !saved?.inList) return;
-    const row = worldList.current?.children[worldRows.findIndex(group => group.some(hit => hit.iv + "." + hit.key === saved.story))];
-    dismissWorldSearch();
-    row?.querySelector("a")?.focus();
+    // The list shows for an instant before the globe turns back, and again when the globe rests.
+    const rest = window.setTimeout(() => {
+      const row = worldList.current?.children[worldRows.findIndex(group => group.some(hit => hit.iv + "." + hit.key === saved.story))];
+      dismissWorldSearch();
+      row?.querySelector("a")?.focus();
+    }, 200);
+    return () => window.clearTimeout(rest);
   }, [world]);
   const nearby = useMemo(() => {
     if (!empty || !cap || area) return null;
