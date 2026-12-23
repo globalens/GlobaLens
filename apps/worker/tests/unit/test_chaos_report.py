@@ -7,7 +7,10 @@ from typing import Any
 import pytest
 
 from apps.worker.chaos import places, report
-from apps.worker.chaos.__main__ import _arguments  # pyright: ignore[reportPrivateUsage]
+from apps.worker.chaos.__main__ import (
+    _arguments,  # pyright: ignore[reportPrivateUsage]
+    _more,  # pyright: ignore[reportPrivateUsage]
+)
 from apps.worker.chaos.control import Options, Result
 from apps.worker.chaos.mutants import MUTANTS
 from apps.worker.chaos.places import Place
@@ -146,3 +149,19 @@ def test_a_named_seed_is_run_alone() -> None:
     assert runs("--seeds", "7") == ([7], [], [])
     assert runs("--outages", "7") == ([], [7], [])
     assert runs() == ([1, 2, 3, 4], [1], [1, 2])
+
+
+def test_a_night_that_missed_a_place_tries_the_next_seeds() -> None:
+    first, *_, last = _more([5, 6], [5])
+    assert [title for title, _ in first] == ["seed 7", "seed 8", "outage 6", "outage 7"]
+    assert [title for title, _ in last] == ["seed 11", "seed 12", "outage 10", "outage 11"]
+    assert all(options.outage == title.startswith("outage") for title, options in first)
+    assert _more([5], []) == []  # somebody wants these runs and no others
+
+
+def test_a_kill_in_a_broken_version_does_not_count() -> None:
+    missed = places.between("work", "start", "fence.lease")
+    real = _result(Options.chaos(1), killed=EVERYWHERE - {missed})
+    mutant = _result(Options.chaos(1, mutant=next(iter(MUTANTS))))
+    assert report.spared([real, mutant]) == [missed]
+    assert report.spared([real, _result(Options.chaos(2))]) == []

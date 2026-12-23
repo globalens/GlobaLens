@@ -1,12 +1,14 @@
 """From the runs to one answer that a person can read."""
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from apps.worker.chaos import places
 from apps.worker.chaos.control import Result
 from apps.worker.chaos.mutants import MUTANTS
+from apps.worker.chaos.places import Place
 from apps.worker.chaos.world import Kind, World
 
 __all__ = ["Judged", "figures", "judge", "line", "markdown"]
@@ -63,6 +65,13 @@ def _end(result: Result) -> tuple[object, ...] | None:
 FAULTS = {"killed": "killed", "frozen": "frozen", "cut": "cut off from the database"}
 
 
+def spared(results: Iterable[Result]) -> list[Place]:
+    """The places where nothing killed the real pipeline, but for those that a night may miss."""
+    real = (r for r in results if r.options.seed and r.options.mutant == "none")
+    killed = {place for result in real for place in result.killed}
+    return sorted(places.PLACES - killed - set(places.NOT_KILLED))
+
+
 def _idle(judged: Judged, *, night: bool) -> list[str]:
     """What the harness itself did not do. Runs in which nothing was broken prove nothing."""
     if not judged.sound():
@@ -75,8 +84,7 @@ def _idle(judged: Judged, *, night: bool) -> list[str]:
     if not judged.total("counts")["pages held against the feed"]:
         found.append("no page was held against the feed")
     if night:
-        spared = places.PLACES - set(judged.total("killed")) - set(places.NOT_KILLED)
-        found += [f"nothing was killed at `{place}`" for place in sorted(spared)]
+        found += [f"nothing was killed at `{place}`" for place in spared(judged.results.values())]
     return found
 
 

@@ -84,8 +84,11 @@ publisher is always one that was held, so its successor takes over.
 
 `places.py` lists the places by hand, and the harness reports in how many of them it really killed a
 process. A night (`--full`) fails if it killed nothing at a place, unless `NOT_KILLED` in that file
-says why this harness does not get there. The summary also names the places that were killed in the
-fewest runs, which is how near a night is to missing one.
+says why a night may miss it. The summary also names the places that were killed in the fewest runs,
+which is how near a night is to missing one. Some places come seldom, and mostly at a moment at
+which the harness holds back: after three faults in a quarter of an hour, or while a held publisher
+and its successor are both there. `RARE` lists them, and a run's first kill there does not wait for
+either. A night that has still missed a place tries up to 12 more seeds before it fails.
 
 The list cannot rot quietly: a place that a run reaches and the list does not know fails the run,
 and `tests/unit/test_chaos_places.py` compares the list with every statement and PUT in the source.
@@ -103,8 +106,8 @@ verb that nobody has listed. If you add an effect to the pipeline, both tell you
   `fsync`, and only ever ends one session at a time.
 - **A statement or a PUT that fails while the process and its session live on.**
 - **An ordinary stop** (`SIGTERM`), as a deploy sends it.
-- **Two publishers past the lock.** The second one is always refused, so nothing here needs the
-  check of the pass number in the publisher's commit.
+- **Two publishers past the lock.** The second one is always refused, so only the broken
+  version `no-lock` ever needs the check of the pass number in the publisher's commit.
 - **A file lost or damaged after it was published.** The store loses files here only before that, so
   the repair of a published file is never tried.
 - **More than 24 hours of files.** No file grows too old for the page while files still arrive.

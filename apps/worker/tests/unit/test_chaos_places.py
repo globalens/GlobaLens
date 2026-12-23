@@ -101,7 +101,8 @@ def test_every_effect_ends_and_begins_a_place() -> None:
 
 def test_what_a_night_may_leave_out_is_a_short_list_of_places() -> None:
     assert set(places.NOT_KILLED) <= places.PLACES
-    assert len(places.NOT_KILLED) == 17  # one more is a decision, not a habit
+    assert len(places.NOT_KILLED) == 16  # one more is a decision, not a habit
+    assert set(places.NOT_KILLED) <= places.RARE <= places.PLACES
     assert places.OVERTAKEN <= places.PLACES
 
 

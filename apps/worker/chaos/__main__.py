@@ -10,7 +10,8 @@ must end with the same rows and the same files as the undisturbed one, byte for 
 rule on the way (`verdict.py`). Then it runs broken versions of the pipeline and must catch each
 (`mutants.py`). It exits 0 only if all of that holds, and only if it did break something: each kind
 of process must have been killed, frozen and cut off from the database, and with `--full` every
-place where one can die must have had its kill, but for the ones that `places.py` excuses.
+place where one can die must have had its kill, but for the ones that `places.py` excuses. A night
+that has missed one tries up to 12 more seeds first.
 
 A seed is the whole of a run: with the same `--hours`, `--rows` and `--world` it kills the same
 processes at the same places. The run of the first seed is made twice to show it.
@@ -103,6 +104,20 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return given
 
 
+def _more(seeds: Sequence[int], outages: Sequence[int]) -> list[list[tuple[str, Options]]]:
+    """Runs for a night that has not killed at every place yet, with the numbers that come next."""
+    if not (seeds and outages):
+        return []
+    return [
+        [(f"seed {max(seeds) + n}", Options.chaos(max(seeds) + n)) for n in pair]
+        + [
+            (f"outage {max(outages) + n}", Options.chaos(max(outages) + n, outage=True))
+            for n in pair
+        ]
+        for pair in ((1, 2), (3, 4), (5, 6))
+    ]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     given = _arguments(argv)
     began = time.monotonic()
@@ -130,18 +145,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         harness.disposable_server(*SERVER) as server,
         ProcessPoolExecutor(given.jobs, mp_context=context) as pool,
     ):
-        waiting: dict[str, Future[Result]] = {}
-        for title, options in plan:
-            database = harness.new_database(server)
-            database.up()
-            place = folder / title.replace(" ", "-").replace(",", "")
-            waiting[title] = pool.submit(run_one, shape, options, server.port, database.name, place)
-        for title, future in waiting.items():
-            try:
-                results[title] = future.result()
-            except Exception as error:  # the summary must still be written
-                broken[title] = f"{type(error).__name__}: {error}"
-            print(report.line(title, results.get(title), broken.get(title)), flush=True)
+        for batch in (plan, *(_more(given.seeds, given.outages) if given.full else ())):
+            if results and not report.spared(results.values()):
+                break
+            waiting: dict[str, Future[Result]] = {}
+            for title, options in batch:
+                database = harness.new_database(server)
+                database.up()
+                place = folder / title.replace(" ", "-").replace(",", "")
+                waiting[title] = pool.submit(
+                    run_one, shape, options, server.port, database.name, place
+                )
+            for title, future in waiting.items():
+                try:
+                    results[title] = future.result()
+                except Exception as error:  # the summary must still be written
+                    broken[title] = f"{type(error).__name__}: {error}"
+                print(report.line(title, results.get(title), broken.get(title)), flush=True)
 
     judged = report.judge(
         world, results, broken, seconds=time.monotonic() - began, night=given.full

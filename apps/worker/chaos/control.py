@@ -561,17 +561,21 @@ class Run:
             return False
         rng = self._rng
         quarter = (process.role, self.now - (self.now - START) % timedelta(minutes=15))
-        if self._recent[quarter] >= 3 and not self.options.outage:
+        # The first kill at a rare place is certain, also when there were faults enough already, or
+        # when a held publisher and its successor are both there: that is when most of them come.
+        rare = place in places.RARE and self.killed[place] == 0
+        if self._recent[quarter] >= 3 and not self.options.outage and not rare:
             return False
         if process.role == "publish":
-            if not self.options.outage and (8 <= self.now.minute < 15 or self._doubled()):
+            closing = 8 <= self.now.minute < 15  # a compaction that comes late has other bytes
+            if not self.options.outage and (closing or (self._doubled() and not rare)):
                 return False
         elif process.role == "work" and not all(
             self._can_lose(key) for key in self.audit.held_by(process.backend)
         ):
             return False
         new = self.killed[place] == 0
-        if rng.random() < (0.5 if new else 0.012):
+        if rng.random() < (1.0 if rare else 0.5 if new else 0.012):
             self._recent[quarter] += 1
             self._kill(process)
             return True
