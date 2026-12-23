@@ -58,6 +58,8 @@ mkdir -p ~/globalens-days && mise exec -- uv run python -m apps.jobs.reader.edit
 
 `EDITION` is the folder with `now.json` and `live/`; `MAPS` is the folder with `basemap/` and `geo/`. Add `--drop-outlets FILE` to leave outlets out. It prints a receipt with counts and a hash, and no headline. Copy its `day`, `sha256`, `bytes`, `headlines`, `outlets` and `english_lines` into `apps/web/free-preview/edition.json` in a pull request.
 
+**If only the word rules of the search changed since the day went online,** raise `VERSION` in `apps/jobs/reader/search.py` first, and the number that `apps/web/src/reader/search-index.ts` accepts. Browsers keep the search files for a year, and their folder is named after that number and the day's manifest, so a visitor who comes back would keep the old ones.
+
 ## Take it down
 
 Actions, `free-preview`, Run workflow, branch `main`, action `take down`, and approve. It works with the switch on or off, and it is green only when the address answers "nothing here". **Red means that the headlines may still be public.** Then do it by hand: Cloudflare, Workers & Pages, `globalens-preview`, Settings, Delete.
