@@ -75,9 +75,10 @@ class Run:
         return self.violated == MUST_FAIL.get(self.name)
 
     @property
-    def distinct(self) -> int:
+    def size(self) -> str:
+        """How much TLC looked at. A step is one way to go from one state to another."""
         found = _STATES.search(self.output)
-        return int(found[2]) if found else 0
+        return f"{int(found[2]):,} states and {int(found[1]):,} steps" if found else "nothing"
 
     def steps(self) -> list[str]:
         return _STEP.findall(self.output)
@@ -90,7 +91,9 @@ class Run:
 def check(name: str, jar: Path, threads: int) -> Run:
     began = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tlc-") as scratch:
-        command = ["java", "-XX:+UseParallelGC", "-Xmx3g", "-cp", str(jar), "tlc2.TLC"]
+        # TLC unpacks its own modules into the temporary folder, and two runs must not share one.
+        command = ["java", f"-Djava.io.tmpdir={scratch}", "-XX:+UseParallelGC", "-Xmx3g"]
+        command += ["-cp", str(jar), "tlc2.TLC"]
         command += ["-config", f"{name}.cfg", "-metadir", scratch]
         command += ["-workers", str(threads if name in MUST_HOLD else 1)]
         if name in MUST_HOLD:
@@ -106,9 +109,8 @@ def check(name: str, jar: Path, threads: int) -> Run:
                 timeout=LIMIT_SECONDS,
             ).stdout
         except subprocess.TimeoutExpired as late:
-            seen = late.stdout or b""
-            text = seen.decode(errors="replace") if isinstance(seen, bytes) else seen
-            output = f"stopped after {LIMIT_SECONDS} s\n{text[-3000:]}"
+            seen = (late.stdout or b"").decode(errors="replace")
+            output = f"stopped after {LIMIT_SECONDS} s\n{seen[-3000:]}"
     return Run(name, output, time.monotonic() - began)
 
 
@@ -116,7 +118,7 @@ def report(run: Run) -> None:
     expected = MUST_FAIL.get(run.name)
     says = f"{'ok ' if run.right else 'BAD'} {run.name} ({run.seconds:.0f} s): "
     if run.right and expected is None:
-        says += f"holds in all {run.distinct:,} states"
+        says += f"holds in {run.size}"
     elif run.right:
         says += f"fails at {expected}, as it must\n      {' > '.join(run.steps())}"
     else:
