@@ -1,4 +1,4 @@
-import {decodeLocally,openPointDecoder} from "../data/point-decoder";
+import {decodeLocally,loadDecoder,openPointDecoder} from "../data/point-decoder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 import { decodeUnitVectors } from "@globalens/lens/cap";
@@ -15,6 +15,7 @@ import { replaceView } from "./view-state";
 
 export type Coverage = PointWindow<DecodedPointShard>;
 export type CoverageEntry = PointWindowEntry<DecodedPointShard>;
+const loadReader = () => import("../data/point-window");
 const vectors = new WeakMap<DecodedPointShard, Float32Array>();
 
 export function vectorsFor({data}: CoverageEntry): Float32Array {
@@ -33,6 +34,12 @@ export function useCoverage(now: NowDoc | null) {
   // A new hour of the same view keeps the last one on the page until it is ready. A new place does not:
   // its headlines must never be mistaken for another edition's.
   const [hold, setHold] = useState(true);
+  useEffect(() => {
+    // Their code comes while now.json is on its way, not after it. A computer decodes in this thread.
+    const early = [loadReader(), ...(window.matchMedia(COMPACT_QUERY).matches ? [] : [loadDecoder()])];
+    // The load that needs them asks again, and says what went wrong.
+    for (const code of early) code.catch(() => undefined);
+  }, []);
   useEffect(() => {
     const restore = () => { setHold(false); setSelection(readEdition(new URL(location.href))); setRestored(true); };
     restore();
@@ -71,7 +78,7 @@ export function useCoverage(now: NowDoc | null) {
       try {
         const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
         if (!base) throw new Error("unconfigured data plane");
-        const {loadPointWindow, PHONE_POINT_LIMIT} = await import("../data/point-window");
+        const {loadPointWindow, PHONE_POINT_LIMIT} = await loadReader();
         const next = await loadPointWindow({
           base, now: pointer, selection, signal, previous: previous.current?.frozen === pointer.frozen ? previous.current?.data : null,
           maxPoints: media.matches ? PHONE_POINT_LIMIT : 300_000, decode: decoder?.decode ?? decodeLocally,
