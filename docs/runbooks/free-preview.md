@@ -68,6 +68,6 @@ To stop anyone putting it back up, also set `FREE_PREVIEW` to `off`. The switch 
 
 ## What to expect
 
-- Pages and search are free without limit. Reads of the map and of the day's live files share 100,000 a day. Past that, the map changes to OpenFreeMap's tiles, and the page says the news is back after midnight UTC. There is no bill.
+- Pages and search are free without limit. Reads of the map and of the day's live files share 100,000 a day. An opening takes 28 on a phone and 49 on a computer. Someone who searches twice and moves the map takes 131 to 181 (research, one walk each on 23 December), so count on about 550 visitors a day who look around. Past the limit, the map changes to OpenFreeMap's tiles, and the page says the news is back after midnight UTC. There is no bill.
 - `/stats` and `/cost` say that a saved day has no live figures.
 - The keys expire. A run then fails at "Publish" or "Fetch the approved day". Make a new key and replace the secret.

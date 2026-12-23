@@ -32,8 +32,9 @@ To check it, run this from the repository's folder. It prints what is missing, a
 GITHUB_REPOSITORY=globalens/GlobaLens python3 -I infra/ci/guard.py main
 ```
 
-Two things to know afterwards:
+Three things to know afterwards:
 
+- The second rule stops every merge that doesn't use your right as the repository's admin. On the command line that is `gh pr merge <number> --merge --admin`; without `--admin` GitHub answers "the base branch policy prohibits the merge". The first rule has no bypass, so `ci-ok` must be green either way.
 - Pull requests that a workflow opens (a new map, a release) start no checks by themselves, and `ci-ok` is now required. Press **Approve workflows to run** on them, then merge.
 - If CI itself is broken and the repair cannot pass it, set the first ruleset to "Disabled", merge the repair, and set it back to "Active".
 
