@@ -133,6 +133,8 @@ The replay reads each part once, as a browser that keeps files does. The byte ra
 
 Chromium reads the byte ranges of one address one after another, and separate files side by side. So with parts it fetches more tiles while the globe is still turning: on the way to the first search's place the computer read 53 parts that the old page had never asked for. That is most of the computer's extra in Chromium. The rest is parts read again after a tile was cancelled.
 
+The price is on a very slow line. At 400 kbit/s the phone's globe was ready about four seconds later than with byte ranges, after 62 s and not 59 (research, one visit each, both with the hours loaded together).
+
 **What the trial found.** Static hosting gives an `.arrow` file no type and packs it with gzip on the way. The reader refuses a packed headline file, so the globe came up and no headline did. `_headers` now gives those files a type and forbids packing them. `apps/web/scripts/smoke.ts` reads the maps' parts and a headline file the way the page does, and refuses a packed one, so a deploy with this fault is taken down again.
 
 **Not shown.** All of this ran in Cloudflare's local runtime, not on its network. The checks after a deploy read the same addresses from outside, and the Worker answers none of them, so a rule that sends them to it fails the deploy.
