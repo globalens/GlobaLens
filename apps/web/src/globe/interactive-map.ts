@@ -24,6 +24,7 @@ import { flushCamera, readView, saveCamera } from "./view-state";
 import { createTopicPoints } from "./topic-points";
 import { createLights } from "./lights";
 import { watchDetailTiles } from "./detail-tiles";
+import { readMapsFromParts } from "./map-parts";
 
 export type { CameraSample };
 /** Turning follows a hand or a key. Flying heads for a destination that is already published. */
@@ -77,6 +78,7 @@ addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
 export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onUnloaded, onLight, onExplore, toggleTiming }: Options) {
+  readMapsFromParts(protocol, base);
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;

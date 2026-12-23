@@ -68,6 +68,9 @@ To stop anyone putting it back up, also set `FREE_PREVIEW` to `off`. The switch 
 
 ## What to expect
 
-- Pages and search are free without limit. Reads of the map and of the day's live files share 100,000 a day. An opening takes 27 on a phone and 48 on a computer. Someone who searches twice and moves the map takes 110 to 160 (research, one walk each on 23 December), so count on about 600 visitors a day who look around. Past the limit, the map changes to OpenFreeMap's tiles, and the page says the news is back after midnight UTC. There is no bill.
+- Pages, search, the map and whole headline files are static, and static files are free without limit. Only a piece of a long headline file counts against 100,000 reads a day. An opening takes none, and neither does a walk with two searches and a jump to a headline's place (research, one walk each at phone and desktop size on 23 December, before the change went online).
+- Past the limit, the headlines that need a piece of a file stop and the page says the news is back after midnight UTC. Everything else goes on. There is no bill.
+- Should the map's own files fail to load, the map changes to OpenFreeMap's tiles.
+- For a day or so after the first update with this change, pages that were already open still read the old way, and those reads count.
 - `/stats` and `/cost` say that a saved day has no live figures.
 - The keys expire. A run then fails at "Publish" or "Fetch the approved day". Make a new key and replace the secret.

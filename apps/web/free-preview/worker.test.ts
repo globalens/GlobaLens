@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import pins from "../../../packages/basemap/pins.json" with { type: "json" };
-import { MAX_RANGE_BYTES, PART_BYTES, partCount, partPath } from "./parts.ts";
+import { MAX_RANGE_BYTES, PART_BYTES, partCount, partPath, storedPath } from "./parts.ts";
 import worker, * as main from "./worker.ts";
 
 const SITE = "https://globalens-preview.example.workers.dev";
@@ -15,7 +15,7 @@ const byteAt = (offset: number) => (offset * 31 + (offset >> 8)) % 256;
 
 function assets(overrides: Record<string, Uint8Array<ArrayBuffer> | null> = {}) {
   const asked: Request[] = [];
-  const files = new Map<string, () => Uint8Array<ArrayBuffer> | null>([[TITLES, () => shard], [HOUR, () => shard], [MANIFEST, () => new TextEncoder().encode("{}")]]);
+  const files = new Map<string, () => Uint8Array<ArrayBuffer> | null>([[storedPath(TITLES), () => shard], [storedPath(HOUR), () => shard], [storedPath(MANIFEST), () => new TextEncoder().encode("{}")]]);
   for (const pin of [pins.basemap, pins.geo]) {
     for (let part = 0; part < partCount(pin.bytes); part++) {
       files.set(partPath(pin, part), () => {
@@ -93,9 +93,9 @@ describe("the map files, put back together from their parts", () => {
     }
   });
 
-  test("a stored part and an unknown map have no public address", async () => {
+  test("a stored part and an unknown map are not the Worker's to answer", async () => {
     const { env, asked } = assets();
-    for (const path of [partPath(pins.basemap, 0), `/data/basemap/${"0".repeat(32)}.pmtiles`]) {
+    for (const path of [partPath(pins.basemap, 0), storedPath(TITLES), `/data/basemap/${"0".repeat(32)}.pmtiles`]) {
       expect((await worker.fetch(get(path, "bytes=0-9"), env)).status).toBe(404);
     }
     expect(asked).toEqual([]);

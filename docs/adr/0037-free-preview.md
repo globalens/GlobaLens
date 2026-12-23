@@ -96,3 +96,45 @@ The preview costs nothing and commits the owner to nothing: deleting the Worker 
 The daily limit is the thing to watch. If the preview is shared widely, the fallback is slower maps and no new headlines until midnight UTC, never a bill. The page says so, and offers no retry that could not work. `/stats` and `/cost` say that a saved day has no live figures.
 
 Revisit when R2 is switched on, when Cloudflare's static hosting starts answering ranges, or if the limit is reached.
+
+## Amended 23 December 2026: the page reads whole static files
+
+**Why.** The Worker answered every read of the maps and of the day's files, and each answer counts against the 100,000 a day. An opening took 27 of them on a phone and 49 on a computer, and someone who looked around took 125 to 255 (research). At that rate a few hundred visitors who look around use up the day.
+
+**What changed.** Static files cost nothing, so a saved day now asks for those.
+
+- **The day's files** lie under `/data/day/<day>/` in the upload, a path without `=`, and the page asks for them there. The packed day, its manifests and `edition.json` stay as they are: `assemble.ts` moves the files, and `dayFetch` turns the address that a manifest names into the static one.
+- **The two maps** are stored in parts of 32 KiB. The page works out which parts hold a tile and reads them whole (`apps/web/src/globe/map-parts.ts`).
+- **The Worker** still answers a piece of a headline file, which the reader asks for when a step reaches its 250 kB. It also still answers every address it had before, so a page that is open while an update goes up keeps working.
+- **A live site changes nothing.** It reads byte ranges from R2 at the addresses the manifests name.
+
+**The part size** comes from the map ranges recorded on that walk, replayed for each size (research, a phone in Chromium):
+
+| Part | Files for the maps | Opening: reads, kB | Walk: reads, kB |
+|---|---|---|---|
+| Byte ranges, as before | | 10, 679 | 118, 8,434 |
+| 16 KiB | 3,222 | 43, 704 | 236, 3,866 |
+| **32 KiB** | 1,611 | 23, 753 | 131, 4,292 |
+| 64 KiB | 806 | 13, 851 | 74, 4,849 |
+| 128 KiB | 404 | 8, 1,048 | 42, 5,505 |
+
+The replay reads each part once, as a browser that keeps files does. The byte ranges in the first row were not kept, because that measuring browser distrusted the certificate.
+
+**What it gives** (research: the real day in Cloudflare's local runtime, 80 ms added to every answer, one walk each; the walk is an opening, two searches, a jump to a headline's place, and Back):
+
+| | Counted before | Counted after | Everything read before, kB | After, kB |
+|---|---|---|---|---|
+| Opening, phone, Chromium | 27 | 0 | 2,624 | 2,673 |
+| Opening, computer, Chromium | 49 | 0 | 3,529 | 3,730 |
+| Walk, phone, Chromium | 125 | 0 | 9,473 | 8,385 |
+| Walk, computer, Chromium | 255 | 0 | 12,665 | 14,940 |
+| Walk, phone, WebKit | 126 | 0 | 10,095 | 8,449 |
+| Walk, computer, WebKit | 192 | 0 | 10,143 | 10,016 |
+
+Chromium reads the byte ranges of one address one after another, and separate files side by side. So with parts it fetches more tiles while the globe is still turning: on the way to the first search's place the computer read 53 parts that the old page had never asked for. That is most of the computer's extra in Chromium. The rest is parts read again after a tile was cancelled.
+
+The price is on a very slow line. At 400 kbit/s the phone's globe was ready about four seconds later than with byte ranges, after 62 s and not 59 (research, one visit each, both with the hours loaded together).
+
+**What the trial found.** Static hosting gives an `.arrow` file no type and packs it with gzip on the way. The reader refuses a packed headline file, so the globe came up and no headline did. `_headers` now gives those files a type and forbids packing them. `apps/web/scripts/smoke.ts` reads the maps' parts and a headline file the way the page does, and refuses a packed one, so a deploy with this fault is taken down again.
+
+**Not shown.** All of this ran in Cloudflare's local runtime, not on its network. The checks after a deploy read the same addresses from outside, and the Worker answers none of them, so a rule that sends them to it fails the deploy.

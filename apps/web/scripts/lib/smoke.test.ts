@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 
 import { PINS } from "../../../../packages/basemap/src/pins.ts";
+import { PART_BYTES, partCount, partPath, storedPath } from "../../free-preview/parts.ts";
 import { policyFor, withMetaPolicy } from "./csp.ts";
 import { headersFor, parseHeadersFile } from "./headers.ts";
 import { smoke, type Target } from "./smoke.ts";
@@ -12,6 +13,7 @@ const DATA = "https://pub-0123.r2.dev/";
 const COMMIT = "ab".repeat(20);
 const NOW = Date.parse("2026-12-21T12:00:00Z");
 const TITLES = { key: `live/dt=2026-12-21/titles/${"a1".repeat(16)}.arrow`, bytes: 900 };
+const KEEP = { "Cache-Control": "public, max-age=31536000, immutable" };
 const rules = parseHeadersFile(readFileSync(fileURLToPath(new URL("../../public/_headers", import.meta.url)), "utf8"));
 
 interface Options {
@@ -35,6 +37,14 @@ function host({ data = DATA, stamp = "2026-12-21T11:45:00Z", spoil = (_, r) => r
         headers: [...headersFor(rules, url.pathname), ["Content-Type", "text/html; charset=utf-8"], ["X-Robots-Tag", "noindex"]],
       });
     }
+    const map = [PINS.basemap, PINS.geo].find((pin) => url.pathname.startsWith(partPath(pin, 0).slice(0, -8)));
+    if (map) {
+      const part = Number(url.pathname.slice(-8, -4));
+      const body = new Uint8Array(part === partCount(map.bytes) - 1 ? map.bytes - part * PART_BYTES : PART_BYTES);
+      if (part === 0) body.set([...new TextEncoder().encode("PMTiles"), 3]);
+      return new Response(body, { headers: KEEP });
+    }
+    if (path === storedPath(TITLES.key)) return new Response(new Uint8Array(TITLES.bytes), { headers: KEEP });
     if (path === "now.json") return json({ manifest: "live/m.json", streams: { english: null, translated: { stamp } } });
     if (path === "live/m.json") return json({ hour: "live/h.json", open: [] });
     if (path === "live/h.json") return json({ hours: [{ titles: { key: "live/i.json", bytes: 1 } }] });
@@ -78,6 +88,19 @@ test("a healthy saved day passes, on its own address", async () => {
   ]);
   const spoil = (_: string, r: Response) => headers(r, (h) => h.delete("x-robots-tag"));
   expect(await failures(saved, { data, stamp: "2026-11-10T23:45:00Z", spoil })).toEqual([expect.stringMatching(/search engines are not told to stay away/)]);
+});
+
+test("a saved day whose static files are wrong is told apart from one that only answers ranges", async () => {
+  const data = `${SITE}/data/`;
+  const saved: Target = { ...live, data, connect: [SITE], savedDay: "2026-11-10" };
+  const problems = (spoil: Options["spoil"]) => failures(saved, { data, stamp: "2026-11-10T23:45:00Z", ...(spoil && { spoil }) });
+  const fixed = (path: string) => path.startsWith("/data/parts/") || path.startsWith("/data/day/");
+  const names = [/^map parts: basemap/, /^map parts: place outlines/, /^whole headline files/].map((name) => expect.stringMatching(name));
+  // The Worker's own 404, when a rule sends it what static hosting should answer; a short file; one to ask for again and again; one packed on the way.
+  expect(await problems((p, r) => (fixed(p) ? new Response("not found", { status: 404 }) : r))).toEqual(names);
+  expect(await problems((p, r) => (fixed(p) ? new Response(new Uint8Array(9), { headers: KEEP }) : r))).toEqual(names);
+  expect(await problems((p, r) => (fixed(p) ? headers(r, (h) => h.set("cache-control", "no-cache")) : r))).toEqual(names);
+  expect(await problems((p, r) => (fixed(p) ? headers(r, (h) => h.set("content-encoding", "gzip")) : r))).toEqual(names);
 });
 
 test("old news is told apart from a site at fault, because the version before would show it too", async () => {
