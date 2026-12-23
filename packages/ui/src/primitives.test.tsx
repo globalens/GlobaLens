@@ -141,6 +141,17 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toMatch(/<bdi><time [^>]*>14:02<\/time><\/bdi>/);
   });
 
+  test("a time that is not the outlet's own says that it is the collecting time", () => {
+    const out = html(<ListRow title="Synthetic headline" lang="en" href="" outlet="first.example" at={t} now={t} timeZone="UTC" collected
+      copies={{copies:4,outlets:4,byOutlet:[{outlet:"first.example",count:1,firstAt:t,collected:true}, {outlet:"second.example",count:2,firstAt:t,collected:true},
+        {outlet:"third.example",count:1,firstAt:t}]}} />);
+    expect(out).toMatch(/<bdi>collected <time [^>]*>14:02<\/time><\/bdi>/);
+    expect(out).toContain("<dd>collected <bdi>");
+    expect(out).toContain("ran it 2 times · first collected <bdi>");
+    expect(out).toContain("<dd>at <bdi>");
+    expect(row("ar")).not.toContain("collected");
+  });
+
   test("a story says how many outlets ran it", () => {
     expect(row("ar")).toContain(">4 outlets<");
   });

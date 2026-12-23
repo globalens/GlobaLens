@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
-import { fromWater, viewName } from "../globe/geographic-name";
+import { fromWater, viewName, type ViewName } from "../globe/geographic-name";
 import { headingName } from "../globe/picked-place";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
@@ -16,7 +16,7 @@ const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) =>
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { SAVED_DAY } from "../data/hosts";
-import { openLatest } from "../reader/latest";
+import { openLatest, openSavedDay } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { PageLinks } from "./pages";
 import paper from "./paper.module.css";
@@ -52,7 +52,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, naming, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, naming, language, shared, sharedRadiusKm, peeking, navigationRevision } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const gripStart = useRef<{x:number; y:number} | null>(null);
   const wasSwipe = useRef(false);
@@ -114,17 +114,20 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const mapPlace = !staticLens && settled ? place : null;
   const nameLon = staticLens ? longitude : settled?.longitude;
   const nameLat = staticLens ? latitude : settled?.latitude;
-  const [fallbackPlace, setFallbackPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
+  const [fallbackPlace, setFallbackPlace] = useState<ViewName & {latitude:number; longitude:number} | null>(null);
   useEffect(() => {
-    if (mapPlace || nameLon === undefined || nameLat === undefined) return;
+    if (mapPlace || nameLon === undefined || nameLat === undefined || reachKm === undefined) return;
     let active = true;
-    void viewName(nameLon, nameLat).then(name => {
-      if (active) setFallbackPlace({latitude:nameLat, longitude:nameLon, name});
+    void viewName(nameLon, nameLat, reachKm).then(name => {
+      if (active) setFallbackPlace({...name, latitude:nameLat, longitude:nameLon});
     }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
-  }, [mapPlace, nameLon, nameLat]);
-  const placeName = (picked && headingName(picked.name)) || (naming ? null : mapPlace) || (!naming && fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
-    ? fallbackPlace.name : null);
+  }, [mapPlace, nameLon, nameLat, reachKm]);
+  // After a zoom the last name stays until the next one is known, unless its place is no longer in the ring.
+  const fallback = !naming && !mapPlace && fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon &&
+    reachKm !== undefined && fallbackPlace.km <= reachKm ? fallbackPlace : null;
+  const placeName = (picked && headingName(picked.name)) || (naming ? null : mapPlace) || (fallback && headingName(fallback.name));
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
@@ -153,7 +156,15 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   // A link's index can outlive the headlines it points to. Without them there is nothing to show. A preview
   // that is out of reads for the day has not lost them, and its own notice below says when they are back.
   const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !coverage.atLimit && !windowData;
-  const blocks = panelBlocks({
+  // On a saved day such a link opens the same view in the day that is here, and one sentence says so.
+  const lost = SAVED_DAY !== null && (data.phase === "failed" ? data.saved === "gone" : emptied && coverage.gone);
+  const [moved, setMoved] = useState<number | null>(null);
+  useEffect(() => {
+    if (!lost || SAVED_DAY === null) return;
+    openSavedDay(SAVED_DAY);
+    setMoved(navigationRevision + 1);
+  }, [lost]);
+  const blocks = lost ? [] : panelBlocks({
     data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
@@ -176,10 +187,9 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
   // The city large, its country beside or below it. The heading still reads as one name.
   const [town = "", ...country] = placeName?.split(", ") ?? [];
-  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
   const water = picked ? null : fromWater(placeName);
-  // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
-  const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
+  // "120 km north of Nuuk" is a point, and nothing lies within some distance of an ocean.
+  const reach = !placeName || reachKm === undefined ? "\u00a0" : !picked && fallback?.point ? strings.panel.reachPoint.replace("{radius}", readableKm(reachKm))
     : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : picked?.region ? strings.panel.around : strings.panel.reach.replace("{radius}", readableKm(reachKm));
 
   return (
@@ -242,6 +252,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         }
       >
         <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={SAVED_DAY === null ? seeLatest : undefined} />
+        {moved === navigationRevision && <p className={styles.state} role="status">{strings.states.savedMoved}</p>}
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
         {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}

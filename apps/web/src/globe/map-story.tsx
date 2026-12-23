@@ -6,10 +6,8 @@ import { dayFetch, DayLimit } from "../data/day-limit";
 import { TitleCache } from "../lens/title-cache";
 import type { CityTitle } from "@globalens/lens/title-table";
 import { pointTitleQuery } from "./point-title";
-import type { StoryPoint } from "./story-point";
-import { vectorsFor } from "./coverage";
+import { lightPlace, type Light } from "./story-point";
 import { readableKm } from "./geometry";
-import { coordinatesAt } from "./news-point";
 import { NEAR_KM, nearestCity } from "./places";
 import styles from "./stage.module.css";
 
@@ -26,19 +24,21 @@ export function NoHeadline({report, pinned}: {report:CityTitle | null; pinned:bo
 }
 
 export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
-  base:string; point:StoryPoint; pinned:boolean; /** "lost" takes the keyboard only from a button that went away. */
+  base:string; point:Light; pinned:boolean; /** "lost" takes the keyboard only from a button that went away. */
   focusClose:boolean | "lost"; lowDetail:boolean; close:()=>void;
 }) {
-  const [row, setRow] = useState<CityTitle | null>(null);
+  // A listed headline has its words already. The others are read.
+  const known = "place" in point ? point : null;
+  const [row, setRow] = useState<CityTitle | null>(known);
   const [leftOut, setLeftOut] = useState<CityTitle | null>(null);
-  const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "limit" | "ready">("loading");
-  const {entry, row:pointRow} = point;
+  const [status, setStatus] = useState<"loading" | "more" | "missing" | "error" | "limit" | "ready">(known ? "ready" : "loading");
+  const [entry, pointRow] = "place" in point ? [null, 0] : [point.entry, point.row];
   const place = useMemo(() => {
     if (!pinned) return null;
-    const {longitude, latitude} = coordinatesAt(vectorsFor(entry), pointRow);
+    const {longitude, latitude} = lightPlace(point);
     const city = nearestCity(longitude, latitude);
     return (city.km <= NEAR_KM ? strings.globe.nearPlace : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
-  }, [entry, pinned, pointRow]);
+  }, [point, pinned]);
   const advance = useRef<(() => void) | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -71,6 +71,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     if (focusClose === true || (focusClose && document.activeElement === document.body)) closeButton.current?.focus({preventScroll:true});
   }, [focusClose]);
   useEffect(() => {
+    if (!entry) return;
     const request = new AbortController();
     if (lastCache?.base !== base) lastCache = new TitleCache(base);
     const query = pointTitleQuery(base, {entry,row:pointRow}, lastCache, dayFetch);
@@ -107,7 +108,6 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     </div>
     <div ref={body} className={styles.storyBody} tabIndex={scroll !== "fits" ? 0 : undefined}>
       <div ref={content} className={styles.storyContent}>
-      {(pinned || row) && <small className={styles.tagExplanation}>{pinned ? strings.globe.pinnedTagExplanation : strings.globe.tagExplanation}</small>}
       {row ? <>
       {link && pinned ? <a href={link} target="_blank" rel="noopener noreferrer" lang={lang} dir={dir}>{title}</a>
         : <p lang={lang} dir={dir}>{title}</p>}
@@ -117,6 +117,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
       <p>{status === "error" ? strings.headlines.failed : strings.globe.longHeadline}</p>
       {pinned && <button type="button" onClick={() => advance.current?.()}>{status === "error" ? strings.states.retry : strings.globe.loadHeadline}</button>}
     </> : status === "missing" ? <NoHeadline report={leftOut} pinned={pinned} /> : <p>{status === "limit" ? strings.globe.dayLimit : strings.headlines.loading}</p>}
+      {(pinned || row) && <small className={styles.tagExplanation}>{pinned ? strings.globe.pinnedTagExplanation : strings.globe.tagExplanation}</small>}
       {pinned && lowDetail && <small className={styles.storyNotice}>{strings.globe.coarse}</small>}
       </div>
     </div>

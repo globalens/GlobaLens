@@ -9,14 +9,14 @@ import { addGraticule } from "./graticule";
 import { mapKeys } from "./keyboard";
 import { easeFlight, easeNudge, flightCurve, flightDuration } from "./flight";
 import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
-import { vectorsFor, type CoverageEntry } from "./coverage";
+import { type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
 import { createPinLabel } from "./pin-label";
-import { nearbyCity, zoneAnchor, type Place } from "./places";
+import { nearbyCity, reachOf, SMALL_RING_KM, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
 import { dismissListPlace } from "../reader/world-history";
-import { coordinatesAt, type Coordinates } from "./news-point";
-import { findStoryPoint, storyId, type ListedStory, type StoryPoint, type StoryId, type UnloadedStory } from "./story-point";
+import { type Coordinates } from "./news-point";
+import { findStoryPoint, lightPlace, storyId, type Light, type ListedStory, type StoryId } from "./story-point";
 import styles from "./stage.module.css";
 import type { AreaCode } from "../lens/areas";
 import { createWashes } from "./washes";
@@ -56,10 +56,9 @@ interface Options {
   center: [number, number];
   onAreas(codes: readonly AreaCode[]): void;
   onPlace(name: string | null): void;
-  onPreview(point: StoryPoint | null, pinned: boolean): void;
+  onPreview(point: Light | null, pinned: boolean): void;
   onPick(id: StoryId | null): void;
   /** A click on the light of a listed headline whose hour is not loaded. */
-  onUnloaded(story: UnloadedStory): void;
   /** A light was pressed. Its pin follows. */
   onLight(story: StoryId): void;
   onExplore(): void;
@@ -76,7 +75,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onUnloaded, onLight, onExplore, toggleTiming }: Options) {
+export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onLight, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -145,7 +144,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   let lastLanguage: number | null | undefined;
   let moved = false;
   let lastMovingSample = -Infinity;
-  let lastCity: {longitude:number; latitude:number; place:Place | null} | null = null;
+  let lastCity: {longitude:number; latitude:number; reach:number; place:Place | null} | null = null;
   let labelledPlace: Place | null = null;
   let lastRing = 0;
   let lastCamera: CameraSample | undefined;
@@ -157,7 +156,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   let openingTimer: number | undefined;
   let openingFound = false;
   let navigationStarted = !!initial.center;
-  let preview: StoryPoint | null = null;
+  let preview: Light | null = null;
   let pinned = false;
   let hoverTimer: number | undefined;
   let marker: Marker | null = null;
@@ -180,7 +179,8 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     viewport.dataset.pinCard = y >= viewport.clientHeight * 0.4 ? "above" : "below";
   }
 
-  const placeOf = (point: StoryPoint | null) => point && coordinatesAt(vectorsFor(point.entry), point.row);
+  const placeOf = (point: Light | null) => point && lightPlace(point);
+  const same = (a: Light | null, b: Light | null) => a === b || !!a && !!b && !("place" in a) && !("place" in b) && a.entry === b.entry && a.row === b.row;
   function highlight(place: Coordinates | null) {
     if (!place) { marker?.remove(); marker = null; labelPin(); return; }
     const {longitude, latitude} = place;
@@ -192,9 +192,9 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     } else marker.setLngLat([longitude, latitude]);
     labelPin();
   }
-  function inspect(point: StoryPoint | null, pin: boolean) {
+  function inspect(point: Light | null, pin: boolean) {
     window.clearTimeout(hoverTimer);
-    if (pinned === pin && point?.entry === preview?.entry && point?.row === preview?.row) return;
+    if (pinned === pin && same(point, preview)) return;
     pinned = pin;
     preview = point;
     highlight(placeOf(point));
@@ -202,8 +202,8 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     onPreview(point, pin);
     if (pin || !point) onPick(point ? storyId(point) : null);
   }
-  function openPoint(point: StoryPoint, wait = false) {
-    const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+  function openPoint(point: Light, wait = false) {
+    const {longitude, latitude} = lightPlace(point);
     navigationStarted = true;
     onExplore();
     // Listed topic results already lie inside the ring. Recentring would replace the query being inspected.
@@ -218,10 +218,9 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     inspect(point, true);
   }
   /** What a click on the globe does: open the light found there, or go to that ground. */
-  function visit(ground: LngLat, light: StoryPoint | UnloadedStory | null | undefined, wait = false) {
+  function visit(ground: LngLat, light: Light | null | undefined, wait = false) {
     navigationStarted = true;
     onExplore();
-    if (light && "place" in light) { onUnloaded(light); return; }
     if (light) { onLight(storyId(light)); openPoint(light, wait); return; }
     inspect(null, false);
     const radiusKm = flight?.announced ? flight.camera.radiusKm : sample().radiusKm;
@@ -257,7 +256,11 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   }
 
 
-  function setTopicRows(rows: readonly ListedStory[] | null) {
+  let topicWords = "";
+  function setTopicRows(rows: readonly ListedStory[] | null, topic = topicWords) {
+    // The card of a headline that was asked for waits for no list, and goes with its subject.
+    if (topic !== topicWords && preview && "place" in preview) inspect(null, false);
+    topicWords = topic;
     const changedMode = (rows === null) !== (topicRows === null);
     if (rows === topicRows && loaded) return;
     topicRows = rows;
@@ -268,7 +271,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     }
     if (rows?.length && !topicPoints) topicPoints = createTopicPoints(map);
     topicPoints?.update(entries, rows);
-    if (rows !== null && (!preview || !topicPoints?.find(storyId(preview)))) {
+    if (rows !== null && (!preview || !("place" in preview) && !topicPoints?.find(storyId(preview)))) {
       inspect(null, false);
       highlight(null);
     }
@@ -278,8 +281,10 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     return topicRows === null ? lights?.pick(x,y,radius) : topicPoints?.pick(x,y,radius);
   }
 
-  function findPoint(id: StoryId) {
-    return topicRows === null || topicPoints?.find(id) ? findStoryPoint(entries,id) : null;
+  function findPoint(id: StoryId): Light | null {
+    if (topicRows === null) return findStoryPoint(entries,id);
+    // A link can name a copy of a listed headline. The list has to be there first.
+    return topicPoints?.opens(id) ?? (topicRows.length ? findStoryPoint(entries,id) : null);
   }
 
   /** Look at a view without showing it: every change is undone before the next frame. */
@@ -326,7 +331,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       lastSettled = camera;
       onDestination(camera);
       onAreas([]);
-      onPlace(nearbyCity(camera.longitude, camera.latitude)?.name ?? null);
+      onPlace(nearbyCity(camera.longitude, camera.latitude, reachOf(camera.radiusKm))?.name ?? null);
       if (record) { saveCamera(camera); flushCamera(); }
     }
     if (wait) return;
@@ -408,10 +413,12 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
       if (view.place !== null || !sameAperture) onAreas(view.codes);
-      if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
-        lastCity = {longitude:camera.longitude, latitude:camera.latitude, place:nearbyCity(camera.longitude, camera.latitude)};
+      const reach = reachOf(camera.radiusKm), small = camera.radiusKm < SMALL_RING_KM;
+      if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude || lastCity.reach !== reach) {
+        lastCity = {longitude:camera.longitude, latitude:camera.latitude, reach, place:nearbyCity(camera.longitude, camera.latitude, reach)};
       }
-      if (lastCity.place || view.place !== null || !sameCenter) onPlace(lastCity.place?.name ?? view.place);
+      // A small ring stands in a country without being around it. The page looks for a town in it (viewName).
+      if (lastCity.place || small || view.place !== null || !sameCenter) onPlace(lastCity.place?.name ?? (small ? null : view.place));
       // At planetary scales, the nearest city's tile label is usually absent. Point
       // the reader at its actual coordinates, even in a dense cluster of stories.
       const place = camera.zoom < 3.5 ? lastCity.place : null;
@@ -651,7 +658,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     hoverTimer = window.setTimeout(() => {
       const light = pick(x,y,6) ?? null;
       map.getCanvas().style.cursor = light ? "pointer" : "";
-      inspect(light && !("place" in light) ? light : null, false);
+      inspect(light, false);
     }, 110);
   });
   map.on("click", event => {
@@ -685,8 +692,9 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       inspect(null, false);
       restore(true);
     },
-    showStory(id: StoryId, keepCamera = false) {
-      const point = findPoint(id);
+    /** A headline that comes with its place needs no loaded hour and no list. */
+    showStory(id: StoryId | Light, keepCamera = false) {
+      const point = "place" in id || "entry" in id ? id : findPoint(id);
       if (!point) return false;
       if (keepCamera) {
         onExplore();
@@ -698,7 +706,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     answerStory(id: StoryId) {
       if (!loaded || topicRows !== null || pinned || flight) return false;
       const point = findPoint(id);
-      if (point) lights?.answer(point);
+      if (point && "entry" in point) lights?.answer(point);
       return !!point;
     },
     highlightStory(id: StoryId | null) {
@@ -712,8 +720,8 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     setEntries(next: readonly CoverageEntry[], selectedLanguage: number | null) {
     if (topicRows?.length && (next !== entries || selectedLanguage !== language)) setTopicRows(empty);
     if (preview) {
-      const retained = next.includes(preview.entry) ? preview : findStoryPoint(next, storyId(preview));
-      if (!retained || selectedLanguage !== null && retained.entry.data.points.lang[retained.row] !== selectedLanguage) inspect(null, false);
+      const retained = "place" in preview || next.includes(preview.entry) ? preview : findStoryPoint(next, storyId(preview));
+      if (!retained || selectedLanguage !== null && ("place" in retained ? retained.lang : retained.entry.data.points.lang[retained.row]) !== selectedLanguage) inspect(null, false);
       else if (retained !== preview) inspect(retained, pinned);
     }
     language = selectedLanguage;

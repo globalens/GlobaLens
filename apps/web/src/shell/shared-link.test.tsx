@@ -56,9 +56,12 @@ test("a preview's link that does not load offers a retry, and never a latest edi
     expect(text).toContain(retry);
     expect(text).not.toContain(seeLatest);
   }
-  const gone = page(failedLoad(new ObjectGone(), null, true), { failed: false });
-  expect(gone).toContain(savedGone);
-  expect(gone).not.toContain(seeLatest);
+});
+
+test("a link to a pack that is gone never says so on a preview, which opens its view in the day it has", () => {
+  for (const text of [page(link, { failed: true, gone: true }), page(failedLoad(new ObjectGone(), null, true), { failed: false })]) {
+    for (const other of [savedGone, savedFailed, retry, retryCoverage, seeLatest]) expect(text).not.toContain(other);
+  }
 });
 
 test("the live site's link still offers the latest edition", () => {

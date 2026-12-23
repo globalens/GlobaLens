@@ -1,3 +1,5 @@
+import { strings } from "@globalens/ui";
+
 /** Natural Earth's low-resolution atlas is a fallback for missing admin tiles and the static globe.
  * Bounds and rings use integer thousandths of a degree, matching gen-geographic-names.py.
  * Polygons arrive ordered by specificity, with inland water first, then land and marine areas. */
@@ -35,7 +37,7 @@ export function nameAt(tile: AtlasTile, longitude: number, latitude: number): st
 
 /** Whether a name is a sea, a lake or a strait, and whether English puts "the" before it. */
 export function fromWater(name: string | null): {article: boolean} | null {
-  if (!name || name.includes(",") || /Territor|Islands|Naval|Cosmodrome|km from/.test(name) ||
+  if (!name || name.includes(",") || /Territor|Islands|Naval|Cosmodrome|^[\d,]+ km /.test(name) ||
       !/\b(Ocean|Sea|Gulf|Bay|Straits?|Channel|Sound|Passage|Bight|Inlet|Lakes?|Lagoa?|River)\b/.test(name)) return null;
   return {article: !/^(Lake|Lagoa?)\b(?! of)|(Lake|Bay|Sound|Inlet)$/.test(name)};
 }
@@ -58,16 +60,24 @@ async function geographicName(longitude: number, latitude: number): Promise<stri
   }
 }
 
-/** City names and the atlas are both local. For gaps between generalized coastlines,
- * name a polar region or give the distance to a real place, without claiming land or water. */
-export async function viewName(longitude: number, latitude: number): Promise<string> {
-  const {nearbyCity, nearestCity} = await import("./places");
-  const city = nearbyCity(longitude, latitude);
-  if (city) return city.name;
-  const atlas = await geographicName(longitude, latitude);
-  if (atlas) return atlas;
-  if (latitude >= 66.57) return "Arctic";
-  if (latitude <= -66.57) return "Antarctic";
-  const nearest = nearestCity(longitude, latitude);
-  return Math.round(nearest.km).toLocaleString("en-US") + " km from " + nearest.name;
+export interface ViewName {
+  name: string;
+  /** How far the named place is from the middle. The name is true for every ring at least this large. */
+  km: number;
+  /** No known place lies in the ring, and the name says where its middle is. */
+  point: boolean;
+}
+
+/** The names of places and the atlas are both local. A name is a place inside the ring, or the sea or
+ * the country around it. A small ring with none of them is described by the nearest city. */
+export async function viewName(longitude: number, latitude: number, radiusKm: number): Promise<ViewName> {
+  const [{distanceKm, eighthFrom, nearestCity, SMALL_RING_KM}, {placeInRing}] = await Promise.all([import("./places"), import("../reader/place-names")]);
+  const place = await placeInRing(longitude, latitude, radiusKm);
+  if (place) return {name:place.name, km:distanceKm(longitude, latitude, place.longitude, place.latitude), point:false};
+  const atlas = await geographicName(longitude, latitude), small = radiusKm < SMALL_RING_KM;
+  if (atlas && (!small || fromWater(atlas))) return {name:atlas, km:0, point:false};
+  if (!small && Math.abs(latitude) >= 66.57) return {name:latitude > 0 ? "Arctic" : "Antarctic", km:0, point:false};
+  const {km, name, ...city} = nearestCity(longitude, latitude);
+  return {name:strings.panel.fromPoint.replace("{distance}", Math.round(km).toLocaleString("en-US"))
+    .replace("{direction}", strings.panel.directions[eighthFrom(longitude, latitude, city.longitude, city.latitude)] ?? "").replace("{place}", name), km:0, point:true};
 }

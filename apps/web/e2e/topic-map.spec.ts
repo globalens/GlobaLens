@@ -42,7 +42,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   await expect(card.getByRole("link")).toBeAttached();
 });
 
-test("a listed headline whose hour is not loaded has its light and its button, which open that hour", async ({page}) => {
+test("a listed headline whose hour is not loaded has its light and its button, which open its card", async ({page}) => {
   // The index names reports that the loaded hours do not hold.
   await page.route("**/reader-search/v3/*/rows-*.json", async route => {
     const response = await route.fetch();
@@ -60,11 +60,15 @@ test("a listed headline whose hour is not loaded has its light and its button, w
   if (!box) throw new Error("Missing globe bounds");
   await expect.poll(() => warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2)).toBeGreaterThan(60);
   const story = () => new URL(page.url()).searchParams;
+  const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
   for (const press of [() => pin.click(), () => globe.click()]) {
     await press();
     await expect.poll(() => story().get("story")).toMatch(/^\d+\.1\d{6}$/);
-    expect(story().get("at")).toBe("2026-11-30T00");
-    await page.goBack();
+    await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
+    // The subject and the time are still the reader's.
+    expect([story().get("q"), story().get("at"), story().get("span")]).toEqual(["dispatch", null, null]);
+    await card.getByRole("button", {name:"Close map headline"}).click();
+    await expect(card).toHaveCount(0);
     await expect.poll(() => story().get("q")).toBe("dispatch");
     await expect(pin).toBeAttached();
     await expect.poll(() => warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2)).toBeGreaterThan(60);

@@ -1,7 +1,8 @@
 import type {Map as LibreMap} from "maplibre-gl";
 import {expect, test, vi} from "vitest";
 import type {CoverageEntry} from "./coverage";
-import {createTopicPoints} from "./topic-points";
+import type {ListedStory} from "./story-point";
+import {createTopicPoints as create} from "./topic-points";
 
 vi.mock("./coverage", () => ({vectorsFor:({vectors}: {vectors: Float32Array}) => vectors}));
 
@@ -25,6 +26,11 @@ function fakeMap() {
 /** One loaded hour with one headline at 0, 90. */
 const entries = [{data:{points:{iv:[1], key:[7]}}, vectors:Float32Array.of(0, 1, 0)}] as unknown as CoverageEntry[];
 const away = {longitude:30.5, latitude:50.4};
+/** The lights use the place and the identity of a row. */
+function createTopicPoints(map: LibreMap) {
+  const points = create(map);
+  return {...points, update:(loaded: readonly CoverageEntry[], rows: readonly Partial<ListedStory>[] | null) => { points.update(loaded, rows as ListedStory[] | null); }};
+}
 const moves = "text-variable-anchor-offset";
 
 test("a listed headline has its light, whether its hour is loaded or not", () => {
@@ -36,11 +42,13 @@ test("a listed headline has its light, whether its hour is loaded or not", () =>
   expect(points.find({iv:3, key:9})).toBeNull();
 });
 
-test("a light whose hour is not loaded opens with that hour, but a loaded headline of the same place goes first", () => {
+test("a light whose hour is not loaded opens with what the list knows, but a loaded headline of the same place goes first", () => {
   const {map} = fakeMap();
   const points = createTopicPoints(map);
   points.update(entries, [{iv:2, key:8, place:away}]);
   expect(points.pick(0, 0, 6)).toEqual({iv:2, key:8, place:away});
+  expect(points.opens({iv:2, key:8})).toEqual({iv:2, key:8, place:away});
+  expect(points.opens({iv:3, key:9})).toBeNull();
   points.update(entries, [{iv:2, key:8, place:{longitude:90, latitude:0}}, {iv:1, key:7}]);
   expect(points.pick(0, 0, 6)).toEqual({entry:entries[0], row:0});
 });

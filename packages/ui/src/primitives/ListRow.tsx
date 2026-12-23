@@ -16,6 +16,8 @@ export interface OutletCopies {
   count: number;
   /** Earliest publication or interval time among the matching loaded identities, in milliseconds. */
   firstAt: number;
+  /** The outlet gave no time, and `firstAt` is when GDELT collected the report. */
+  collected?: true | undefined;
   original?: { href: string; title: string; lang: string; gloss?: Gloss | undefined };
 }
 
@@ -27,6 +29,8 @@ export interface ListRowProps {
   href: string;
   outlet: string;
   at: number;
+  /** The outlet gave no time, and `at` is when GDELT collected the report. */
+  collected?: boolean | undefined;
   now: number;
   timeZone?: string | undefined;
   lead?: boolean;
@@ -48,7 +52,7 @@ export interface ListRowProps {
 }
 
 /** One headline: the whole title is the link out; outlet and time sit in <bdi>. */
-export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, place, readerLanguages, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
+export function ListRow({ title, lang, href, outlet, at, collected, now, timeZone, copies, onCopiesOpen, lead, mentionLabel, selected, distanceKm, place, readerLanguages, languages, gloss, onHighlight, mapPending, onMap }: ListRowProps) {
   const dir = directionOf(lang);
   const [open, setOpen] = useState(false);
   const breakdown = useId(), name = useId(), pin = useId();
@@ -77,7 +81,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
       <div className={styles.meta}>
         <p>
           <bdi>{outlet}</bdi>
-          <bdi><Time at={at} now={now} timeZone={timeZone} /></bdi>
+          <bdi>{collected && strings.headlines.collected + " "}<Time at={at} now={now} timeZone={timeZone} /></bdi>
           {place && <bdi>{readerStrings.mentions.replace("{place}", place)}</bdi>}
           {language && <span title={lang.startsWith("und-") && language !== readerStrings.unconfirmed ? readerStrings.scriptOnly : undefined}>{language}</span>}
           {copies && (copies.byOutlet ? <button type="button" className={styles.copies} aria-expanded={open} aria-controls={breakdown}
@@ -100,7 +104,8 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
               return <div key={source.outlet} className={styles.source}>
                 <dt>{source.outlet ? <bdi>{source.outlet}</bdi> : strings.headlines.missingOutlet}</dt>
                 <dd>{source.count > 1 && <>{strings.headlines.matches.replace("{count}", source.count.toLocaleString())} · </>}
-                  {source.count > 1 ? strings.headlines.earliest : strings.headlines.time} <bdi>
+                  {source.count > 1 ? source.collected ? strings.headlines.firstCollected : strings.headlines.earliest
+                    : source.collected ? strings.headlines.collected : strings.headlines.time} <bdi>
                   <Time at={source.firstAt} now={now} timeZone={timeZone} />
                 </bdi>
                   {href && original && <a className={styles.sourceLink} href={href} lang={original.lang} dir={dir}

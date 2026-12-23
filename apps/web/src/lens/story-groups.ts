@@ -210,7 +210,8 @@ export class StoryGroups {
       ? {row, href} : previous?.linked;
     group.outlets.set(outlet, {
       outlet, count:(previous?.count ?? 0) + 1,
-      firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
+      ...(previous && previous.firstAt <= row.t * 60_000 ? {firstAt:previous.firstAt, collected:previous.collected}
+        : {firstAt:row.t * 60_000, collected:row.t === row.iv * 15 || undefined}),
       ...(linked && {linked}),
     });
     return group;
