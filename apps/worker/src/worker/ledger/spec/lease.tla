@@ -485,13 +485,25 @@ Alike == Permutations(Intervals) \cup Permutations(Workers) \cup Permutations(Pu
 (* that what was published in them is published again.)                    *)
 NoIntervalIsCommittedTwice == \A i \in Intervals : rows[i].times <= 1
 
-(* Every listed file ends published or set aside, or in one of the two     *)
-(* endings that say why there is no file: `gap` and `dead`. It stays so.   *)
-Ended(i) == rows[i].state \in {"published", "gap", "dead"} \/ rows[i].aside
+(* Once things stop going wrong, and if GDELT lists the file: every file   *)
+(* ends published, or in one of the two endings that say why there is no   *)
+(* file, `gap` and `dead`. It stays so. A file that is set aside has not   *)
+(* ended: it must come back. In the model the trouble stops because it is  *)
+(* paid for from a fixed sum. A file that goes wrong every time never ends.*)
+Ended(i) == rows[i].state \in {"published", "gap", "dead"} /\ ~rows[i].aside
 NoIntervalIsLost == \A i \in Intervals : <>[]Ended(i)
 
 (* A worker whose lease has passed to another never changes a row.         *)
 StaleTokenNeverChangesARow == ~staleToken
+
+(* What the token check is for: whoever holds the current token of a row   *)
+(* finds the row as it left it. (A promotion takes the row back to an      *)
+(* earlier moment. There the epoch stops the old holder, not the token.)   *)
+TheHolderFindsTheRowAsItLeftIt ==
+  \A w \in Workers :
+    LET held == worker[w]
+    IN  (held.at # "idle" /\ held.token = Row(w).token /\ held.epoch = epoch)
+          => IF held.at = "aside" THEN Row(w).aside ELSE Row(w).state = held.at
 
 (* Nobody who began under an older epoch ever changes a row.               *)
 StaleEpochNeverChangesARow == ~staleEpoch

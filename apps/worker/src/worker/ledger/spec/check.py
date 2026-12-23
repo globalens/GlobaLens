@@ -34,7 +34,7 @@ LIMIT_SECONDS = 240
 MUST_HOLD = ("today", "today-ends", "promotion", "promotion-ends")
 
 MUST_FAIL = {
-    "no-token-check": "StaleTokenNeverChangesARow",
+    "no-token-check": "TheHolderFindsTheRowAsItLeftIt",
     "no-epoch-check": "StaleEpochNeverChangesARow",
     "no-epoch-in-pointer": "ThePointerNeverGoesBack",
     "no-pass-check": "OlderPassNeverWritesAfterANewer",

@@ -576,8 +576,9 @@ is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why
 | Property | In plain words |
 |---|---|
 | `NoIntervalIsCommittedTwice` | A file becomes `published` at most once |
-| `NoIntervalIsLost` | With fair scheduling, every listed file ends `published` or set aside, or in `gap` or `dead`, which say why there is no file |
+| `NoIntervalIsLost` | Once things stop going wrong, every file GDELT lists ends `published`, or in `gap` or `dead`, which say why there is no file. A file that is set aside has not ended: it comes back |
 | `StaleTokenNeverChangesARow` | A worker whose lease has passed to another changes nothing |
+| `TheHolderFindsTheRowAsItLeftIt` | What that is for: a worker that holds the row's current token finds the row as it left it, because nobody else can have changed it |
 | `StaleEpochNeverChangesARow` | After a promotion, nobody who began before it changes a row (Phase 2) |
 | `OlderPassNeverWritesAfterANewer` | Once a newer pass has begun, an older one changes nothing in the ledger |
 | `ThePointerNeverGoesBack` | An older pass never replaces the `now.json` of a newer one |
