@@ -9,8 +9,9 @@ import {StoryGroups} from "./story-groups";
 const PAGE = 50;
 /** Files read at once, about 8 kB each. The headlines of one place share them. */
 const FILES = 24;
-/** After this many reads without a match, the list waits for a press. */
-const PATIENCE = 12;
+/** After this many reads without a match the list says so, and waits for a press. The index does not know
+ * the languages, so a rare one would otherwise read every file of a common word. */
+const PATIENCE = 3;
 
 /** The headlines of a ring or an area with some words, from the index of the whole day. The same rows
  * as LensQuery, without reading an hour of titles for each few that match. */
