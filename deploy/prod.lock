@@ -15,3 +15,12 @@ primary = "paid"
 # [drill]
 # node = "paid"
 # services = ["cloudflared"]
+
+[release]
+source = "f7252c1c503739155c4d2283229346622c611276"
+
+[images]
+postgres = "ghcr.io/globalens/postgres@sha256:f3015981a237169e6231cf3558a455cd65515e28a895ae28464be47bbf4fca39"
+migrate = "ghcr.io/globalens/migrate@sha256:808f122b93574ae4d57a6ef534fb8aa69f4564d912fdf6df6a4755d5ad3480a3"
+worker = "ghcr.io/globalens/worker@sha256:c6f7f6603fa769d9eecc5a115d78fa13750e972c875a9a2af730a13d3d5e216b"
+edge = "ghcr.io/globalens/edge@sha256:9bfb9989f6c8a6b32d17cebb5f9585d136be6007c30c6d7e47dad11780ea5ca1"
