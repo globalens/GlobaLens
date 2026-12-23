@@ -90,6 +90,7 @@ The index holds every headline that the site shows, also those that name only a 
 
 - Korean is cut like Chinese, because it writes "at" and "of" onto the word. The Turkish İ and ı count as i. The index is version 3.
 - Single letters with dots between them are one word without the dots, in every script that writes spaces: "U.S." is "US", and "D.C." is "DC". The letters touch, and a name that follows directly ("A.I.Matics") keeps them apart.
+- Six abbreviations are everyday words too: AI, UN, US, IT, WHO and ICE. Typed in capitals or with dots, they find only headlines that write them so. "ai", "un" and "us" mean the abbreviation in any case when nothing else is typed; in small letters in a phrase they are ordinary words ("un homme"). A headline all in capitals does not count, because there "UN" is as likely the Spanish article. A general rule for capitals would lose the Italian "Ue" and the British "Nato", which mean the same.
 - The parts of one typed word stand side by side in the headline: "9/11", "AT&T", 北海道. The index files two short neighbours together, and the whole rule is asked again when a row is read.
 - One function decides what Enter will do. The sentence in the box and the key both ask it.
 - "Vitória" goes to Brazil's city, and ten more names that are everyday words search the headlines.

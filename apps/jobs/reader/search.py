@@ -101,19 +101,36 @@ def _bare(word: str) -> str:
     return _LATIN.sub(lambda letter: _unmarked(letter[0]).translate(_LETTERS), word)
 
 
+# These six are everyday words as well: "un homme", "who", the Italian "ai". Written in capitals or
+# with dots they are the abbreviation, filed as a word of its own that keeps its capitals.
+_ABBREVIATIONS = frozenset({"AI", "UN", "US", "IT", "WHO", "ICE"})
+
+
+def _join(letters: re.Match[str]) -> str:
+    word = letters[0].replace(".", "")
+    return word.upper() if word.upper() in _ABBREVIATIONS else word
+
+
 def headline_words(text: str) -> set[str]:
     """Everything one line, a title or its gloss, can be found by.
 
     A word with accents is there twice, as written and without them: whoever types none finds both.
     Writing without spaces is there by its single letters, its pairs and, in Thai, its threes. Two
-    neighbours of a letter or two are there together as well, for "9/11", "1-1" and "AT&T"."""
-    lowered = unicodedata.normalize("NFKC", _DOTTED.sub("i", text)).lower()
+    neighbours of a letter or two are there together as well, for "9/11", "1-1" and "AT&T".
+    In a headline all in capitals they say nothing about an abbreviation."""
+    loud = not any(unicodedata.category(c) in ("Ll", "Lo") and c not in "ªº" for c in text)
+    plain = unicodedata.normalize("NFKC", _DOTTED.sub("i", text))
     found: set[str] = set()
     before: tuple[str, str] | None = None
-    plain = _OPTIONAL.sub(_optional, lowered).translate(_SAME)
-    plain = _INITIALS.sub(lambda letters: letters[0].replace(".", ""), plain)
-    for han, thai, word in _WORDS.findall(plain):
+    for han, thai, written in _WORDS.findall(
+        _INITIALS.sub(_join, plain.lower() if loud else plain)
+    ):
         short = None
+        if written in _ABBREVIATIONS:
+            found.add(written)
+        word = _OPTIONAL.sub(_optional, written.lower()).translate(_SAME)
+        if written and not word:
+            continue  # a mark alone
         if word:
             spellings = (word, _bare(word))
             found.update(spellings)

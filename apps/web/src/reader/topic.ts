@@ -37,14 +37,26 @@ const bare = (word: string) => word.replace(latin, letter => {
   return letters[plain] ?? plain;
 });
 
-/** The words of a text, in order. */
-function split(text: string): string[] {
+// These six are everyday words as well: "un homme", "who", the Italian "ai". Written in capitals or with
+// dots they are the abbreviation, a word of its own that keeps its capitals here and in the index.
+const abbreviations = new Set(["AI", "UN", "US", "IT", "WHO", "ICE"]);
+/** Typed alone, these are the abbreviation in any case: a phone writes "Ai". */
+const alone = new Set(["ai", "un", "us"]);
+
+const lower = (word: string) => abbreviations.has(word) ? word : word.toLowerCase()
+  // A mark after a Latin letter is that letter's own accent, and it is decided word by word.
+  .replace(optional, found => /^\p{M}/u.test(found) && found.charCodeAt(0) < 0x370 ? found : unmarked(found))
+  .replace(/[ςёکیىہـ]/gu, letter => same[letter] ?? letter);
+
+/** The words of a text, in order. In a headline all in capitals they say nothing about an abbreviation. */
+function split(text: string, isHeadline: boolean): string[] {
+  const loud = isHeadline && !/[\p{Ll}\p{Lo}]/u.test(text.replace(/[ªº]/gu, ""));
   // Turkish writes "İklim" and "ılık", and elsewhere the same letters are I and i. All four are one letter here.
-  return text.replace(/İ|ı|[Ii]\u0307/gu, "i").normalize("NFKC").toLowerCase()
-    // A mark after a Latin letter is that letter's own accent, and it is decided word by word.
-    .replace(optional, found => /^\p{M}/u.test(found) && found.charCodeAt(0) < 0x370 ? found : unmarked(found))
-    .replace(/[ςёکیىہـ]/gu, letter => same[letter] ?? letter)
-    .replace(initials, found => found.replaceAll(".", "")).match(words) ?? [];
+  const plain = text.replace(/İ|ı|[Ii]\u0307/gu, "i").normalize("NFKC");
+  return ((loud ? plain.toLowerCase() : plain).replace(initials, found => {
+    const word = found.replaceAll(".", ""), capitals = word.toUpperCase();
+    return abbreviations.has(capitals) ? capitals : word;
+  }).match(words) ?? []).map(lower).filter(Boolean);
 }
 
 const runs = (word: string, length: number) => {
@@ -54,7 +66,11 @@ const runs = (word: string, length: number) => {
 /** A letter or two say nothing alone. Beside another such word they are "9/11", "1-1" and "AT&T". */
 const isShort = (word: string | undefined) => !!word && !reach(word) && Array.from(word).length <= 2;
 /** The words of a search as they were typed, each in its parts: "covid-19 test" has two and one. */
-const typedWords = (topic: string) => cleanTopic(topic).split(" ").map(split).filter(parts => parts.length);
+function typedWords(topic: string) {
+  const typed = cleanTopic(topic).split(" ").map(word => split(word, false)).filter(parts => parts.length);
+  const [only, ...others] = typed.flat();
+  return only && !others.length && alone.has(only) ? [[only.toUpperCase()]] : typed;
+}
 
 /** The entries of the index that a headline needs, in any order (headline_words in apps/jobs/reader/search.py). */
 export function searchWords(topic: string): string[] {
@@ -63,7 +79,7 @@ export function searchWords(topic: string): string[] {
     if (most) return runs(word, Math.min(most, Array.from(word).length));
     if (!isShort(word)) return [word];
     const next = parts[i + 1];
-    return next && isShort(next) ? [word + " " + next] : isShort(parts[i - 1]) ? [] : [word];
+    return next && isShort(next) ? [(word + " " + next).toLowerCase()] : isShort(parts[i - 1]) ? [] : [word];
   })))];
 }
 
@@ -73,7 +89,9 @@ function standsIn(headline: readonly string[], parts: readonly string[]) {
   return headline.some((_, at) => parts.every((part, i) => {
     const word = headline[at + i];
     if (word === undefined) return false;
-    if (!reach(part)) return word === part || bare(word) === part;
+    // "who" finds "WHO" too, but not the other way round.
+    const plain = word.toLowerCase();
+    if (!reach(part)) return word === part || plain === part || bare(plain) === part;
     return i ? i < last ? word === part : word.startsWith(part) : last ? word.endsWith(part) : word.includes(part);
   }));
 }
@@ -83,7 +101,7 @@ export function topicMatcher(topic: string): (title: string, ...glosses: (string
   if (!cleanTopic(topic)) return () => true;
   const typed = typedWords(topic);
   return (...lines) => {
-    const headline = lines.map(line => split(line ?? ""));
+    const headline = lines.map(line => split(line ?? "", true));
     // Signs alone, such as "!!!", are no word.
     return typed.length > 0 && typed.every(parts => headline.some(words => standsIn(words, parts)));
   };
