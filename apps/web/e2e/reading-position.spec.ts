@@ -216,7 +216,7 @@ for (const [topic,answer] of [["nothing-like-this","No headlines with “nothing
     await page.getByRole("searchbox").press("Enter");
     await expect(list(page).getByRole("button",{name:"Clear topic"})).toBeInViewport();
     await expect(list(page).getByText(answer).first()).toBeInViewport();
-    if (topic === "nothing-like-this") await expect(list(page).getByRole("button",{name:/Search worldwide/})).toBeInViewport();
+    if (topic === "nothing-like-this") await expect(list(page).getByRole("button",{name:/^Show all news/})).toBeInViewport();
   });
 }
 

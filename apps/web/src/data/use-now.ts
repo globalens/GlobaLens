@@ -10,7 +10,7 @@ import { dataPlaneBase } from "./base";
 import { DayLimit } from "./day-limit";
 import { SITE_HOSTS } from "./hosts";
 import { FIRST_LOAD_BYTES, ObjectGone, UPDATE_BYTES, readNowResponse } from "./point-window-http";
-import { newer, type NowDoc } from "./now";
+import { newer, SEARCH_FOLDER, type NowDoc } from "./now";
 
 /** How often a visible page asks for now.json again. The publisher writes it every pass. */
 export const REFRESH_MS = 60_000;
@@ -46,13 +46,13 @@ export function useNowFeed(): { data: DataState; retry: () => void } {
         const {readSharedPass} = await import("./point-window");
         doc = await readSharedPass(base,pass,request.signal);
       } else {
-        const file = edition ? "reader-search/v1/" + edition + "/now.json" : "now.json";
+        const file = edition ? SEARCH_FOLDER + edition + "/now.json" : "now.json";
         const response = await fetch(new URL(file,base), {
           cache:"no-store",credentials:"omit",redirect:"error",signal:request.signal,
         });
         doc = await readNowResponse(response,lastGood.current ? UPDATE_BYTES : FIRST_LOAD_BYTES);
       }
-      if (edition && doc.search !== "reader-search/v1/" + edition + "/") throw new Error("Different shared edition");
+      if (edition && doc.search !== SEARCH_FOLDER + edition + "/") throw new Error("Different shared edition");
       if (inFlight.current !== request) return;
       const frozen = frozenView(url);
       lastGood.current = newer(lastGood.current, frozen ? {...doc, frozen} : doc);

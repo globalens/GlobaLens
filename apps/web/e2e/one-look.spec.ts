@@ -62,13 +62,13 @@ for (const width of [320, 360, 375]) {
   });
 }
 
-test("a search without an answer says the word and offers the whole world first", async ({page, isMobile}) => {
+test("a search without an answer says the word and offers one next step first", async ({page, isMobile}) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
   if (isMobile) await openList(page);
   const list = page.getByRole("region", {name: "Headlines from this area"});
   await expect(list.getByRole("status").filter({hasText: "nothing-like-this"})).toBeVisible();
   const buttons = await list.getByRole("button").allInnerTexts();
-  expect(buttons.indexOf("Search worldwide")).toBe(1); // after the topic itself, which can be cleared
+  expect(buttons.indexOf("Try another word")).toBe(1); // after the topic itself, which can be cleared
   // The ring holds other news, so the way on is to drop the word. The view stays.
   await expect(list.getByRole("button", {name: /nearest report/})).toHaveCount(0);
   const before = new URL(page.url()).searchParams.get("ll");

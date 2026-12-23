@@ -222,8 +222,8 @@ test("worldwide results offer the same line", async ({ page }) => {
   await translator(page, { ja: "available" });
   await page.route("**/terms-*.json", route => route.fulfill({ json: { dispatch: [0] } }));
   await page.route("**/rows-0.json", async route => {
-    const [original] = await (await route.fetch()).json() as [object];
-    await route.fulfill({ json: [{ ...original, title: "地元の図書館で新しい展示", language: 28, url: null }] });
+    const [[, , hash, place, [[iv, key, t, outlet]]]] = await (await route.fetch()).json();
+    await route.fulfill({ json: [["地元の図書館で新しい展示", 28, hash, place, [[iv, key, t, outlet, null]]]] });
   });
   // The standing feed has a worldwide search index. The one with several scripts has none.
   await page.goto("/?ll=20,30");

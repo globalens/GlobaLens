@@ -27,7 +27,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   // "patch" occurs within the displayed word "dispatch" only.
   await field.fill("patch");
   await field.press("Enter");
-  await expect(page.getByText("No headlines with “patch” here.")).toBeAttached();
+  await expect(page.getByText("Found no headlines with “patch” in this day’s news.")).toBeAttached();
   await expect(card).toHaveCount(0);
   await expect.poll(centrePixels).toBe(0);
   await globe.hover();
@@ -43,7 +43,8 @@ test("only a listed city headline can be hovered and pinned during a topic searc
 });
 
 test("failed title loads have no topic marks, and retry and language changes update the visible point", async ({page}) => {
-  await page.route("**/titles/*.arrow",route => route.abort());
+  // The ring asks the index of the day first, and reads the titles themselves when it does not load.
+  await page.route(/\/(titles|reader-search)\//,route => route.abort());
   await page.goto("/?ll=20,30&z=4&q=dispatch");
   const section = page.getByRole("region", {name:"Headlines from this area"});
   const globe = page.getByRole("region", {name:"Interactive globe"});
@@ -53,13 +54,14 @@ test("failed title loads have no topic marks, and retry and language changes upd
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await expect(section.getByRole("button", {name:"Retry"})).toBeAttached();
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeLessThan(20);
-  await page.unroute("**/titles/*.arrow");
+  await page.unroute(/\/(titles|reader-search)\//);
   await section.getByRole("button", {name:"Retry"}).click();
   await expect(section.getByRole("link", {name:"Synthetic city dispatch"})).toBeAttached();
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeGreaterThan(60);
   await globe.focus();
   await page.keyboard.press("2");
-  await expect(section.getByRole("link")).toHaveCount(0);
+  // No headline here is in that language. The list goes on worldwide, and the map keeps to the ring.
+  await expect(section.getByRole("list", {name:"Worldwide headlines"})).toBeAttached();
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeLessThan(20);
   await page.keyboard.press("1");
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeGreaterThan(60);
@@ -87,8 +89,11 @@ test("a restored location and historical hour clear the preceding topic pin", as
       await expect(card.getByRole("link")).toBeAttached();
     } else {
       await expect(card).toHaveCount(0);
-      await expect(section.getByText(/^No headlines with “dispatch” here( yet)?\.$/)).toBeAttached();
-      await expect(pin).toHaveCount(0);
+      await expect(section.getByText(/^No headlines with “dispatch” here( yet| at this time)?[.,]/)).toBeAttached();
+      // What is listed now comes from the whole world, not from the area the map left.
+      const pins = section.getByRole("button", {name:/Show on map/});
+      const world = section.getByRole("list", {name:"Worldwide headlines"}).getByRole("button", {name:/Show on map/});
+      await expect.poll(async () => await pins.count() - await world.count()).toBe(0);
     }
   }
 });

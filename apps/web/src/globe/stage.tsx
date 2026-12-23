@@ -31,7 +31,7 @@ const noEntries = [] as const;
 const CLOSE_KM = 1800;
 
 export function GlobeStage() {
-  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, returnToNewspaper } = useGlobeStage();
+  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, pinFromList, returnToNewspaper } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
@@ -192,7 +192,7 @@ export function GlobeStage() {
         </div>
         {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
           <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview}
-            focusClose={newspaperPinOpen} lowDetail={mapMode === "own-only"}
+            focusClose={newspaperPinOpen || (pinFromList && "lost")} lowDetail={mapMode === "own-only"}
             close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}
         {webgl === "lost" && <p role="status" className={styles.notice}>{strings.globe.mapFailed}</p>}

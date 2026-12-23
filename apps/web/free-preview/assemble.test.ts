@@ -34,7 +34,7 @@ beforeEach(() => {
   put("site/_headers", siteHeaders);
   put("edition/now.json", JSON.stringify({ streams: { english: null, translated: { stamp: `${DAY}T23:45:00Z` } } }));
   put(`edition/live/dt=${DAY}/titles/${HASH}.arrow`, "shard");
-  put(`edition/reader-search/v1/${HASH}/rows-0.json`, "[]");
+  put(`edition/reader-search/v2/${HASH}/rows-0.json`, "[]");
   put(`edition/${pin.key}`, map);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -82,7 +82,7 @@ test("the headers keep the site's rules, stay out of search engines and hold has
   expect(page.get("X-Robots-Tag")).toBe("noindex");
   expect(page.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
   expect(new Map(headersFor(rules, "/data/now.json")).get("Cache-Control")).toBe("no-cache");
-  expect(new Map(headersFor(rules, `/data/reader-search/v1/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
+  expect(new Map(headersFor(rules, `/data/reader-search/v2/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
 });
 
 test("the committed files name no day or a whole one, and a site that is not a preview", () => {

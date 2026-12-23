@@ -26,7 +26,8 @@ export function NoHeadline({report, pinned}: {report:CityTitle | null; pinned:bo
 }
 
 export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
-  base:string; point:StoryPoint; pinned:boolean; focusClose:boolean; lowDetail:boolean; close:()=>void;
+  base:string; point:StoryPoint; pinned:boolean; /** "lost" takes the keyboard only from a button that went away. */
+  focusClose:boolean | "lost"; lowDetail:boolean; close:()=>void;
 }) {
   const [row, setRow] = useState<CityTitle | null>(null);
   const [leftOut, setLeftOut] = useState<CityTitle | null>(null);
@@ -67,7 +68,7 @@ export function MapStory({base, point, pinned, focusClose, lowDetail, close}: {
     };
   }, [pinned]);
   useEffect(() => {
-    if (focusClose) closeButton.current?.focus({preventScroll:true});
+    if (focusClose === true || (focusClose && document.activeElement === document.body)) closeButton.current?.focus({preventScroll:true});
   }, [focusClose]);
   useEffect(() => {
     const request = new AbortController();

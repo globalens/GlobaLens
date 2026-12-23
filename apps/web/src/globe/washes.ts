@@ -2,6 +2,7 @@ import { polygonCode, SOURCE_IDS, type GeoLayer } from "@globalens/basemap";
 import type { DecodedPointShard } from "@globalens/lens/point-shard";
 import type { FillLayerSpecification, Map as MapLibre, MapGeoJSONFeature } from "maplibre-gl";
 import type { AreaCode } from "../lens/areas";
+import { placeHeading, regionName } from "./disputed";
 
 type Entry = { data: Pick<DecodedPointShard, "areas"> };
 type Pixel = { x: number; y: number };
@@ -102,7 +103,7 @@ export function createWashes(map: MapLibre) {
     const names = new Map<string,string>();
     for (const feature of [...centerHits, ...candidates]) {
       const name = feature.properties?.name;
-      if (typeof name === "string" && name.trim()) names.set(featureKey(feature), name);
+      if (typeof name === "string" && name.trim()) names.set(featureKey(feature), regionName(name));
     }
     return [...hits].flatMap(key => {
       const name = names.get(key);
@@ -115,7 +116,8 @@ export function createWashes(map: MapLibre) {
     if (!map.isSourceLoaded(SOURCE_IDS.geo)) return {codes: [], place: null};
     const features = map.queryRenderedFeatures(center, options);
     const names = ["adm1", "countries"].map(layer => features.find(f => f.sourceLayer === layer)?.properties?.name);
-    const place = [...new Set(names.filter((name): name is string => typeof name === "string" && !!name.trim()))].join(", ");
+    const [region, country] = names.map(name => typeof name === "string" ? name : undefined);
+    const place = placeHeading(region, country);
     return {codes: touched(center, radius, features), place};
   }
   // Transparent fills still take part in the geographic lookup for broader-area headlines.

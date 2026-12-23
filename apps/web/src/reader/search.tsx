@@ -1,10 +1,12 @@
 import {readerStrings as copy, strings} from "@globalens/ui";
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
+import {SEARCH_FOLDER} from "../data/now";
 import {useGlobeStage} from "../globe/provider";
+import {destinationOf} from "../globe/picked-place";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
-import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Towns} from "../globe/places";
-import {allPlaceNames, placeNames, placeTowns} from "./place-names";
+import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Regions, type Towns} from "../globe/places";
+import {allPlaceNames, placeNames, placeRegions, placeTowns} from "./place-names";
 import {cleanTopic} from "./topic";
 import {selectTopic, useTopic} from "./use-topic";
 import styles from "./tools.module.css";
@@ -12,22 +14,24 @@ import styles from "./tools.module.css";
 /** How long Enter waits for the place files. After that it goes on with the names it has. */
 const ENTER_WAIT_MS = 10_000;
 
-export function Search({done,resume,worldwide=false}: {done:()=>void; resume:WorldSearchReturn | null; worldwide?:boolean}) {
+export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn | null}) {
   const {goToPlace,setDetent,peeking,coverage,language} = useGlobeStage();
   const field = useRef<HTMLInputElement>(null);
   const locationRequest = useRef(0);
   const [locationStatus,setLocationStatus] = useState<"idle" | "pending" | "unavailable" | "noCity">("idle");
   useEffect(() => () => {locationRequest.current++;}, []);
-  useEffect(() => {if (!resume) field.current?.focus();}, [resume]);
+  // The words that are searched already are selected, so typing replaces them.
+  useEffect(() => {if (!resume) {field.current?.focus(); field.current?.select();}}, [resume]);
   const [position,setPosition] = useState(resume);
-  const ref = position ? "reader-search/v1/" + position.edition + "/" : coverage.shownNow?.search;
+  const ref = position ? SEARCH_FOLDER + position.edition + "/" : coverage.shownNow?.search;
   const searchRoot = ref && coverage.windowData ? new URL(ref,coverage.windowData.base).href : null;
   const topic = useTopic();
   const [query,setQuery] = useState(resume?.query ?? topic);
-  const [world,setWorld] = useState(cleanTopic(resume?.query ?? (worldwide ? topic : "")));
+  const [world,setWorld] = useState(cleanTopic(resume?.query ?? ""));
   const text = cleanTopic(query);
   const [names,setNames] = useState<PlaceNames | null>(null);
   const [towns,setTowns] = useState<Towns | null>(null);
+  const [regions,setRegions] = useState<Regions | null>(null);
   // The text for which every list has arrived, or failed. Only then is it known that nothing matches.
   const [settled,setSettled] = useState<string | null>(null);
   const [waiting,setWaiting] = useState<string | null>(null);
@@ -41,17 +45,16 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
       if (latest.current === text) setNames(shown => !known.towns && shown?.towns && shown.cities === known.cities ? shown : known);
     };
     placeNames(text)?.then(show, failed);
-    const every = [placeTowns().then(setTowns), allPlaceNames(text)?.then(show)];
+    const every = [placeTowns().then(setTowns), placeRegions().then(setRegions), allPlaceNames(text)?.then(show)];
     void Promise.allSettled(every).then(() => {if (latest.current === text) setSettled(text);});
     return () => {latest.current = "";};
   }, [text]);
-  const places = useMemo(() => searchPlaces(text,names,towns), [text,names,towns]);
+  const places = useMemo(() => searchPlaces(text,names,towns,regions), [text,names,towns,regions]);
   // Enter never uses a guess. It waits for the other places, one of which may be what was typed.
-  const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text) : null, [places,text,names,settled]);
+  const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text,regions) : null, [places,text,names,regions,settled]);
   const destination = places[0]?.exact ? places[0] : null;
   function choosePlace(place: Place) {
-    // A country leads to its capital, and the news around that is not "within 150 km of Japan".
-    goToPlace(place.longitude,place.latitude,{name:place.isCountry ? undefined : place.name}); done();
+    goToPlace(place.longitude,place.latitude,destinationOf(place)); done();
   }
   function locateCity() {
     const request = ++locationRequest.current;
@@ -85,10 +88,10 @@ export function Search({done,resume,worldwide=false}: {done:()=>void; resume:Wor
     const inTime = <T,>(file: Promise<T> | null) => Promise.race([file?.catch(() => null) ?? null,late]);
     const known = await inTime(placeNames(text)) ?? names;
     let [first] = searchPlaces(text,known);
-    // A city comes before a town of the same name, so only other words wait for the towns.
+    // A city comes before a town or a state of the same name, so only other words wait for those.
     if (!first?.exact) {
-      const [all, every] = await Promise.all([inTime(placeTowns()), inTime(allPlaceNames(text))]);
-      [first] = searchPlaces(text,every ?? known,all ?? towns);
+      const [all, states, every] = await Promise.all([inTime(placeTowns()), inTime(placeRegions()), inTime(allPlaceNames(text))]);
+      [first] = searchPlaces(text,every ?? known,all ?? towns,states ?? regions);
     }
     if (latest.current !== text) return;
     setWaiting(null);

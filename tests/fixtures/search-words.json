@@ -1,0 +1,53 @@
+{
+  "about": "What a headline can be found by (apps/jobs/reader/search.py) and what a search asks for (apps/web/src/reader/topic.ts). Both sides are tested against this file. The headlines are invented.",
+  "cases": [
+    {"topic": "weather", "asks": ["weather"], "title": "Wet-weather warning", "found": true},
+    {"topic": "weather", "asks": ["weather"], "title": "Mayweather opens a gym", "found": false},
+    {"topic": "weather", "asks": ["weather"], "title": "Weekend weatherproofing workshop", "found": false},
+    {"topic": "WEATHER friday", "asks": ["weather", "friday"], "title": "Friday outlook: WEATHER", "found": true},
+    {"topic": "covid-19", "asks": ["covid", "19"], "title": "Clinic closes after Covid-19 cases", "found": true},
+    {"topic": "u.s.", "asks": ["u", "s"], "title": "U.S. and partners sign", "found": true},
+    {"topic": "ukraine", "asks": ["ukraine"], "title": "Ukraine's harvest begins", "found": true},
+    {"topic": "C++", "asks": ["c"], "title": "Introduction to C++17", "found": true},
+
+    {"topic": "seleccion", "asks": ["seleccion"], "title": "La selección entrena", "found": true},
+    {"topic": "selección", "asks": ["selección"], "title": "La selección entrena", "found": true},
+    {"topic": "SELECCIÓN", "asks": ["selección"], "title": "La selección entrena", "found": true},
+    {"topic": "selección", "asks": ["selección"], "title": "La seleccion entrena", "found": false},
+    {"topic": "marché", "asks": ["marché"], "title": "Marche per la pace", "found": false},
+    {"topic": "bóng", "asks": ["bóng"], "title": "Bỏng nước sôi", "found": false},
+    {"topic": "bong", "asks": ["bong"], "title": "Bỏng nước sôi", "found": true},
+    {"topic": "da nang", "asks": ["da", "nang"], "title": "Đà Nẵng mở cầu mới", "found": true},
+    {"topic": "istanbul", "asks": ["istanbul"], "title": "İstanbul'da köprü açıldı", "found": true},
+    {"topic": "acildi", "asks": ["acildi"], "title": "İstanbul'da köprü açıldı", "found": true},
+    {"topic": "strasse", "asks": ["strasse"], "title": "Neue Straße eröffnet", "found": true},
+    {"topic": "lodz", "asks": ["lodz"], "title": "Łódź otwiera park", "found": true},
+
+    {"topic": "μετα", "asks": ["μετα"], "title": "Μετά τη βροχή", "found": true},
+    {"topic": "μετά", "asks": ["μετα"], "title": "ΜΕΤΑ ΤΗ ΒΡΟΧΗ", "found": true},
+    {"topic": "ΔΡΌΜΟΣ", "asks": ["δρομοσ"], "title": "Νέος δρόμος", "found": true},
+    {"topic": "елка", "asks": ["елка"], "title": "Ёлка на площади", "found": true},
+    {"topic": "мой", "asks": ["мой"], "title": "Мои дома", "found": false},
+    {"topic": "погода", "asks": ["погода"], "title": "Погода: прогноз", "found": true},
+    {"topic": "سلام", "asks": ["سلام"], "title": "السلام", "found": false},
+    {"topic": "اخبار", "asks": ["اخبار"], "title": "أخبار المدينة", "found": true},
+    {"topic": "أخبار", "asks": ["اخبار"], "title": "اخبار المدينة", "found": true},
+    {"topic": "محمد", "asks": ["محمد"], "title": "مُحَمَّد يفوز", "found": true},
+    {"topic": "کتاب", "asks": ["كتاب"], "title": "كتاب جديد", "found": true},
+    {"topic": "मिला", "asks": ["मिला"], "title": "मेला शुरू", "found": false},
+    {"topic": "मिला", "asks": ["मिला"], "title": "बच्चा मिला", "found": true},
+
+    {"topic": "雪", "asks": ["雪"], "title": "北海道で大雪", "found": true},
+    {"topic": "地震", "asks": ["地震"], "title": "東京地震速報", "found": true},
+    {"topic": "地球", "asks": ["地球"], "title": "東京地震速報", "found": false},
+    {"topic": "ニュース", "asks": ["ニュ", "ュー", "ース"], "title": "今日のニュース", "found": true},
+    {"topic": "ﾆｭｰｽ", "asks": ["ニュ", "ュー", "ース"], "title": "今日のニュース", "found": true},
+    {"topic": "iphone", "asks": ["iphone"], "title": "新型iPhone発売", "found": true},
+    {"topic": "ฝน", "asks": ["ฝน"], "title": "กรุงเทพฝนตก", "found": true},
+    {"topic": "กรุงเทพ", "asks": ["กรุ", "รุง", "ุงเ", "งเท", "เทพ"], "title": "กรุงเทพฝนตก", "found": true},
+    {"topic": "กรุง", "asks": ["กรุ", "รุง"], "title": "กรอบรุ่งเรือง", "found": false},
+    {"topic": "홍수", "asks": ["홍수"], "title": "홍수 경보", "found": true},
+
+    {"topic": "!!!", "asks": [], "title": "Synthetic news", "found": false}
+  ]
+}

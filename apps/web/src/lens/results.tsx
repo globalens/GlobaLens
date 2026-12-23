@@ -8,7 +8,11 @@ import {collectionRange,countCollectionRange,latestEdition,zoneSuffix} from "../
 import {pageZone} from "../data/zone";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
-import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
+import { openSearch, selectTopic, useTopic } from "../reader/use-topic";
+import { reportedAt, useWorld, worldCopies } from "../reader/use-world";
+import { useSuggestion } from "../reader/use-suggestion";
+import { destinationOf } from "../globe/picked-place";
+import { dismissWorldSearch, worldSearchReturn } from "../reader/world-history";
 import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
 import { readableKm } from "../globe/geometry";
 import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity } from "../globe/places";
@@ -16,6 +20,8 @@ import { findStoryPoint } from "../globe/story-point";
 import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
+import { searchIndex } from "../reader/search-index";
+import { TopicQuery } from "./topic-query";
 import { areaGroups, type AreaCode } from "./areas";
 import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
@@ -41,7 +47,9 @@ export interface LensResultsProps<T extends TitleEntry> {
 const spoken = typeof navigator === "undefined" ? [] : navigator.languages.map(tag => tag.split("-")[0] ?? tag);
 
 interface Selection {
-  query: LensQuery;
+  query: LensQuery | TopicQuery;
+  /** Reads the hours of titles themselves, for when the index of the day does not load. */
+  instead?: () => LensQuery;
   abort: AbortController;
   busy: boolean;
   /** How many pages have been read, and how many the reader had before. */
@@ -63,8 +71,13 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null}) {
-  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl,coverage,picked} = useGlobeStage();
   const topic = useTopic();
+  // The index holds the whole day. Another hour is read from its own titles.
+  const {at, span} = coverage.windowData?.selection ?? coverage.selection;
+  const wholeDay = at === null && span === 24;
+  const search = topic ? coverage.shownNow?.search : undefined;
+  const index = search ? new URL(search, base).href : null;
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage & {pages: number} | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
@@ -97,7 +110,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }, [display]);
 
   async function advance(selection: Selection) {
-    const {query, abort:{signal}} = selection;
+    const {abort:{signal}} = selection;
     if (selection.busy || signal.aborted) return;
     selection.busy = true;
     setStatus("busy");
@@ -113,7 +126,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       // The last page takes the button away. The keyboard goes on at the first headline that came with it.
       if (!next.more && older.current?.matches(":focus-visible")) goOn.current = displayed.current.length;
       setPage({...next, pages:selection.pages});
-      if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:query.loadedStories});
+      if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
       setClock(Date.now());
       setStatus("ready");
     }
@@ -122,7 +135,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       // A list the reader comes back to shows when it is as long as before, so nothing moves under them.
       // A replayed hour may need several reads before its first headline.
       do {
-        next = await query.next(signal);
+        next = await selection.query.next(signal).catch((error: unknown) => {
+          if (signal.aborted || selection.pages || !selection.instead) throw error;
+          selection.query = selection.instead();
+          return selection.query.next(signal);
+        });
         selection.pages++;
       } while (next.more && (selection.pages < selection.before || (hold && !next.rows.length)));
       if (!signal.aborted) await show(next);
@@ -139,11 +156,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }
 
   useEffect(() => {
-    if (topic && !area) { if (shown.current?.cap !== cap) setPage(null); setTopicPage(null); }
+    // Words that were nowhere in the last ring are most likely not in this one either. Their sentence
+    // stays until it is known, so it is not said again at every turn of the globe.
+    if (topic && !area) { if (shown.current?.cap !== cap) setPage(old => old && !old.rows.length ? old : null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, dayFetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false,
+      const titles = () => new LensQuery(base, entries, cap, vectorsFor, dayFetch, area, language, cache, topic, spatial, sharedEntryCount);
+      const selection: Selection = { ...(index && wholeDay ? {query:new TopicQuery(searchIndex(index), topic, cap, area, language ?? null), instead:titles} : {query:titles()}), abort, busy: false,
         // New data starts a new list, also for a reader who had asked for older headlines.
         pages: 0, before: shown.current && shown.current.entries !== entries ? 1 : savedPages(place) };
       active.current = selection;
@@ -156,11 +176,42 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       active.current = null;
       if (!area) setTopicPage(null);
     };
-  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
+  }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount, index, wholeDay]);
 
   useListPlace(section, list, display, place, page?.pages ?? 1);
 
-  const empty = !moving && status === "ready" && page?.rows.length === 0;
+  const none = page?.rows.length === 0 && status !== "error" && status !== "limit";
+  const noTopic = none && !!topic && !area;
+  const empty = noTopic || (none && !moving && status === "ready");
+  // Words that no headline in the ring has are looked up in the whole day. They got here by Enter, a
+  // press or a link, never by typing. The index holds every language.
+  const [attempt, setAttempt] = useState(0);
+  const world = useWorld(noTopic ? index : null, topic, attempt);
+  const worldRows = world && world !== "failed" ? world.groups : [];
+  // The index holds every headline that the site shows, so nothing is left to look for.
+  const nowhere = !!world && world !== "failed" && !world.groups.length;
+  const suggestion = useSuggestion(topic, nowhere);
+  const worldEnd = useRef<HTMLDivElement>(null);
+  const worldList = useRef<HTMLUListElement>(null);
+  // The button for another try goes away with what it brought. The keyboard goes on there.
+  const tried = useRef(false);
+  useLayoutEffect(() => {
+    if (!tried.current || !world) return;
+    tried.current = false;
+    if (world !== "failed") (worldList.current?.querySelector("a") ?? worldEnd.current?.querySelector("button"))?.focus({preventScroll:true});
+  }, [world]);
+  useEffect(() => {
+    // Back from a worldwide headline to the one that was opened.
+    const saved = worldSearchReturn(history.state);
+    if (!worldRows.length || !saved?.inList) return;
+    // The list shows for an instant before the globe turns back, and again when the globe rests.
+    const rest = window.setTimeout(() => {
+      const row = worldList.current?.children[worldRows.findIndex(group => group.some(hit => hit.iv + "." + hit.key === saved.story))];
+      dismissWorldSearch();
+      row?.querySelector("a")?.focus();
+    }, 200);
+    return () => window.clearTimeout(rest);
+  }, [world]);
   const nearby = useMemo(() => {
     if (!empty || !cap || area) return null;
     const [x,y,z] = cap.center;
@@ -169,7 +220,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     if (topic && entries.some(entry => {
       const vectors = vectorsFor(entry), languages = entry.data.points.lang;
       return languages.some((lang, row) => (language == null || lang === language) && containsRow(cap, vectors, row));
-    })) return {here:nearbyCity(anchor.longitude, anchor.latitude)?.city ?? null};
+    })) return {here:picked?.name.split(", ")[0] ?? nearbyCity(anchor.longitude, anchor.latitude)?.city ?? null};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
     if (!point) return null;
@@ -180,7 +231,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     const away = strings.headlines.away.replace("{distance}",
       readableKm(distanceKm(anchor.longitude, anchor.latitude, point.longitude, point.latitude)));
     return {...point, name:where, away:city.km <= NEAR_KM ? ", " + away : ""};
-  }, [empty, cap, area, entries, vectorsFor, language, topic]);
+  }, [empty, cap, area, entries, vectorsFor, language, topic, picked]);
 
   // A row names its place only where the heading does not already.
   const places = useMemo(() => {
@@ -219,7 +270,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}
               mapPending={!area && webgl === "pending"}
-              onMap={area || webgl !== "ready" ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
+              onMap={area || webgl !== "ready" || (topic && !findStoryPoint(entries, row)) ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
         </ul>
@@ -234,11 +285,22 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           }}>{strings.states.retry}</button>
         </div>
       )}
-      {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
-      {!moving && status === "ready" && page && !page.rows.length && (topic && !area ? <>
-        {/* A search without an answer: the word, what it means, and the wider search before anything else. */}
-        <p role="status" className={styles.none}>{interpolate<ReactNode>(page.more ? readerStrings.noTopicYet : readerStrings.noTopic, {topic:<bdi key="topic">{topic}</bdi>})}</p>
-        <div className={styles.actions}><button type="button" className={styles.first} onClick={searchWorldwide}>{readerStrings.searchWorld}</button></div>
+      {!moving && status === "busy" && !noTopic && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
+      {page && empty && (noTopic ? <>
+        {/* One sentence says what happened. It is said when the worldwide search is over, so only once. */}
+        <p role="status" className={styles.none}>{index && !world ? readerStrings.searchingWorld : <>
+          {interpolate<ReactNode>(worldRows.length ? (!wholeDay ? readerStrings.worldInsteadDay : page.more ? readerStrings.worldInsteadYet : readerStrings.worldInstead)
+            : nowhere ? readerStrings.worldEmpty : page.more ? readerStrings.noTopicYet : readerStrings.noTopic,
+          {topic:<bdi key="topic">{topic}</bdi>})}
+          {world && world !== "failed" && world.more && " " + readerStrings.worldNewest}
+          {worldRows.length > 0 && language != null && " " + readerStrings.worldLanguages}
+          {world === "failed" && " " + readerStrings.worldError}</>}</p>
+        {(world === "failed" || (attempt > 0 && index && !world)) && <div className={styles.actions}><button type="button" className={styles.first} aria-disabled={!world}
+          onClick={() => { if (world) { tried.current = true; setAttempt(n => n + 1); } }}>{readerStrings.searchWorld}</button></div>}
+        {nowhere && <div ref={worldEnd} className={styles.actions}>
+          {suggestion && <button type="button" className={styles.first} onClick={() => goToPlace(suggestion.longitude, suggestion.latitude, destinationOf(suggestion))}>
+            {interpolate<ReactNode>(readerStrings.meantPlace, {place:<bdi key="place">{suggestion.name}</bdi>})}</button>}
+          <button type="button" className={suggestion ? undefined : styles.first} onClick={openSearch}>{readerStrings.otherWord}</button></div>}
       </> : <p role="status" className={styles.none}>{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
       {nearby && <div className={styles.actions}>{"here" in nearby ? <button type="button" onClick={() => selectTopic("")}>
@@ -246,7 +308,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       </button> : <button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
         {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>{nearby.away}
       </button>}</div>}
-      {!moving && status !== "error" && page?.more && (
+      {!moving && status !== "error" && page?.more && !nowhere && (
         <div className={styles.actions}>
           {/* A disabled button would lose the keyboard. This one waits, because one page loads at a time. */}
           <button ref={older} type="button" aria-disabled={status === "busy"} onClick={() => {
@@ -254,6 +316,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           }}>{copy.older}</button>
         </div>
       )}
+      {worldRows.length > 0 && <ul ref={worldList} className={styles.rows} aria-label={readerStrings.worldwide} onKeyDown={focusHeadline}>
+        {worldRows.map(group => {
+          const [row] = group;
+          if (!row) return null;
+          const {place} = row, city = place && nearestCity(place.longitude, place.latitude);
+          return <ListRow key={row.iv + "." + row.key} title={row.title} href={row.url ?? ""} outlet={row.outlet} gloss={row.gloss}
+            lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={reportedAt(row)} now={clock} timeZone={pageZone()}
+            place={!city ? row.area : city.km <= NEARBY_KM ? city.name : city.km <= NEAR_KM ? readerStrings.placeNear.replace("{city}", city.name) : undefined}
+            readerLanguages={spoken} copies={worldCopies(group)} onCopiesOpen={onCopiesOpen}
+            onMap={place && (() => goToPlace(place.longitude, place.latitude, {story:{iv:row.iv, key:row.key},
+              source:{query:topic, story:row.iv + "." + row.key, edition:search?.split("/")[2] ?? "", top:0, inList:true}}))} />;
+        })}
+      </ul>}
     </div>
   );
 }
@@ -302,8 +377,8 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
           aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(zoneSuffix(), "")}<span className={styles.zone}>{zoneSuffix()}</span> <span aria-hidden="true">×</span></button>}
-        {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
-          {readerStrings.topic} · <bdi>{topic}</bdi> ×
+        {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.topic + " · " + topic + ". " + readerStrings.clearTopic}>
+          {readerStrings.topic} · <bdi>{topic}</bdi> <span aria-hidden="true">×</span>
         </button>}
       </div>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
