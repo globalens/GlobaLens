@@ -188,7 +188,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [attempt, setAttempt] = useState(0);
   const world = useWorld(noTopic ? index : null, topic, attempt);
   const worldRows = world && world !== "failed" ? world.groups : [];
-  // The index holds every headline that the site shows, so nothing is left to look for.
+  // The index holds every headline that the map shows, so nothing is left to look for.
   const nowhere = !!world && world !== "failed" && !world.groups.length;
   const suggestion = useSuggestion(topic, nowhere);
   const worldEnd = useRef<HTMLDivElement>(null);
@@ -290,9 +290,9 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         {/* One sentence says what happened. It is said when the worldwide search is over, so only once. */}
         <p role="status" className={styles.none}>{index && !world ? readerStrings.searchingWorld : <>
           {interpolate<ReactNode>(worldRows.length ? (!wholeDay ? readerStrings.worldInsteadDay : page.more ? readerStrings.worldInsteadYet : readerStrings.worldInstead)
-            : nowhere ? readerStrings.worldEmpty : page.more ? readerStrings.noTopicYet : readerStrings.noTopic,
+            : nowhere ? world.more ? readerStrings.worldEmptyYet : readerStrings.worldEmpty : page.more ? readerStrings.noTopicYet : readerStrings.noTopic,
           {topic:<bdi key="topic">{topic}</bdi>})}
-          {world && world !== "failed" && world.more && " " + readerStrings.worldNewest}
+          {worldRows.length > 0 && world && world !== "failed" && world.more && " " + readerStrings.worldNewest}
           {worldRows.length > 0 && language != null && " " + readerStrings.worldLanguages}
           {world === "failed" && " " + readerStrings.worldError}</>}</p>
         {(world === "failed" || (attempt > 0 && index && !world)) && <div className={styles.actions}><button type="button" className={styles.first} aria-disabled={!world}

@@ -131,6 +131,28 @@ test.each([
   expect(groups.size).toBe(2);
 });
 
+const chained = "Rowing club unveils a new boathouse beside the northern harbour";
+test("a radio chain's story is one row, whatever each station writes behind it", () => {
+  const groups = new StoryGroups();
+  [["wzqx.example",""],["wzqx.example"," – 97.9 WZQX"],["kqzz.example"," – KQZZ News, Weather, Talk"],["98kqd.example"," – 98KQD – Your Town's Rock Station"],
+    ["mix929.example"," | Mix 92.9 | Your Life, Your Music"],["wdqv.example"," – Classic Rock 97.1 The Drive – WDQV Springfield"],
+    ["1065thearch.example"," – 106.5 The Arch"],["kslq.example"," – 100.7 FM – KSLQ – Classic Rock"],["alt933.example"," – ALT 93.3"],["kq95.example"," – KQ95 94.5"]]
+    .forEach(([outlet,signed],i) => groups.add(story(i + 1,chained + signed,outlet,{hash:"chain" + i})));
+  expect(groups.ranked()).toMatchObject([{copies:9,outlets:9}]);
+});
+
+test.each([
+  ["a number that is not the station's","wzqx.example"," – 14 hurt"],
+  ["another station's call sign","wzqx.example"," – 97.9 KQZZ"],
+  ["a frequency on a site that is no station","daily.example"," – 97.9 percent agree"],
+  ["a long sentence with the call sign","wzqx.example"," – WZQX presenter denies he was ever there"],
+])("behind a headline, %s still counts",(_,outlet,behind) => {
+  const groups = new StoryGroups();
+  groups.add(story(1,chained,"one.example",{hash:"a"}));
+  groups.add(story(2,chained + behind,outlet,{hash:"b"}));
+  expect(groups.size).toBe(2);
+});
+
 // Until now a masthead only counted beside the same path and minute. The words themselves decide:
 // one headline in two papers is one story, whenever within the day each paper printed it.
 test.each([

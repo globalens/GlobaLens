@@ -150,11 +150,12 @@ export class StoryGroups {
     for (const {hash} of rows) this.#kept.add(hash);
   }
 
-  add(found: CityTitle, proximity = 0, distanceKm?: number) {
+  /** Gives the story that the report belongs to, the same object for each of its copies. */
+  add(found: CityTitle, proximity = 0, distanceKm?: number): object | null {
     const id = found.iv + "/" + found.key;
-    if (this.#identities.has(id)) return;
+    if (this.#identities.has(id)) return null;
     this.#identities.add(id);
-    if (isPageName(found)) { this.leftOut = found; return; }
+    if (isPageName(found)) { this.leftOut = found; return null; }
     // Some outlets state a time that lies ahead. Nothing was published after GDELT collected it.
     const row = found.t > found.iv * 15 ? {...found, t:found.iv * 15} : found;
     const published = publisherUrl(row.url);
@@ -206,6 +207,7 @@ export class StoryGroups {
       firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
       ...(linked && {linked}),
     });
+    return group;
   }
 
   /** The group whose first title is this one, up to a few added words. The closest wins. */

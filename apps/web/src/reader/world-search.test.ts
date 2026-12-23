@@ -2,7 +2,7 @@ import {createLensCap} from "@globalens/lens/cap";
 import {expect,test,vi} from "vitest";
 import {TopicQuery} from "../lens/topic-query";
 import {bucket,SearchIndex} from "./search-index";
-import {groupWorldHits,searchWorld} from "./world-search";
+import {searchWorld,type World} from "./world-search";
 
 const root = "https://example.test/reader-search/v3/" + "0".repeat(32) + "/";
 const signal = new AbortController().signal;
@@ -24,7 +24,7 @@ function index(headlines:Row[] = rows, terms:Record<string,number[]> = {market:[
   const fetcher = vi.fn<typeof fetch>(async url => new Response(JSON.stringify(files[(url as URL).href.slice(root.length)])));
   return {found:new SearchIndex(root,fetcher),fetcher,files};
 }
-const titles = ({hits}:{hits:{title:string}[]}) => [...new Set(hits.map(hit => hit.title))];
+const titles = ({groups}:World) => groups.map(([hit]) => hit?.title);
 
 test("every word has to be there, and only the files with matches are read", async () => {
   const {found,fetcher} = index();
@@ -34,13 +34,14 @@ test("every word has to be there, and only the files with matches are read", asy
 });
 
 test("the world comes newest first, and a headline without a town says what it names", async () => {
-  const {hits,more} = await searchWorld(index().found,"market");
+  const {groups,more} = await searchWorld(index().found,"market");
+  const hits = groups.flat();
   expect(more).toBe(false);
   expect(hits.map(hit => [hit.title,hit.outlet,hit.area])).toEqual([["National market report","weekly.example","Ukraine"],
     ["Synthetic market closes","weekly.example",undefined],["Synthetic market opens","weekly.example",undefined],["Synthetic market opens","daily.example",undefined]]);
   expect(hits[0]?.place).toBeUndefined();
   expect(hits[1]?.place?.latitude).toBeCloseTo(40.5,1);
-  expect(groupWorldHits(hits).map(group => group.length)).toEqual([1,1,2]);
+  expect(groups.map(group => group.length)).toEqual([1,1,2]);
 });
 
 test("one lookup answers for a ring, a country and the world", async () => {
@@ -74,7 +75,7 @@ test("a long list comes in pages, each from a few files", async () => {
 
 test("titles that no list shows are not an answer", async () => {
   const {found} = index([row("%%title%% | Synthetic Market",kyiv,report(40)),row("Editors investigate the %%title%% publishing bug",kyiv,report(30))],{market:[0],title:[0,1]});
-  expect(await searchWorld(found,"market")).toEqual({hits:[],more:false});
+  expect(await searchWorld(found,"market")).toEqual({groups:[],more:false});
   expect(titles(await searchWorld(found,"title"))).toEqual(["Editors investigate the %%title%% publishing bug"]);
 });
 
@@ -98,11 +99,11 @@ test("the parts of one typed word stand side by side, in the world and in a ring
 
 test("an English line is found and stays with its report", async () => {
   const {found} = index([row("Mercado sintético",kyiv,[...report(40),["A synthetic market","fixture",true]])],{market:[0]});
-  expect((await searchWorld(found,"market")).hits[0]?.gloss).toEqual({text:"A synthetic market",source:"mt",model:"fixture",rough:true});
+  expect((await searchWorld(found,"market")).groups[0]?.[0]?.gloss).toEqual({text:"A synthetic market",source:"mt",model:"fixture",rough:true});
 });
 
 test("a slow line gets its answer, and the files of one page are asked for together", async () => {
-  const many = Array.from({length:8},(_,i) => row(`Synthetic market ${i}`,kyiv,report(40 - i)));
+  const many = Array.from({length:8},(_,i) => row(`Synthetic market ${i} ${"abcdefgh"[i]}`,kyiv,report(40 - i)));
   const {found,fetcher,files} = index(many,{market:[0,1,2,3,4,5,6,7]});
   let waiting = 0, most = 0;
   fetcher.mockImplementation(async (url,init) => {
@@ -112,7 +113,7 @@ test("a slow line gets its answer, and the files of one page are asked for toget
     init?.signal?.throwIfAborted();
     return new Response(JSON.stringify(files[(url as URL).href.slice(root.length)]));
   });
-  expect((await searchWorld(found,"market")).hits).toHaveLength(8);
+  expect((await searchWorld(found,"market")).groups).toHaveLength(8);
   expect(most).toBe(4);
 });
 
@@ -120,5 +121,36 @@ test("a file that failed is asked for again", async () => {
   const {found,fetcher} = index();
   fetcher.mockRejectedValueOnce(new TypeError("offline"));
   await expect(searchWorld(found,"market")).rejects.toThrow("offline");
-  expect((await searchWorld(found,"market")).hits).toHaveLength(4);
+  expect((await searchWorld(found,"market")).groups).toHaveLength(3);
+});
+
+const words = "amber bridge candle desert engine forest garden hammer island jungle kitchen lantern meadow needle".split(" ");
+test("one story from a chain of stations is one row, and the list reads on for others", async () => {
+  const story = "Rowing club unveils a new boathouse beside the northern harbour";
+  const chain = Array.from({length:14},(_,i) => row(`${story} – ${90 + i}.${i % 10} W${"ABCDEFGHIJKLMN"[i]}QX`,kyiv,
+    report(400 - i,`w${"abcdefghijklmn"[i]}qx.example`)));
+  const others = words.map((word,i) => row(`The ${word} harbour report`,kyiv,report(300 - i)));
+  const {found,fetcher} = index([...chain,...others],{harbour:[...chain,...others].map((_,i) => i)});
+  const {groups,more} = await searchWorld(found,"harbour");
+  expect(groups.map(group => group.length)).toEqual([14,...Array<number>(11).fill(1)]);
+  expect(more).toBe(true);
+  expect(fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("rows-"))).toHaveLength(14);
+});
+
+test("a search stops after 72 files, and does not say that nothing is there", async () => {
+  const many = Array.from({length:400},(_,i) => row(`Synthetic item ${i} ${words[i % 14]}`,kyiv,report(1000 - i)));
+  many[390] = row("Synthetic late one",kyiv,report(2));
+  const {found,fetcher,files} = index(many,{synthetic:many.map((_,i) => i),北海:many.map((_,i) => i),海道:many.map((_,i) => i)});
+  files["places.json"] = {v:3,chunk:2,parts:4,squares:[140 * 360 + 210,400],areas:[]};
+  const read = () => fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("rows-")).length;
+  expect(await searchWorld(found,"北海道")).toEqual({groups:[],more:true});
+  expect(read()).toBe(72);
+  const other = index(many,{synthetic:many.map((_,i) => i)});
+  other.files["places.json"] = files["places.json"];
+  const query = new TopicQuery(other.found,"synthetic",createLensCap(30.5,50.4,0.1),undefined,5);
+  expect(await query.next(signal)).toMatchObject({rows:[],more:true});
+  expect(other.fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("rows-"))).toHaveLength(72);
+  // Each press reads on, to the end.
+  await query.next(signal);
+  expect(await query.next(signal)).toMatchObject({rows:[],more:false});
 });
