@@ -33,6 +33,7 @@ The saved day came with [#126](https://github.com/globalens/GlobaLens/pull/126),
 - The Bay Area's own papers and stations had 480 headlines. 78 stand in the Bay Area, and 115 have no place, so the page does not show them.
 - GDELT does not know some well-known towns. Its record never lists Austin in Texas or San Jose in California.
 - When a headline says "in" and a town of Natural Earth's list, it stands within 60 km of that town in 29 of 100 cases. In a random 60 of the others, the headline's own town was right in about 51. So the headline is the better witness, and ADR-0048 does not ask it.
+- Our 7,375 towns lack many a middle-sized one, Palo Alto and Fremont among them. The owner approved the download of GeoNames' free list of 70,271 places on 23 December (`cities5000`, CC BY 4.0). It joins only if it helps on days the rule has not seen, with ADR-0049, an entry in `prov/sources.yml` and its credit line.
 - A quarter of the reports at a town name that town only once and only after the first 500 characters. Few of those are news from the town.
 - The heading named San Francisco although the city lay outside the ring. It takes any known city within 28 km, whatever the ring's size.
 
