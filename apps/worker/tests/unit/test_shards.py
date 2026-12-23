@@ -367,7 +367,7 @@ LOCATIONS = [
     "2#Texas, United States#US#USTX##31.106#-97.6475#TX#1120",
     "",
     "4#Kansas#US#USKS#KS#39.828175#-98.5795#KS#12",  # the blocklisted centroid: country-level
-    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#977",
+    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#97",
 ]
 
 

@@ -67,10 +67,12 @@ def test_us_and_world_cities_are_both_city_level() -> None:
     assert primary is not None and primary.geo_type == 3 and primary.name.startswith("Austin")
 
 
-def test_equal_offsets_keep_column_order() -> None:
-    dallas = "3#Dallas, Texas, United States#US#USTX#TX113#32.7831#-96.8067#1380944#77"
-    primary = primary_of(f"{AUSTIN};{dallas}")
-    assert primary is not None and primary.name.startswith("Austin")
+def test_of_two_names_at_one_character_the_longer_one_is_read() -> None:
+    delhi = "4#Delhi, Delhi, India#IN#IN07##28.6667#77.2167#-2094230#77"
+    new_delhi = "4#New Delhi, Delhi, India#IN#IN07##28.6#77.2#-2106102#77"
+    for column in (f"{delhi};{new_delhi}", f"{new_delhi};{delhi}"):
+        primary = primary_of(column)
+        assert primary is not None and primary.name.startswith("New Delhi")
 
 
 def test_selection_is_on_geo_type_never_on_feature_id() -> None:

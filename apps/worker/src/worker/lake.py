@@ -25,7 +25,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from gdelt import LeanRow, ParseStats
+from gdelt import PLACE_TABLE_VERSIONS, LeanRow, ParseStats
 
 __all__ = ["DISPLAY_SCHEMA", "FACTS_SCHEMA", "build"]
 
@@ -152,7 +152,13 @@ def build(rows: Sequence[LeanRow], stats: ParseStats) -> tuple[bytes, bytes]:
         display["seq"].append(row.seq)
         display["title"].append(row.title)
         display["url"].append(row.url)
+    about_facts = {
+        "gl.schema": FACTS_SCHEMA,
+        "gl.parse": _parse_summary(stats),
+        # Which tables chose the primary locations (ADR-0048).
+        "gl.places": json.dumps(PLACE_TABLE_VERSIONS, sort_keys=True, separators=(",", ":")),
+    }
     return (
-        _write(facts, _FACTS, {"gl.schema": FACTS_SCHEMA, "gl.parse": _parse_summary(stats)}),
+        _write(facts, _FACTS, about_facts),
         _write(display, _DISPLAY, {"gl.schema": DISPLAY_SCHEMA}),
     )

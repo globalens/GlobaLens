@@ -31,6 +31,7 @@ from gdelt.parse import (
     parse_gkg,
     parse_line,
 )
+from gdelt.place_tables import PLACE_TABLE_VERSIONS
 from gdelt.title import TITLE_HASH_BYTES, clean_title, decode_entities, title_hash
 from gdelt.urlcanon import MAX_URL_CHARS, TRACKING_PARAMETERS, canon_url
 
@@ -42,6 +43,7 @@ __all__ = [
     "LANGS",
     "LANG_TABLE_VERSION",
     "MAX_URL_CHARS",
+    "PLACE_TABLE_VERSIONS",
     "TITLE_HASH_BYTES",
     "TRACKING_PARAMETERS",
     "Column",
