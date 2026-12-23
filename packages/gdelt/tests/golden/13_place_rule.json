@@ -1,0 +1,486 @@
+{
+  "rows": [
+    {
+      "record_id": "20260301120000-0",
+      "stream": "english",
+      "seq": 0,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/0",
+      "title": "Synthetic place case 0",
+      "title_hash": "3ab811c302421eb9",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Orhan, Yozgat, Turkey",
+          "country": "TU",
+          "adm1": "TU66",
+          "adm2": "28367",
+          "lat": 39.8531,
+          "lon": 34.3896,
+          "feature_id": "-766756",
+          "offset": 40
+        },
+        {
+          "geo_type": 4,
+          "name": "Ankara, Ankara, Turkey",
+          "country": "TU",
+          "adm1": "TU68",
+          "adm2": "27516",
+          "lat": 39.9272,
+          "lon": 32.8644,
+          "feature_id": "-735338",
+          "offset": 90
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "Ankara, Ankara, Turkey",
+        "country": "TU",
+        "adm1": "TU68",
+        "lat": 39.9272,
+        "lon": 32.8644,
+        "feature_id": "-735338",
+        "offset": 90,
+        "demoted": false,
+        "is_point": true
+      }
+    },
+    {
+      "record_id": "20260301120000-1",
+      "stream": "english",
+      "seq": 1,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/1",
+      "title": "Synthetic place case 1",
+      "title_hash": "d4e1235f7fdd2c7b",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 1,
+          "name": "Turkey",
+          "country": "TU",
+          "adm1": "TU",
+          "adm2": "",
+          "lat": 39.0,
+          "lon": 35.0,
+          "feature_id": "TU",
+          "offset": 20
+        },
+        {
+          "geo_type": 4,
+          "name": "Orhan, Yozgat, Turkey",
+          "country": "TU",
+          "adm1": "TU66",
+          "adm2": "28367",
+          "lat": 39.8531,
+          "lon": 34.3896,
+          "feature_id": "-766756",
+          "offset": 40
+        }
+      ],
+      "primary": null
+    },
+    {
+      "record_id": "20260301120000-2",
+      "stream": "english",
+      "seq": 2,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/2",
+      "title": "Synthetic place case 2",
+      "title_hash": "772d9e792a5088d5",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Bihar, Bihar, India",
+          "country": "IN",
+          "adm1": "IN34",
+          "adm2": "17615",
+          "lat": 25.1833,
+          "lon": 85.5167,
+          "feature_id": "-2091797",
+          "offset": 30
+        }
+      ],
+      "primary": {
+        "geo_type": 5,
+        "name": "Bihar, India",
+        "country": "IN",
+        "adm1": "IN34",
+        "lat": null,
+        "lon": null,
+        "feature_id": "",
+        "offset": 30,
+        "demoted": false,
+        "is_point": false
+      }
+    },
+    {
+      "record_id": "20260301120000-3",
+      "stream": "english",
+      "seq": 3,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/3",
+      "title": "Synthetic place case 3",
+      "title_hash": "6fed865673b2221c",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Shenzhen, Guangdong, China",
+          "country": "CH",
+          "adm1": "CH30",
+          "adm2": "13036",
+          "lat": 22.2,
+          "lon": 111.117,
+          "feature_id": "-1925267",
+          "offset": 77
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "Shenzhen, Guangdong, China",
+        "country": "CH",
+        "adm1": "CH30",
+        "lat": 22.54,
+        "lon": 114.06,
+        "feature_id": "",
+        "offset": 77,
+        "demoted": false,
+        "is_point": true
+      }
+    },
+    {
+      "record_id": "20260301120000-4",
+      "stream": "english",
+      "seq": 4,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/4",
+      "title": "Synthetic place case 4",
+      "title_hash": "3018e8c106960140",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Lyon, Rhone-Alpes, France",
+          "country": "FR",
+          "adm1": "FRB9",
+          "adm2": "69",
+          "lat": 45.75,
+          "lon": 4.85,
+          "feature_id": "-1445171",
+          "offset": 900
+        }
+      ],
+      "primary": null
+    },
+    {
+      "record_id": "20260301120000-5",
+      "stream": "english",
+      "seq": 5,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/5",
+      "title": "Synthetic place case 5",
+      "title_hash": "96c139e9014b4865",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Lyon, Rhone-Alpes, France",
+          "country": "FR",
+          "adm1": "FRB9",
+          "adm2": "69",
+          "lat": 45.75,
+          "lon": 4.85,
+          "feature_id": "-1445171",
+          "offset": 900
+        },
+        {
+          "geo_type": 1,
+          "name": "France",
+          "country": "FR",
+          "adm1": "FR",
+          "adm2": "",
+          "lat": 46.0,
+          "lon": 2.0,
+          "feature_id": "FR",
+          "offset": 301
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "Lyon, Rhone-Alpes, France",
+        "country": "FR",
+        "adm1": "FRB9",
+        "lat": 45.75,
+        "lon": 4.85,
+        "feature_id": "-1445171",
+        "offset": 900,
+        "demoted": false,
+        "is_point": true
+      }
+    },
+    {
+      "record_id": "20260301120000-6",
+      "stream": "english",
+      "seq": 6,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/6",
+      "title": "Synthetic place case 6",
+      "title_hash": "9c1b7b337966d6f5",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Lyon, Rhone-Alpes, France",
+          "country": "FR",
+          "adm1": "FRB9",
+          "adm2": "69",
+          "lat": 45.75,
+          "lon": 4.85,
+          "feature_id": "-1445171",
+          "offset": 58
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "Lyon, Rhone-Alpes, France",
+        "country": "FR",
+        "adm1": "FRB9",
+        "lat": 45.75,
+        "lon": 4.85,
+        "feature_id": "-1445171",
+        "offset": 58,
+        "demoted": false,
+        "is_point": true
+      }
+    },
+    {
+      "record_id": "20260301120000-7",
+      "stream": "english",
+      "seq": 7,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/7",
+      "title": "Synthetic place case 7",
+      "title_hash": "4a0d6ae93221f051",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Delhi, Delhi, India",
+          "country": "IN",
+          "adm1": "IN07",
+          "adm2": "17911",
+          "lat": 28.6667,
+          "lon": 77.2167,
+          "feature_id": "-2094230",
+          "offset": 77
+        },
+        {
+          "geo_type": 4,
+          "name": "New Delhi, Delhi, India",
+          "country": "IN",
+          "adm1": "IN07",
+          "adm2": "17911",
+          "lat": 28.6,
+          "lon": 77.2,
+          "feature_id": "-2106102",
+          "offset": 77
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "New Delhi, Delhi, India",
+        "country": "IN",
+        "adm1": "IN07",
+        "lat": 28.6,
+        "lon": 77.2,
+        "feature_id": "-2106102",
+        "offset": 77,
+        "demoted": false,
+        "is_point": true
+      }
+    },
+    {
+      "record_id": "20260301120000-8",
+      "stream": "english",
+      "seq": 8,
+      "stamp": "2026-03-01T12:00:00+00:00",
+      "outlet": "harbor-gazette.example",
+      "url": "https://www.harbor-gazette.example/place/8",
+      "title": "Synthetic place case 8",
+      "title_hash": "76ea2e126c50206f",
+      "published_at": null,
+      "srclc": null,
+      "lang": "en",
+      "lang_index": 0,
+      "translation_info": "",
+      "tone": [
+        -2.41545893719807,
+        1.93236714975845,
+        4.34782608695652,
+        6.28019323671498,
+        21.256038647343,
+        0.483091787439614,
+        186.0
+      ],
+      "themes": [],
+      "locations": [
+        {
+          "geo_type": 4,
+          "name": "Brussels, Bruxelles-Capitale, Belgium",
+          "country": "BE",
+          "adm1": "BE11",
+          "adm2": "5850",
+          "lat": 50.8333,
+          "lon": 4.33333,
+          "feature_id": "-1955538",
+          "offset": 900
+        }
+      ],
+      "primary": {
+        "geo_type": 4,
+        "name": "Brussels, Bruxelles-Capitale, Belgium",
+        "country": "BE",
+        "adm1": "BE11",
+        "lat": 50.8333,
+        "lon": 4.33333,
+        "feature_id": "-1955538",
+        "offset": 900,
+        "demoted": false,
+        "is_point": true
+      }
+    }
+  ],
+  "quarantined": [],
+  "stats": {
+    "lines": 9,
+    "rows": 9,
+    "blank_lines": 0,
+    "quarantined": {},
+    "issues": {},
+    "unknown_srclc": {},
+    "malformed_share": 0.0
+  }
+}

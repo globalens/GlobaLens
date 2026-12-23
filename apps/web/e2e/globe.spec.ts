@@ -137,11 +137,11 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     await openList(page);
     await page.getByRole("button", {name:/Show on map/}).first().tap();
 
-    const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
     await expect(card).toBeVisible();
     await expect(card.locator("..")).toHaveAttribute("data-pin-card", placement);
     await expect(card.getByText(/^(Near |[\d,]+ km from )/)).toBeVisible();
-    await expect(card.getByText("Placed here by GDELT. The report may only mention this place.", {exact:true})).toBeVisible();
+    await expect(card.getByText("Placed here using GDELT data. The report may only mention this place.", {exact:true})).toBeVisible();
     const hit = (target: Locator) => target.evaluate(el => {
       const box = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
@@ -183,7 +183,7 @@ for (const [width, height] of [[320, 568], [390, 844]] as const) {
     await expect(page.getByText(warning, {exact:true})).toBeVisible();
     await page.getByRole("button", {name:/Show on map/}).first().tap();
 
-    const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
     const title = card.getByRole("link", {name:"Synthetic city dispatch"});
     await expect(title).toHaveAttribute("href", /^https?:/);
     const cue = card.getByText("More below", {exact:false});
@@ -278,7 +278,7 @@ test("a dot previews its own headline, opens its source and can be dismissed wit
   if (!box) throw new Error("map canvas has no dimensions");
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x,y);
-  const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+  const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
   await expect(card).toContainText("Synthetic city dispatch");
   await page.mouse.click(x,y);
   await expect(card.getByRole("link", {name:"Synthetic city dispatch"})).toHaveAttribute("href", /^https?:/);
@@ -354,7 +354,7 @@ test("a pinned phone story keeps the zoom controls reachable",async ({page}) => 
   await page.setViewportSize({width:320,height:680});
   await page.goto("/?ll=20,30&z=4");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  const card = await page.getByRole("complementary",{name:"Place tagged by GDELT"}).boundingBox();
+  const card = await page.getByRole("complementary",{name:"Placed using GDELT data"}).boundingBox();
   const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
   const button = await zoom.boundingBox();
   if (!card || !button) throw new Error("Missing map control or pinned story");

@@ -213,7 +213,7 @@ test("the pinned map card offers the same line", async ({ page }) => {
   await translator(page, { ar: "available" });
   const { row } = await open(page);
   await row("ar").getByRole("button", { name: /Show on map/ }).click();
-  const pin = page.getByRole("complementary", { name: "Place tagged by GDELT" });
+  const pin = page.getByRole("complementary", { name: "Placed using GDELT data" });
   await pin.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(pin.locator("p[lang=en]")).toContainText("Machine translation · device");
 });

@@ -14,7 +14,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
     if (!box) throw new Error("Missing globe bounds");
     return warmPixelsAt(page,box.x + box.width / 2,box.y + box.height / 2);
   };
-  const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+  const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
   await expect.poll(centrePixels).toBeGreaterThan(60);
   await globe.hover();
   await expect(card).toContainText("Synthetic city dispatch");
@@ -70,7 +70,7 @@ test("failed title loads have no topic marks, and retry and language changes upd
 test("a restored location and historical hour clear the preceding topic pin", async ({page}) => {
   await page.goto("/?ll=20,30&z=4&q=dispatch");
   const section = page.getByRole("region", {name:"Headlines from this area"});
-  const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+  const card = page.getByRole("complementary", {name:"Placed using GDELT data"});
   const pin = section.getByRole("button", {name:/Show on map/}).first();
   await expect(pin).toBeAttached();
   await pin.click();

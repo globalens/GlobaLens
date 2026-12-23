@@ -24,6 +24,7 @@ from glcore.untrusted import sanitize
 from gdelt.contract import COLUMN_COUNT, Issue, Reason, RowRejected
 from gdelt.lang import ENGLISH, Lang, from_srclc, srclc_of
 from gdelt.location import Location, PrimaryLocation, parse_locations, select_primary
+from gdelt.place_tables import usual_country
 from gdelt.title import clean_title, title_hash
 from gdelt.urlcanon import canon_url
 
@@ -180,7 +181,7 @@ def parse_line(raw: bytes, issues: Counter[str] | None = None) -> LeanRow:
     if stamp is None:
         raise RowRejected(Reason.BAD_DATE)
     try:
-        outlet = columns[3].decode("utf-8")
+        outlet = sanitize(columns[3].decode("utf-8"))
         identifier_text = columns[4].decode("utf-8")
         themes_text = columns[8].decode("utf-8")
         locations_text = columns[10].decode("utf-8")
@@ -225,7 +226,7 @@ def parse_line(raw: bytes, issues: Counter[str] | None = None) -> LeanRow:
     locations, malformed = parse_locations(locations_text)
     if malformed and issues is not None:
         issues[Issue.LOCATION_MALFORMED] += malformed
-    primary = select_primary(locations) if locations else None
+    primary = select_primary(locations, usual_country(outlet)) if locations else None
     if primary is not None and primary.demoted and issues is not None:
         issues[Issue.CENTROID_DEMOTED] += 1
 
@@ -263,7 +264,7 @@ def parse_line(raw: bytes, issues: Counter[str] | None = None) -> LeanRow:
         stream=stream,
         seq=int(identifier.group(3)),
         stamp=stamp,
-        outlet=sanitize(outlet),
+        outlet=outlet,
         url=url,
         title=title,
         title_hash=title_hash(title) if title is not None else None,

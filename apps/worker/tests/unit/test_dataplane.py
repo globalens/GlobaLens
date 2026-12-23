@@ -27,7 +27,7 @@ Q = timedelta(minutes=15)
 PLACES = [
     "4#Kyiv, Kyiv, Ukraine#UP#UP12#80247#50.4333#30.5167#-1044367#40",
     "4#Lyon, Rhone-Alpes, France#FR#FRB9#69#45.75#4.85#-1445171#58",
-    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#977",
+    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#97",
     "1#Ukraine#UP#UP##49#32#UP#10",
     "5#Kyiv, Ukraine#UP#UP12##50.4333#30.5167#-1044367#40",
     "",

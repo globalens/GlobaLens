@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pyarrow.parquet as pq
-from gdelt import Stream, parse_gkg
+from gdelt import PLACE_TABLE_VERSIONS, Stream, parse_gkg
 from worker import lake
 
 STAMP = datetime(2026, 11, 20, 1, 30, tzinfo=UTC)
@@ -120,6 +120,14 @@ def test_the_facts_file_carries_the_count_of_quarantined_lines(
         "rows": 30,
         "unknown_srclc": {},
     }
+
+
+def test_the_facts_file_says_which_tables_chose_its_places(
+    gkg_file: Callable[..., bytes],
+) -> None:
+    facts_bytes, _ = build(gkg_file(Stream.ENGLISH, STAMP, 1))
+    metadata = pq.read_schema(io.BytesIO(facts_bytes)).metadata
+    assert json.loads(metadata[b"gl.places"]) == PLACE_TABLE_VERSIONS
 
 
 def test_a_file_with_no_rows_still_gives_two_files(gkg_file: Callable[..., bytes]) -> None:
