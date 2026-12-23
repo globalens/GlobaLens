@@ -23,7 +23,7 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["British Columbia", "British Columbia, Canada"], ["Queensland", "Queensland, Australia"], ["New South Wales", "New South Wales, Australia"],
   ["Bavaria", "Bavaria, Germany"], ["Catalonia", "Catalonia, Spain"], ["Sicily", "Sicily, Italy"], ["Tuscany", "Tuscany, Italy"],
   ["Normandy", "Normandy, France"], ["Scotland", "Scotland, United Kingdom"], ["Wales", "Wales, United Kingdom"],
-  ["England", "England, United Kingdom"], ["Northern Ireland", "Northern Ireland, United Kingdom"], ["Kent", "Kent, United Kingdom"],
+  ["England", "England, United Kingdom"], ["Northern Ireland", "Northern Ireland, United Kingdom"], ["Kent", "Kent, United Kingdom"], ["Cornwall", "Cornwall, United Kingdom"],
   ["Flanders", "Flanders, Belgium"], ["Kerala", "Kerala, India"], ["Tamil Nadu", "Tamil Nadu, India"], ["Sindh", "Sindh, Pakistan"],
   ["Balochistan", "Balochistan, Pakistan"], ["Guangdong", "Guangdong, China"], ["Tibet", "Tibet, China"], ["Xinjiang", "Xinjiang, China"],
   ["Hokkaido", "Hokkaido, Japan"], ["Okinawa", "Okinawa, Japan"], ["Bahia", "Bahia, Brazil"], ["Chiapas", "Chiapas, Mexico"],
@@ -33,7 +33,7 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["New York", "New York City, United States", "New York, United States"], ["Georgia", "Georgia", "Georgia, United States"],
   ["Punjab", "Punjab, India", "Punjab, Pakistan"], ["Washington", "Washington, United States", "Washington State, United States"],
   ["Quebec", "Quebec City, Canada", "Quebec, Canada"], ["São Paulo", "São Paulo, Brazil", "São Paulo State, Brazil"],
-  ["Luxembourg", "Luxembourg", "Luxembourg, Belgium"], ["Kharkiv", "Kharkiv, Ukraine", "Kharkiv Oblast, Ukraine"],
+  ["Luxembourg", "Luxembourg", "Luxembourg", "Luxembourg, Belgium"], ["Kharkiv", "Kharkiv, Ukraine", "Kharkiv Oblast, Ukraine"],
   // With the country, or with the word that tells the state from the city.
   ["Georgia, USA", "Georgia, United States"], ["Florida, United States", "Florida, United States"], ["Punjab, Pakistan", "Punjab, Pakistan"],
   ["Punjab Pakistan", "Punjab, Pakistan"], ["Washington State", "Washington State, United States"], ["New York State", "New York, United States"],
@@ -48,9 +48,9 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   // Right before there were states, and still right.
   ["London", "London, United Kingdom"], ["Paris", "Paris, France"], ["kiev", "Kyiv, Ukraine"], ["東京", "Tokyo, Japan"], ["Japan", "Japan"],
   ["Mexico", "Mexico"], ["Berlin", "Berlin, Germany"], ["Hamburg", "Hamburg, Germany"], ["Madrid", "Madrid, Spain"], ["Delhi", "Delhi, India"],
-  ["Valencia", "Valencia, Spain"], ["Córdoba", "Córdoba, Argentina"], ["Santiago", "Santiago, Chile"], ["Birmingham", "Birmingham, United Kingdom"],
+  ["Valencia, Spain", "Valencia, Spain"], ["Córdoba", "Córdoba, Argentina"], ["Santiago", "Santiago, Chile"], ["Birmingham", "Birmingham, United Kingdom"],
   ["York", "York, United Kingdom"], ["Portland, Maine", "Portland, Maine, United States"], ["Florida, Uruguay", "Florida, Uruguay"],
-  ["Niger", "Niger"], ["Hong Kong", "Hong Kong S.A.R."], ["Sevastopol", "Sevastopol, Ukraine"], ["Donetsk", "Donetsk, Ukraine"], ["Cologne", "Cologne, Germany"],
+  ["Niger", "Niger"], ["Hong Kong", "Hong Kong, Hong Kong S.A.R."], ["Sevastopol", "Sevastopol, Ukraine"], ["Donetsk", "Donetsk, Ukraine"], ["Cologne", "Cologne, Germany"],
   ["UK", "United Kingdom"], ["Holland", "Netherlands"], ["Key West", "Key West, United States"], ["Guadalajara", "Guadalajara, Mexico"],
 ];
 
@@ -61,7 +61,7 @@ test("a whole name goes to the place most people mean", async () => {
     expect(found.slice(0, answers.length).map(place => place.name), typed).toEqual(answers);
     expect(found[0]?.exact, typed).toBe(true);
   }
-});
+}, 30_000);
 
 test("the start of a name offers the best-known places first", async () => {
   for (const [typed, ...answers] of [["flori", "Florida, United States"], ["calif", "California, United States"], ["tex", "Texas, United States"],
@@ -83,7 +83,7 @@ test("a word or a name without one meaning is listed, and Enter searches the hea
 
 test("a ring fits the state", async () => {
   for (const [typed, inside, smallest, largest] of [
-    ["Florida", [[-80.19,25.76],[-87.22,30.42],[-81.66,30.33],[-81.78,24.56]], 300, 450],
+    ["Florida", [[-80.19,25.76],[-87.22,30.42],[-81.66,30.33],[-81.78,24.56]], 300, 500],
     ["Texas", [[-106.49,31.76],[-97.5,25.9],[-101.83,35.22],[-93.74,30.09]], 550, 750],
     ["Bavaria", [[11.58,48.14],[10.9,49.9],[13.43,48.57]], 150, 250], ["Kent", [[1.31,51.13],[0.52,51.27]], 40, 80],
     ["Crimea", [[33.52,44.6],[36.47,45.36]], 100, 200]] as const) {

@@ -1,7 +1,11 @@
 // The place someone chose in the search. It names the page until the globe moves away from it.
 import { EARTH_RADIUS_KM } from "./geometry";
 
-export interface PickedPlace { name: string; longitude: number; latitude: number }
+export interface PickedPlace {
+  name: string; longitude: number; latitude: number;
+  /** A state or province. The ring then stands around all of it, not around a point. */
+  isRegion?: boolean | undefined;
+}
 interface View { longitude: number; latitude: number; radiusKm: number }
 
 const rad = Math.PI / 180;

@@ -1,6 +1,6 @@
 export const readerStrings = {
   tools:"Explore the news", skipReader:"Skip to headlines", skipTools:"Skip to search", collected:"Collected by GDELT", range:"{from} to {to}", yourTime:"your time", utcTime:"UTC", collectedHelp:"These are the times when GDELT collected the reports.", search:"Search", searchTitle:"Find a place or topic", close:"Close", timeline:"Timeline",
-  placeholder:"City, country or keyword", places:"Places", didYouMean:"Did you mean",
+  placeholder:"Place or keyword", places:"Places", didYouMean:"Did you mean",
   topicHere:"Find headlines in this area", enterKey:"Enter does this", enterPlace:"Enter goes to {place}.", enterTopic:"Enter finds headlines in this area.", topic:"Topic", clearTopic:"Clear topic", noTopic:"No headlines with “{topic}” here.", noTopicYet:"No headlines with “{topic}” here yet.",
   topicScope:"The map shows only the headlines listed here.",
   topicDots:"A light is a place with headlines in the current list. Headlines from one place share a light.",
@@ -9,6 +9,10 @@ export const readerStrings = {
   locatingCity:"Finding a nearby city…", locationUnavailable:"Location unavailable. Type a city to search.",
   noNearbyCity:"No city we know is near you. Type a city to search.",
   worldwide:"Worldwide headlines", searchWorld:"Search worldwide", searching:"Searching…",
+  searchingWorld:"Nothing here. Searching worldwide…",
+  worldInstead:"No headlines with “{topic}” here, so these come from the whole world.",
+  worldInsteadYet:"No headlines with “{topic}” here yet, so these come from the whole world.",
+  worldLanguages:"They are in all languages.", otherWord:"Try another word",
   worldEmpty:"No headlines with “{topic}” anywhere in this day’s news.", worldError:"Worldwide search could not load.",
   locate:"Show on the map", nearbyReplay:"near", moreCopy:"1 other copy", moreCopies:"{count} other copies",
   openingSearch:"Opening search…", checkingNames:"Checking place names…",

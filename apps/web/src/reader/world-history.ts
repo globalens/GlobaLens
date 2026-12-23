@@ -8,6 +8,8 @@ export interface WorldSearchReturn {
   story:string;
   top:number;
   open?:string[];
+  /** The result stood in the headline list, not in the search box. */
+  inList?:boolean;
 }
 
 const storyId = /^\d{1,10}\.\d{1,10}$/;

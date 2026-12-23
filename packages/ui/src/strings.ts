@@ -135,6 +135,7 @@ export const strings = {
   panel: {
     label: "News from this area",
     reach: "News within {radius} km of",
+    around: "News in and around",
     from: "News from",
     fromThe: "News from the",
     fromPoint: "News from a point",

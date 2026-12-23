@@ -1,6 +1,6 @@
 # ADR-0044 · Find a place by the spelling the reader knows
 
-Status: proposed · 21 December 2026, towns added 22 December 2026 · Phase 2 reader
+Status: proposed · 21 December 2026, towns, then states and provinces, added 22 December 2026 · Phase 2 reader
 
 ## Context
 
@@ -36,7 +36,7 @@ We expected to need a second dataset for native spellings, and that all spelling
 - A city comes before a town of the same name, so Paris, London and Birmingham go where they went. Enter does not wait for the towns when the text is a city's whole name.
 - Places that share a name show their state or province, and "Portland, Maine" can be typed.
 - A place chosen in the search names the page, town or city, from the moment the globe sets off. A zoom keeps the name, and a move gives it up for the usual one. Back, Forward and a reload keep it, because it is in the history entry. It is never in the address, where a link could write any text into our heading; a shared link names the area as before. The heading shows the state only where the search does and a 320 px screen has room for it. A country leads to its capital, which names the page.
-- About 185 towns have a name that is a word or a first name, such as Reading, Price and Independence. They follow the rule for Orange. So do Florida in Uruguay and Manhattan in Kansas, because someone who types those means the American state or the part of New York, and three Spanish words, with or without their accent: campaña, cómo and paro. The generator holds the list.
+- About 185 towns have a name that is a word or a first name, such as Reading, Price and Independence. They follow the rule for Orange. So do Florida in Uruguay and Manhattan in Kansas, because someone who types those means the American state (which is found since the addition below) or the part of New York, and three Spanish words, with or without their accent: campaña, cómo and paro. The generator holds the list.
 - Natural Earth lacks 37 of the 362 cities. Thirty take their name and coordinate from GDELT, which is already a source: Bakhmut, Sloviansk, Severodonetsk, Izium, Baalbek, Ashdod, Ashkelon, Eilat, Sderot, Khan Yunis, Rafah, Deir al-Balah, Jabalia, Jenin, Bethlehem, Jericho, Tulkarm, Ajman, Natanz, Ayodhya, Kannur, Thrissur, Cox's Bazar, Saitama, Pattaya, Kidal, Soweto, Anaheim, Uvalde and El Alto. The GDELT week that we keep does not name the other seven, so we set their coordinates by hand, to two decimals: Pokrovsk, Avdiivka, Tyre, Netanya, Bodrum, Muzaffarabad and Noida. Their spellings in other scripts are written by hand too.
 - The generator corrects what the review found in the file: towns under another place's name, on the wrong side of a border, listed twice, or 10 to 40 km away. Each correction is a row in a table there.
 - Country names in other languages come from the browser. A short list in our code adds everyday names such as "UK" and "Holland".
@@ -54,3 +54,27 @@ All numbers are (research).
 ## Consequences
 
 A reader can type "Kiev", "Deutschland", "東京" or "Key West". A place outside the 7,375 is still not found by name. Opening the search costs 103 kB more than before, and the first Latin letter 33 kB more. The spellings that only Wikidata had, about 3% of those of the cities, are gone. Undoing this means restoring the 1:50m input and the added table; nothing else reads the towns.
+
+## Addition of 22 December 2026: states and provinces
+
+**Why.** "Florida", "Bavaria" and "Punjab" found nothing, or a town with the same name. They are what many people type first.
+
+**Options.** The 1:10m states and provinces of Natural Earth are the file whose names the towns already use, in the public domain, with the same 25 languages, and they have an outline. GeoNames would be a new dataset for the same names. The outline is needed: a state is not a point, so its ring has to be measured.
+
+**Decision.**
+
+- `gen-regions.py` writes 2,281 states, provinces and similar areas, and their spellings by script, beside the towns' files. The search asks for them when it opens, and the opening page never does.
+- Each has the smallest circle that holds its outline. Choosing one turns the globe to the middle of that circle and draws the ring there. Far islands are left out where they would make the ring useless (the last Aleutians, Easter Island), and so is the smaller part of a province in several pieces. The circle can hold a neighbour's news too, so the page says "News in and around", not a distance.
+- The order follows what most people mean. A city comes first (New York, Quebec, Buenos Aires), then the about 300 best-known states, then towns, then the other states. Natural Earth ranks how well known a state is. A country comes before a state (Georgia, Luxembourg).
+- A province that lies within the 150 km ring of the city it is named after is not listed: Madrid and Berlin would lead to the same news twice. Where both are listed, the province carries its kind ("Kharkiv Oblast").
+- A name that several countries use, such as Eastern Province, is listed, and Enter goes to none of them. Names that are everyday words follow the rule for Orange.
+- A state names its country only where two sources agree: Natural Earth's own column and GDELT's code. Crimea, Sevastopol, Somaliland and the two regions of Western Sahara name none, as do Svalbard, Christmas Island and the Cocos Islands. The parts of Kashmir and the areas of Taiwan carry what both sources say.
+- A misspelled state is offered for a missing, extra or swapped letter only. With a changed letter, a name is often another name.
+- "England" leads to England, no longer to the United Kingdom.
+- 89 province names in Natural Earth's own list of towns are damaged: a letter with an accent became a wrong letter or a question mark, or the name ends there ("B?c Giang", "TZbessa", "Los R"). The generator now names the right province for each, found from the outline that holds the town.
+
+**What we found** (research). `regions.json` is 31 kB compressed, and the spellings are 13 to 49 kB for a script, so opening the search and typing a Latin letter costs 67 kB more than before. A table of more than 40 searches with their expected first answers is a test (`search-table.test.ts`). We compared the first answer before and after for every city and town whose name a state shares. Most stayed; the others now lead to a state that is better known than the town, such as Montana, Ontario and Paraná.
+
+**What it does not find.** Areas that are not a unit today, such as Siberia, Patagonia, Donbas and Transylvania. The regions of France are the present ones, and Alsace or Burgundy lead to the one that holds them. Uganda, Slovenia, Latvia, North Macedonia, Malta, Moldova, Kosovo, Montenegro, Azerbaijan, Jamaica and Trinidad and Tobago are divided so finely that we list none of their areas.
+
+**A search for words.** When no headline in the ring has the words, the list goes on to the whole day's headlines by itself. It does so for a search that was entered, pressed or opened from a link, and never while someone types. The words stay in the browser, as before; the page reads the index files they fall in.

@@ -27,7 +27,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   // "patch" occurs within the displayed word "dispatch" only.
   await field.fill("patch");
   await field.press("Enter");
-  await expect(page.getByText("No headlines with “patch” here.")).toBeAttached();
+  await expect(page.getByText("No headlines with “patch” anywhere in this day’s news.")).toBeAttached();
   await expect(card).toHaveCount(0);
   await expect.poll(centrePixels).toBe(0);
   await globe.hover();
@@ -59,7 +59,8 @@ test("failed title loads have no topic marks, and retry and language changes upd
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeGreaterThan(60);
   await globe.focus();
   await page.keyboard.press("2");
-  await expect(section.getByRole("link")).toHaveCount(0);
+  // No headline here is in that language. The list goes on worldwide, and the map keeps to the ring.
+  await expect(section.getByRole("list", {name:"Worldwide headlines"})).toBeAttached();
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeLessThan(20);
   await page.keyboard.press("1");
   await expect.poll(() => warmPixelsAt(page,x,y)).toBeGreaterThan(60);
@@ -87,7 +88,7 @@ test("a restored location and historical hour clear the preceding topic pin", as
       await expect(card.getByRole("link")).toBeAttached();
     } else {
       await expect(card).toHaveCount(0);
-      await expect(section.getByText(/^No headlines with “dispatch” here( yet)?\.$/)).toBeAttached();
+      await expect(section.getByText(/^No headlines with “dispatch” here( yet)?[.,]/)).toBeAttached();
       await expect(pin).toHaveCount(0);
     }
   }

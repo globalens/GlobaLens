@@ -1,7 +1,7 @@
 import index from "./place-index.json";
 
-/** A country stands at its capital. */
-export interface Place { name: string; latitude: number; longitude: number; isCountry?: true }
+/** A country stands at its capital. A state has the ring that fits it; everything else, the usual one. */
+export interface Place { name: string; latitude: number; longitude: number; isCountry?: true; radiusKm?: number }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number, area: string | undefined];
 const areas: Readonly<Record<string, string>> = index.areas;
 const regions = index.regions as [country:string, zone:string][];
@@ -20,8 +20,8 @@ const cities: City[] = index.name.map((name, i) => {
 });
 export const countryCodes: Readonly<Record<string, string>> = index.countries;
 /** Other spellings: one row per city in index order, joined by a bar, and a list per country. The
- * rows of the towns are in a file of their own. */
-export interface PlaceNames { cities: readonly string[]; countries: ReadonlyMap<string, readonly string[]>; towns?: readonly string[] }
+ * rows of the towns, and those of the states, are in files of their own. */
+export interface PlaceNames { cities: readonly string[]; countries: ReadonlyMap<string, readonly string[]>; towns?: readonly string[]; regions?: readonly string[] }
 export interface PlaceHit extends Place {
   /** What was typed is a whole name of this place, so Enter goes there. */
   exact: boolean;
@@ -54,8 +54,9 @@ const fold = foldPlace;
 /** The same for a whole list. One pass over a long text is many times faster than thousands of short
  * ones, and a slow phone has 20,000 names to fold when the towns arrive. No name has a semicolon. */
 const foldAll = (list: readonly string[]) => list.length ? fold(list.join(";")).split(";").map(name => name.trim()) : [];
+const short = (country: string) => country === "United States of America" ? "United States" : country;
 function display([city, country, longitude, latitude, , , area]: City): Place {
-  const shortCountry = country === "United States of America" ? "United States" : country;
+  const shortCountry = short(country);
   return {name: !country || city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
 }
 
@@ -68,7 +69,7 @@ export interface TownFile {
   name: readonly string[]; country: readonly number[]; area: readonly number[]; longitude: readonly number[]; latitude: readonly number[];
 }
 /** Every place the search knows: the cities in their own order, then the towns. */
-export interface Towns { rows: readonly City[]; keys: readonly (typeof cityKeys)[number][]; words: ReadonlySet<string> }
+export interface Towns { rows: readonly City[]; keys: readonly (typeof cityKeys)[number][]; words: ReadonlySet<string>; areas: readonly (string | undefined)[] }
 
 export function readTowns(file: TownFile): Towns {
   const names = foldAll(file.name), countries = foldAll(file.countries), areas = foldAll(file.areas);
@@ -92,7 +93,29 @@ export function readTowns(file: TownFile): Towns {
       if (country === undefined || longitude === undefined || latitude === undefined) throw new Error("Incomplete town in the place catalogue");
       return [name, country, longitude / 1000, latitude / 1000, "", 0, province(cities.length + i, file.area[i])];
     })];
-  return {rows, keys, words:new Set(file.words)};
+  return {rows, keys, words:new Set(file.words), areas:[...file.cityAreas, ...file.area].map(area => file.areas[area])};
+}
+
+/** States, provinces and the like (gen-regions.py), the best known first. `kind` is the word that
+ * tells one from a city of the same name: "Kharkiv Oblast". */
+export interface RegionFile {
+  countries: readonly string[]; words: readonly string[]; major: number; known: number; name: readonly string[]; kind: readonly string[];
+  country: readonly number[]; longitude: readonly number[]; latitude: readonly number[]; radius: readonly number[];
+}
+/** `sharesName`: a town of its name lies in it, and people who type the name mean the town. */
+interface Region { place: Place & {radiusKm: number}; sharesName: boolean; country: string; names: readonly string[]; countryKey: string }
+export interface Regions { rows: readonly Region[]; major: number; known: number; words: ReadonlySet<string>; labels: ReadonlySet<string> }
+
+export function readRegions(file: RegionFile): Regions {
+  const names = foldAll(file.name), kinds = foldAll(file.kind), countries = foldAll(file.countries);
+  const rows = file.name.map((name, i): Region => {
+    const at = file.country[i] ?? -1, country = file.countries[at] ?? "", kind = file.kind[i], key = names[i];
+    const longitude = file.longitude[i], latitude = file.latitude[i], radiusKm = file.radius[i];
+    if (!key || longitude === undefined || latitude === undefined || radiusKm === undefined) throw new Error("Incomplete region in the place catalogue");
+    return {place: {name: name + (kind ? " " + kind : "") + (country && ", " + short(country)), longitude: longitude / 100, latitude: latitude / 100, radiusKm},
+      sharesName: !!kind, country, names: kind ? [key, key + " " + (kinds[i] ?? "")] : [key], countryKey: countries[at] ?? ""};
+  });
+  return {rows, major: file.major, known: file.known, words: new Set(file.words), labels: new Set(rows.map(({place}) => place.name))};
 }
 
 const spellings = new WeakMap<object, string[][]>();
@@ -108,6 +131,7 @@ function foldedRows(rows: readonly string[]): string[][] {
 export function prepareNames(names: PlaceNames): PlaceNames {
   foldedRows(names.cities);
   if (names.towns) foldedRows(names.towns);
+  if (names.regions) foldedRows(names.regions);
   return names;
 }
 const countrySpellings = new WeakMap<PlaceNames["countries"], Map<string, string[]>>();
@@ -120,9 +144,12 @@ function foldedCountries(countries: PlaceNames["countries"]) {
   return folded;
 }
 
+/** The cities that come before every state when only the start of a name is typed: "par" is Paris. */
+const LARGEST = 300;
 /** Places whose name, in any known spelling, starts with the text or has a word that does.
- * The middle of a word is no match: "ai" is not Taiwan. Of equal matches a city comes before a town. */
-export function searchPlaces(input: string, names?: PlaceNames | null, towns?: Towns | null): PlaceHit[] {
+ * The middle of a word is no match: "ai" is not Taiwan. Of equal matches a city comes before a
+ * state, "New York" for one, and a well-known state before a town: Florida, not the one in Uruguay. */
+export function searchPlaces(input: string, names?: PlaceNames | null, towns?: Towns | null, regions?: Regions | null): PlaceHit[] {
   const term = fold(input);
   if (!term) return [];
   // As typed: "luck" is a word and "Łuck" is a city. "Cómo" is a word with its accent, and listed so.
@@ -136,6 +163,11 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
   const rankOf = (keys: readonly string[]) => keys.includes(term) ? 0
     : keys.some(key => key.startsWith(term)) ? 1 : keys.some(key => key.includes(" " + term)) ? 2 : null;
   const keys = towns?.keys ?? cityKeys;
+  // A town says its state when the state next to it in the list would read the same: Virginia, Minnesota.
+  const show = (city: City, i: number): Place => {
+    const place = display(city), area = towns?.areas[i];
+    return area && regions?.labels.has(place.name) ? display([city[0], city[1], city[2], city[3], city[4], city[5], area]) : place;
+  };
   (towns?.rows ?? cities).forEach((city, i) => {
     const [, country, longitude, latitude, , capital] = city;
     const key = keys[i];
@@ -158,15 +190,33 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
       const rest = term.slice(name.length + 1), inCountry = (text: string) => text === key.country || !!countryNames?.get(country)?.includes(text);
       return inCountry(rest) || (key.area !== "" && (rest === key.area || (rest.startsWith(key.area + " ") && inCountry(rest.slice(key.area.length + 1)))));
     });
-    if (qualified) found.push({place: {...display(city), exact: true}, rank: 0});
+    if (qualified) found.push({place: {...show(city, i), exact: true}, rank: isTown ? 0.2 : 0});
     else if (rank !== null) {
       // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
-      const shown = rankOf([key.name]) === null ? 0.75 : 0.5;
-      found.push({place: {...display(city), exact: rank === 0 && !(isTown ? isTownWord : isWord)}, rank: rank === 0 ? 0 : rank + shown});
+      const shown = rankOf([key.name]) === null ? 0.75 : isTown ? 0.65 : i < LARGEST ? 0.5 : 0.55;
+      found.push({place: {...show(city, i), exact: rank === 0 && !(isTown ? isTownWord : isWord)}, rank: rank === 0 ? !isTown ? 0 : key.name !== term ? 0.3 : isTownWord ? 0.24 : 0.2 : rank + shown});
     }
     else if (rankOf([key.country]) !== null || (term.includes(" ") &&
       ((key.name + " " + key.country).startsWith(term) || (key.area !== "" && (key.name + " " + key.area + " " + key.country).startsWith(term))))) {
-      found.push({place: {...display(city), exact: false}, rank: 3});
+      found.push({place: {...show(city, i), exact: false}, rank: 3});
+    }
+  });
+  const regionSpellings = regions && names?.regions && foldedRows(names.regions);
+  regions?.rows.forEach(({place, sharesName, country, names: own, countryKey}, i) => {
+    const known = [...own, ...regionSpellings?.[i] ?? []], rank = rankOf(known), isKnown = i < regions.known;
+    const inCountry = (text: string) => text === countryKey || !!countryNames?.get(country)?.includes(text);
+    // The best-known states come before a town of the same name, the next ones only before a town that
+    // is hardly meant (Cornwall in Canada), and all others after it. An English name comes first.
+    const isMajor = i < regions.major;
+    const whole = sharesName || !isKnown || (!isMajor && !own.includes(term)) ? 0.35 : !own.includes(term) ? 0.25 : isMajor ? 0.1 : 0.22;
+    if (rank !== 0 && known.some(name => term.startsWith(name + " ") && inCountry(term.slice(name.length + 1)))) {
+      found.push({place: {...place, exact: true}, rank: sharesName || !isKnown ? 0.35 : 0.1});
+    } else if (rank !== null) {
+      const shown = rankOf(own) === null ? 0.76 : isMajor ? 0.52 : isKnown ? 0.6 : 0.66;
+      const isRegionWord = regions.words.has(typed);
+      found.push({place: {...place, exact: rank === 0 && !isWord && !isRegionWord && !(sharesName && isTownWord)}, rank: rank === 0 && (isKnown || !isRegionWord) ? whole : Math.max(rank, 1) + shown});
+    } else if (term.includes(" ") && own.some(name => (name + " " + countryKey).startsWith(term))) {
+      found.push({place: {...place, exact: false}, rank: 2.9});
     }
   });
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
@@ -188,7 +238,7 @@ function oneSlip(typed: string, name: string): boolean {
 /** The largest place whose English name is one slip away, for a search that found none. A wrong place is
  * worse than none, so the first letter has to agree, short words get no answer, and names in other
  * languages do not count: "Cologne" is one letter from the French name of Poland. */
-export function nearestPlace(input: string): Place | null {
+export function nearestPlace(input: string, regions?: Regions | null): Place | null {
   const term = fold(input);
   if (term.length < 5 || elsewhere.has(term)) return null;
   // Niger is one letter from a slur, and a guess must not answer that.
@@ -197,6 +247,11 @@ export function nearestPlace(input: string): Place | null {
     const key = cityKeys[i];
     if (key && near(key.name)) return display(city);
     if (key && city[5] && near(key.country)) return {name:city[1], longitude:city[2], latitude:city[3], isCountry:true};
+  }
+  // With another letter it is often another name: Alberto is not Alberta.
+  const letters = (text: string) => [...text].sort().join("");
+  for (const {place, names: [key = ""]} of regions?.rows.slice(0, regions.major) ?? []) {
+    if (near(key) && (key.length !== term.length || letters(key) === letters(term))) return place;
   }
   return null;
 }

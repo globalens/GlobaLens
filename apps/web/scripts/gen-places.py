@@ -578,6 +578,7 @@ ACROSS = {
 # them.
 AREAS = {
     1159122569: "Oromia",  # Gore, Ethiopia
+    1159134159: "Kherson",  # The file says Crimea.
     1159139387: None,  # Saint-Georges, French Guiana. The file says Amapá, which is in Brazil.
     "Ais": "Aysén",
     "Amapi": "Amapá",
@@ -601,6 +602,98 @@ AREAS = {
     "Región de Murcia": "Murcia",
     "Sakha (Yakutia)": "Sakha",
     "Xinjiang Uygur": "Xinjiang",
+}
+# Provinces that are damaged in Natural Earth itself: its ADM1NAME column has a wrong letter or a
+# "?" where a letter with an accent was, or ends there. The right names are those of the unit that
+# holds the town in its file of states and provinces. By country, because "Tak" is right in
+# Thailand.
+DAMAGED = {
+    "Albania": {"Kor": "Korçë"},
+    "Algeria": {"BZchar": "Béchar", "Ghardaaa": "Ghardaïa", "SZtif": "Sétif", "TZbessa": "Tébessa"},
+    "Angola": {"BiO": "Bié", "HuOla": "Huíla", "UGge": "Uíge"},
+    "Argentina": {
+        "CRrdoba": "Córdoba",
+        "Neuqutn": "Neuquén",
+        "RRo Negro": "Río Negro",
+        "Tucumtn": "Tucumán",
+    },
+    "Azerbaijan": {
+        "?li Bayramli": "Shirvan",
+        "G?d?b?y": "Gədəbəy",
+        "G?nc?": "Ganja",
+        "Q?b?l?": "Qəbələ",
+        "S?ki": "Şəki",
+    },
+    "Brazil": {"Par": "Pará", "Rondinia": "Rondônia"},
+    "Cambodia": {"Prey Ving": "Prey Veng", "StMng Tr": "Stung Treng", "Tak": "Takéo"},
+    "Chile": {
+        "La Araucanpa": "La Araucanía",
+        "Los R": "Los Ríos",
+        "Tarapac": "Tarapacá",
+        "Tarapace": "Tarapacá",
+        "Tarapacm": "Tarapacá",
+    },
+    "Colombia": {"Caqueti": "Caquetá"},
+    "Congo (Kinshasa)": {"Cquateur": "Équateur", "Kasao-Occidental": "Kasaï-Occidental"},
+    "Ecuador": {"Gal": "Galápagos"},
+    "France": {"Guinaa": "French Guiana", "Moyotte": "Mayotte"},
+    "Gabon": {"Moyen-Ogooul": "Moyen-Ogooué", "Ogoou": "Ogooué-Ivindo"},
+    "Kazakhstan": {"Aqt": "Aqtöbe"},
+    "Liberia": {"GrandGedeh": "Grand Gedeh", "GrandKru": "Grand Kru"},
+    "Morocco": {
+        "LaRyoune - Boujdour - Sakia El Hamra": "Laâyoune - Boujdour - Sakia El Hamra",
+        "Mekncs - Tafilalet": "Meknès - Tafilalet",
+    },
+    "Mozambique": {"Nassa": "Niassa"},
+    "New Zealand": {"Malborough": "Marlborough"},
+    "Norway": {"MOre og Romsdal": "Møre og Romsdal", "Ãstfold": "Østfold"},
+    "Paraguay": {
+        "Alto Paran": "Alto Paraná",
+        "Alto Paranp": "Alto Paraná",
+        "Boqueran": "Boquerón",
+        "Canindey": "Canindeyú",
+        "Itapga": "Itapúa",
+        "Peembucy": "Ñeembucú",
+    },
+    "Peru": {"HuRnuco": "Huánuco"},
+    "South Sudan": {"Jungoli": "Jonglei", "Warap": "Warrap"},
+    "Thailand": {"Songkhla (Songkhla Lake)": "Songkhla"},
+    "Tunisia": {"Kasssrine": "Kassérine", "MUdenine": "Médenine"},
+    "Venezuela": {"Anzoztegui": "Anzoátegui"},
+    "Vietnam": {
+        "B?c Giang": "Bắc Giang",
+        "B?c Liêu": "Bạc Liêu",
+        "B?n Tre": "Bến Tre",
+        "BNnh Phu?c": "Bình Phước",
+        "Bà R?a - Vung Tàu": "Bà Rịa - Vũng Tàu",
+        "Bình Thu?n": "Bình Thuận",
+        "Bình Ð?nh": "Bình Định",
+        "Cao B?ng": "Cao Bằng",
+        "H? Chí Minh city": "Hồ Chí Minh",
+        "H?i Duong": "Hải Dương",
+        "L?ng Son": "Lạng Sơn",
+        "Lâm Ð?ng": "Lâm Đồng",
+        "Nam n?nh": "Nam Định",
+        "Ngh? An": "Nghệ An",
+        "Ninh Bmnh": "Ninh Bình",
+        "Ninh Thu?n": "Ninh Thuận",
+        "Phú Th?": "Phú Thọ",
+        "Qu?ng Bình": "Quảng Bình",
+        "Qu?ng Nam": "Quảng Nam",
+        "Qu?ng Ngãi": "Quảng Ngãi",
+        "Qu?ng Ninh": "Quảng Ninh",
+        "Qu?ng Tr?": "Quảng Trị",
+        "Th?a Thiên - Hu?": "Thừa Thiên Huế",
+        "ThMi Bmnh": "Thái Bình",
+        "Thanh H": "Thanh Hóa",
+        "TrM Vinh": "Trà Vinh",
+        "Vi?n Bi": "Điện Biên",
+        "d?ng b?ng sông C?u Long": "Mekong Delta",
+        "Ðà N?ng": "Đà Nẵng",
+        "Ð?ng Tháp": "Đồng Tháp",
+        "Ðông B?c": "Đông Bắc",
+        "Ðông Nam B?": "Đông Nam Bộ",
+    },
 }
 # Town names that are everyday words too, or the name of a much better known state or borough. The
 # search lists the town, but Enter searches the headlines. A word that is written with an accent
@@ -888,7 +981,8 @@ def province(row):
     if row["NE_ID"] in AREAS or row["NE_ID"] in ACROSS:
         # The file's own province of a town that it puts in the wrong country is wrong as well.
         return AREAS.get(row["NE_ID"])
-    return AREAS.get(row["ADM1NAME"], row["ADM1NAME"])
+    name = DAMAGED.get(row.get("ADM0NAME"), {}).get(row["ADM1NAME"], row["ADM1NAME"])
+    return AREAS.get(name, name)
 
 
 countries, country_of = numbered([town_country(row) for row in towns])

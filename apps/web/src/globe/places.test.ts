@@ -3,9 +3,11 @@ import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
 import { distanceKm, nearestCity, nearestPlace, readTowns, searchPlaces, zoneAnchor, nearbyCity, type TownFile } from "./places";
+import { MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 import index from "./place-index.json";
 import townFile from "../../public/place-names/towns.json";
+import regionFile from "../../public/place-names/regions.json";
 
 test("place search accepts accents, city and country names, and excludes blank queries", () => {
   expect(searchPlaces(" ")).toEqual([]);
@@ -287,6 +289,25 @@ test("the towns' files have one row per town and stay small", () => {
     expect(read("towns-" + script), script).toHaveLength(townFile.name.length);
     expect(gzipSync(JSON.stringify(read("towns-" + script))).length, script).toBeLessThan(100_000);
     // places.ts joins each list with semicolons to fold it at once.
-    expect([...read(script), ...read("towns-" + script)].filter(row => row.includes(";")), script).toEqual([]);
+    expect([...read(script), ...read("towns-" + script), ...read("regions-" + script)].filter(row => row.includes(";")), script).toEqual([]);
   }
+});
+
+test("the states' files have one row per state, stay small and give every ring a size the globe can show", () => {
+  for (const column of ["kind","country","longitude","latitude","radius"] as const) expect(regionFile[column], column).toHaveLength(regionFile.name.length);
+  expect(gzipSync(JSON.stringify(regionFile)).length).toBeLessThan(35_000);
+  for (const script of scripts) {
+    expect(read("regions-" + script), script).toHaveLength(regionFile.name.length);
+    expect(gzipSync(JSON.stringify(read("regions-" + script))).length, script).toBeLessThan(55_000);
+  }
+  for (const radius of regionFile.radius) {
+    expect(radius).toBeGreaterThanOrEqual(MIN_APERTURE_KM);
+    expect(radius).toBeLessThanOrEqual(MAX_APERTURE_KM);
+  }
+});
+
+test("no province name is damaged", () => {
+  // Natural Earth writes "B?c Giang", "TZbessa" and "HuOla" for some towns' provinces.
+  const names = [...townFile.areas, ...regionFile.name];
+  expect(names.filter(name => /[?\uFFFD]|^\p{Lu}\p{Lu}\p{Ll}|\p{Ll}{2}\p{Lu}\p{Ll}/u.test(name) && !/^(Ha|Kwa)\p{Lu}/u.test(name))).toEqual([]);
 });
