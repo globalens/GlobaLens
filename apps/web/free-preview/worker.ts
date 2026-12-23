@@ -1,15 +1,15 @@
-// The free preview's only server code (ADR-0037). Pages and search are static files that never reach
-// it. wrangler.json sends it the map files and everything under /data/live/, for two reasons:
+// The free preview's only server code (ADR-0037). Pages, search, the maps' parts and whole files of the
+// day are static files that never reach it (parts.ts). wrangler.json sends it the addresses that the
+// live site has as well, under /data/live/ and at the maps' own names:
 //
-// - the reader asks for byte ranges, and Cloudflare's static hosting answers with the whole file;
-// - live files sit under `dt=<day>`, and static hosting redirects a path with a bare `=` to its
-//   encoded form. The reader refuses redirects, as it should.
+// - for a piece of a headline file, which static hosting would answer with the whole file;
+// - for a page that is still open from a version that asked for everything here.
 //
 // It holds no key and no state, and reads nothing but the preview's own static files. The runtime
 // takes every export of this file for a handler, so it exports nothing else.
 import pins from "../../../packages/basemap/pins.json" with { type: "json" };
 import { dataRange } from "../scripts/lib/data-range.ts";
-import { MAX_RANGE_BYTES, PART_BYTES, partPath } from "./parts.ts";
+import { MAX_RANGE_BYTES, PART_BYTES, partPath, storedPath } from "./parts.ts";
 
 export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -69,15 +69,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   const pin = MAPS.get(pathname);
 
-  // Only the exact pinned names, and the day's hashed files: a stored part is not a public address.
+  // Only the exact pinned names, and the day's hashed files.
   if (!pin && !/^\/data\/live\/dt=[\d-]{10}\/(?:titles|hour|shards|manifest)\/[a-f0-9]{32}\.(?:arrow|json)$/.test(pathname)) return plain(404, "not found");
 
   let whole: Uint8Array<ArrayBuffer> | undefined;
   if (!pin) {
-    // A new request, so the browser's Range and validators don't reach the static files, for the
-    // stored file's own encoded name, so they answer it and don't redirect.
-    const stored = pathname.split("/").map(encodeURIComponent).join("/");
-    const response = await env.ASSETS.fetch(new Request(origin + stored, { redirect: "manual" }));
+    // A new request, so the browser's Range and validators don't reach the static files.
+    const response = await env.ASSETS.fetch(new Request(origin + storedPath(pathname), { redirect: "manual" }));
     if (response.status !== 200) return plain(404, "not found");
     whole = new Uint8Array(await response.arrayBuffer());
   }

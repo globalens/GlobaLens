@@ -9,7 +9,7 @@ import { headersFor, parseHeadersFile } from "../scripts/lib/headers.ts";
 import { readSiteConfig } from "../scripts/lib/site.ts";
 import { assemble, MAX_FILE_BYTES, MAX_FILES, previewHeaders } from "./assemble.ts";
 import { approvedDay, previewConfig, readEditionPin } from "./configure.ts";
-import { PART_BYTES, partPath } from "./parts.ts";
+import { PART_BYTES, partPath, storedPath } from "./parts.ts";
 import { sampleDay, writeSample } from "./sample.ts";
 
 const DAY = "2026-11-10";
@@ -44,7 +44,8 @@ test("the site, the day and the map in parts come out as static files", () => {
   const { files } = run();
   expect(files).toBe(7);
   expect(readFileSync(join(root, "dist/index.html"), "utf8")).toContain("GlobaLens");
-  expect(readFileSync(join(root, `dist/data/live/dt=${DAY}/titles/${HASH}.arrow`), "utf8")).toBe("shard");
+  expect(readFileSync(join(root, `dist/data/day/${DAY}/titles/${HASH}.arrow`), "utf8")).toBe("shard");
+  expect(storedPath(`https://site.example/data/live/dt=${DAY}/titles/${HASH}.arrow`)).toBe(`https://site.example/data/day/${DAY}/titles/${HASH}.arrow`);
   const parts = [0, 1].map((part) => readFileSync(join(root, "dist", partPath(pin, part))));
   expect(parts.map((part) => part.length)).toEqual([PART_BYTES, 77]);
   expect(Buffer.concat(parts).equals(map)).toBe(true);
@@ -82,7 +83,21 @@ test("the headers keep the site's rules, stay out of search engines and hold has
   expect(page.get("X-Robots-Tag")).toBe("noindex");
   expect(page.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
   expect(new Map(headersFor(rules, "/data/now.json")).get("Cache-Control")).toBe("no-cache");
-  expect(new Map(headersFor(rules, `/data/reader-search/v3/${HASH}/rows-0.json`)).get("Cache-Control")).toContain("immutable");
+  for (const path of [`/data/reader-search/v3/${HASH}/rows-0.json`, partPath(pin, 0), `/data/day/${DAY}/hour/${HASH}.json`, `/data/day/${DAY}/titles/${HASH}.arrow`]) {
+    expect(new Map(headersFor(rules, path)).get("Cache-Control")).toContain("immutable");
+  }
+  // Static hosting packs a file of no known type, and the reader refuses a packed headline file.
+  const arrow = new Map(headersFor(rules, `/data/day/${DAY}/titles/${HASH}.arrow`));
+  expect(arrow.get("Cache-Control")).toContain("no-transform");
+  expect(arrow.get("Content-Type")).toBe("application/octet-stream");
+});
+
+test("what the page reads whole never starts the Worker, and what an open page still asks for does", () => {
+  const { assets } = JSON.parse(readFileSync(fileURLToPath(new URL("wrangler.json", import.meta.url)), "utf8"));
+  const counted = (path: string) => assets.run_worker_first.some((rule: string) => path.startsWith(rule.replace(/\*$/, "")));
+  const live = `/data/live/dt=${DAY}/titles/${HASH}.arrow`;
+  expect([partPath(pin, 0), storedPath(live), "/data/now.json"].map(counted)).toEqual([false, false, false]);
+  expect([`/data/${pin.key}`, live].map(counted)).toEqual([true, true]);
 });
 
 test("the committed files name no day or a whole one, and a site that is not a preview", () => {

@@ -1,7 +1,9 @@
 // What a deployed site must answer before it counts as up: pages, headers, script policy, map
-// ranges, headline ranges and the age of its data. scripts/smoke.ts runs it against an address.
+// ranges, headline ranges and the age of its data. A saved day is also read the way its own page reads
+// it, whole and from static files (ADR-0037). scripts/smoke.ts runs it against an address.
 // It reads only what any visitor can, and it needs no key.
 import { PINS } from "../../../../packages/basemap/src/pins.ts";
+import { PART_BYTES, partCount, partPath, storedPath } from "../../free-preview/parts.ts";
 import { checkPage } from "./csp.ts";
 
 export interface Target {
@@ -128,16 +130,43 @@ export async function smoke(target: Target, get: Get = fetch, nowMs = Date.now()
       await ranged(data + pin.key, pin.bytes - 1000, pin.bytes - 1, pin.bytes);
     });
   }
-  await check("headline ranges", async () => {
+  const headlines = async (address: (key: string) => string) => {
     must(pointer !== undefined, "there is no pointer to follow");
-    const manifest = (await (await ask(data + (pointer as { manifest: string }).manifest)).json()) as {
-      hour: string | null;
-      open: { titles: TitleIndex }[];
-    };
-    const ref = await firstTitles(manifest, async (key) => (await ask(data + key)).json());
+    const read = async (key: string) => (await ask(data + address(key))).json();
+    const ref = await firstTitles((await read((pointer as { manifest: string }).manifest)) as Manifest, read);
     must(ref !== null, "the edition names no headlines");
-    const { key, bytes } = ref as Ref;
+    return ref as Ref;
+  };
+  await check("headline ranges", async () => {
+    const { key, bytes } = await headlines((key) => key);
     await ranged(data + key, 1, Math.min(200, bytes - 1), bytes);
+  });
+  if (!savedDay) return checks;
+
+  // The Worker answers none of these addresses, so a rule that sends them to it fails here, before
+  // every visitor's reads count against the day's limit.
+  const whole = async (url: string, size: number) => {
+    const response = await ask(url);
+    must(response.status === 200, `status ${response.status} to a static file`);
+    // Fetch unpacks the body by itself, but the reader refuses a headline file that came packed.
+    const packed = response.headers.get("content-encoding");
+    must(packed === null, `packed as ${packed}, which the reader refuses`);
+    must(/immutable/.test(response.headers.get("cache-control") ?? ""), "a browser may not keep this file");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    must(bytes.length === size, `${bytes.length} bytes, expected ${size}`);
+    return bytes;
+  };
+  for (const [name, pin] of [["basemap", PINS.basemap], ["place outlines", PINS.geo]] as const) {
+    await check(`map parts: ${name}`, async () => {
+      const head = await whole(target.site + partPath(pin, 0), PART_BYTES);
+      must(new TextDecoder().decode(head.subarray(0, 7)) === "PMTiles" && head[7] === 3, "not a PMTiles file");
+      const last = partCount(pin.bytes) - 1;
+      await whole(target.site + partPath(pin, last), pin.bytes - last * PART_BYTES);
+    });
+  }
+  await check("whole headline files", async () => {
+    const { key, bytes } = await headlines(storedPath);
+    await whole(data + storedPath(key), bytes);
   });
   return checks;
 }
@@ -151,8 +180,13 @@ interface TitleIndex {
   country: Ref | null;
 }
 
+interface Manifest {
+  hour: string | null;
+  open: { titles: TitleIndex }[];
+}
+
 async function firstTitles(
-  manifest: { hour: string | null; open: { titles: TitleIndex }[] },
+  manifest: Manifest,
   read: (key: string) => Promise<unknown>,
 ): Promise<Ref | null> {
   const pick = (index: TitleIndex) => Object.values(index.cells)[0] ?? index.country;

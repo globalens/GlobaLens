@@ -15,6 +15,16 @@ test("only a saved day's 429 means that its reads are used up", () => {
   for (const status of [200, 206, 404, 503]) expect(withinDayLimit(answer(status), "2026-11-10").status).toBe(status);
 });
 
+test("a saved day reads a whole file at its static address, and a piece of one where ranges are answered", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string | URL) => { asked.push(String(url)); return answer(200); });
+  const file = `titles/${"ab".repeat(16)}.arrow`, live = `https://site.example/data/live/dt=2026-11-10/${file}`;
+  await dayFetch(new URL(live));
+  await dayFetch(live, { headers: { Range: "bytes=0-9" } });
+  await dayFetch("https://site.example/data/now.json");
+  expect(asked).toEqual([`https://site.example/data/day/2026-11-10/${file}`, live, "https://site.example/data/now.json"]);
+});
+
 test("the reader's own requests carry it", async () => {
   vi.stubGlobal("fetch", async () => answer(429));
   await expect(dayFetch("https://site.example/data/live/x")).rejects.toThrow(DayLimit);

@@ -7,7 +7,7 @@
 // browser tests and no map, for a pull request's preview. The result is free-preview/dist.
 // Nothing is copied that the reader does not ask for, and a wrong day or map stops it.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ import { PINS, type PinnedFile } from "../../../packages/basemap/src/pins.ts";
 import { walk } from "../scripts/lib/files.ts";
 import { checkHeadersFile } from "../scripts/lib/headers.ts";
 import { readSiteConfig } from "../scripts/lib/site.ts";
-import { PART_BYTES, partCount, partPath } from "./parts.ts";
+import { PART_BYTES, partCount, partPath, storedPath } from "./parts.ts";
 import { newestDay, writeSample } from "./sample.ts";
 
 /** Workers Static Assets, Free plan (developers.cloudflare.com/workers/platform/limits, 2026-12-21). */
@@ -36,9 +36,17 @@ export function previewHeaders(site: string): string {
   const keep = "  Cache-Control: public, max-age=31536000, immutable";
   return `${site.replace(everywhere, "/*\n  X-Robots-Tag: noindex\n").trimEnd()}
 
-# The saved day. worker.ts answers /data/live/ and the maps, and sets their headers itself.
+# The saved day. What worker.ts answers, under /data/live/ and at the maps' own names, sets its own headers.
 /data/reader-search/*
 ${keep}
+/data/parts/*
+${keep}
+/data/day/*.json
+${keep}
+# Without a type, static hosting packs these on the way, and the reader refuses a packed headline file.
+/data/day/*.arrow
+${keep}, no-transform
+  Content-Type: application/octet-stream
 /data/now.json
   Cache-Control: no-cache
 `;
@@ -68,8 +76,8 @@ export function assemble({ site, edition, out, day, maps = [PINS.basemap, PINS.g
   cpSync(site, out, { recursive: true });
   if (existsSync(join(out, "data"))) throw new Error("the site already has a data folder");
   writeFileSync(join(out, "_headers"), previewHeaders(readFileSync(join(site, "_headers"), "utf8")));
-  for (const entry of readdirSync(edition)) {
-    if (["now.json", "live", "reader-search"].includes(entry)) cpSync(join(edition, entry), join(out, "data", entry), { recursive: true });
+  for (const file of named) {
+    if (!mapKeys.has(file)) cpSync(join(edition, file), join(out, "data", storedPath(file)));
   }
   for (const pin of maps) {
     const bytes = readFileSync(join(edition, pin.key));
