@@ -44,3 +44,21 @@ test("a light whose hour is not loaded opens with that hour, but a loaded headli
   points.update(entries, [{iv:2, key:8, place:{longitude:90, latitude:0}}, {iv:1, key:7}]);
   expect(points.pick(0, 0, 6)).toEqual({entry:entries[0], row:0});
 });
+
+test("the names give way to the lights of a topic, and go back to their places without one", () => {
+  const {map, layout, order, add} = fakeMap();
+  const points = createTopicPoints(map);
+  points.update(entries, [{iv:1, key:7}]);
+  expect(JSON.stringify(layout.get(NAMES + " " + moves))).toContain('"top"');
+  expect(order().at(-1)).toBe("listed-room");
+  // Another ring has no rows for a moment. The names wait for them.
+  points.update(entries, []);
+  expect(layout.get(NAMES + " " + moves)).toBeDefined();
+  // The finer map comes later, with names of its own.
+  add("deep-field/omt/places");
+  points.arrange();
+  expect(layout.get("deep-field/omt/places " + moves)).toBeDefined();
+  expect(order().at(-1)).toBe("listed-room");
+  points.update(entries, null);
+  expect(layout.get(NAMES + " " + moves)).toBeUndefined();
+});

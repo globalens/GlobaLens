@@ -164,6 +164,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   /** Names come and go with the zoom and the tiles, so this follows every rest of the map. */
   function labelPin() {
     if (!loaded) return;
+    topicPoints?.arrange();
     if (!marker) { pinLabel.hide(); return; }
     const {lng, lat} = marker.getLngLat();
     pinLabel.show(lng, lat);
@@ -264,7 +265,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       drawLights(sample());
     }
     if (rows?.length && !topicPoints) topicPoints = createTopicPoints(map);
-    topicPoints?.update(entries, rows ?? empty);
+    topicPoints?.update(entries, rows);
     if (rows !== null && (!preview || !topicPoints?.find(storyId(preview)))) {
       inspect(null, false);
       highlight(null);
