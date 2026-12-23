@@ -143,3 +143,27 @@ test("another language or another place starts a new list", async ({page,isMobil
   await globe.press("ArrowRight");
   await expect(rows(page)).toHaveCount(50);
 });
+
+test.describe("with motion", () => {
+  test.use({contextOptions:{reducedMotion:"no-preference"}});
+
+  test("a longer list is not a new arrival, so its first row does not light up again", async ({page,isMobile}) => {
+    await page.addInitScript(() => {
+      let answers = 0;
+      Object.defineProperty(window,"__answers",{get:() => answers});
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames,options) {
+        if (typeof options === "object" && options.id === "settle-moment") answers++;
+        return animate.call(this,frames,options);
+      };
+    });
+    const answers = () => page.evaluate(() => (window as unknown as {__answers:number}).__answers);
+    await open(page,false);
+    await expect.poll(answers).toBe(1);
+    if (isMobile) await openList(page);
+    await older(page).click();
+    await expect(rows(page)).toHaveCount(100);
+    await page.waitForTimeout(1800);
+    expect(await answers()).toBe(1);
+  });
+});
