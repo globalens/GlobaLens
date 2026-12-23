@@ -575,7 +575,7 @@ is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why
 
 | Property | In plain words |
 |---|---|
-| `NoIntervalIsCommittedTwice` | A file becomes `published` at most once |
+| `NoIntervalIsCommittedTwice` | Within one ledger, a file becomes `published` at most once. A promotion (Phase 2) can lose the last moments of the old ledger, and what was published in them is published again by the new one |
 | `NoIntervalIsLost` | Once things stop going wrong, every file GDELT lists ends `published`, or in `gap` or `dead`, which say why there is no file. A file that is set aside has not ended: it comes back |
 | `StaleTokenNeverChangesARow` | A worker whose lease has passed to another changes nothing |
 | `TheHolderFindsTheRowAsItLeftIt` | What that is for: a worker that holds the row's current token finds the row as it left it, because nobody else can have changed it |
@@ -587,15 +587,28 @@ is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why
 
 **What it cannot show.** A mistake in the SQL or the Python; anything beyond its bounds; and what
 it leaves out: the objects in the store, the lengths of the waits, which ready file is first, the
-limit of eight files set aside, the hourly files, and a lost database with its journal. It assumes
-that a process that stops for ever is at some point killed. A publisher that hangs and is never
-killed keeps the lock, and then nobody publishes. The advisory lock is left out on purpose: two
-publishers may always overlap, so the properties do not rest on it.
+limit of eight files set aside, the hourly files, the day after which a file leaves the page, and a
+lost database with its journal.
+
+**What it takes for granted.**
+
+- `SERIAL`. A pass asks whether it is the newest and writes to the ledger in one step of the model.
+  In the code, that lock is what makes it one step.
+- That things stop going wrong. "Every file ends" is only true from then on. A file that goes wrong
+  every time never ends: if the parser raises an error that the code does not expect, the row stays
+  `verified`, and a worker tries it again every five minutes.
+- That GDELT lists the file, and that a process that stops for ever is at some point killed. A
+  publisher that hangs and is never killed keeps the publisher's lock, and then nobody publishes.
+
+**What rests on the publisher's lock, `LOCK`.** The model leaves it out on purpose and lets two
+publishers overlap. Nothing bad happens then: no other property needs the lock. But that every file
+ends does. An overlap counts as a trouble in the model, so it stops at some point. Without the lock,
+two publishers could overtake each other for ever, and a loaded file would never be published.
 
 **The runs that must fail.** Each file in `spec/` named after a missing rule takes that rule away,
 and has to break the one property it is for: `no-token-check`, `no-pass-check`,
-`no-pointer-check`, `read-before-number`, `list-again-resets`, `listing-under-a-lease`, `lease-never-ends`, and the two
-about the epoch. `no-epoch-check` and `no-epoch-in-pointer` are today's rules with a promotion
+`no-pointer-check`, `read-before-number`, `list-again-resets`, `listing-under-a-lease`,
+`lease-never-ends`, and the two about the epoch. `no-epoch-check` and `no-epoch-in-pointer` are today's rules with a promotion
 added. They show what "The fence lives in one database" means: Phase 2 has to put the epoch into
 every commit and into the comparison of `now.json` before a standby is ever promoted. Comparing
 epochs when a process starts, which `worker/guard.py` does today, does not stop one that already
