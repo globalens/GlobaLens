@@ -31,7 +31,7 @@ const noEntries = [] as const;
 const CLOSE_KM = 1800;
 
 export function GlobeStage() {
-  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, pinFromList, returnToNewspaper, replayListed } = useGlobeStage();
+  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, pinFromList, returnToNewspaper, replayListed, stepToLight } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
@@ -92,9 +92,9 @@ export function GlobeStage() {
         frozenView(url) !== (coverage.shownNow?.frozen ?? null)) return;
     if (runtime.showStory(requestedStory.id, requestedStory.keepCamera)) clearStoryRequest();
   },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest,coverage.shownNow]);
-  // The map keeps the callback it was made with, and this one changes with the view.
-  const replay = useRef(replayListed);
-  useEffect(() => { replay.current = replayListed; }, [replayListed]);
+  // The map keeps the callbacks it was made with, and these change with the view.
+  const pressed = useRef({replayListed, stepToLight});
+  useEffect(() => { pressed.current = {replayListed, stepToLight}; }, [replayListed, stepToLight]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
   const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
@@ -138,7 +138,7 @@ export function GlobeStage() {
       const runtime = mountMap({
         container: container as HTMLDivElement, placeholder: svg, viewport: visible as HTMLElement, ring: reticle as HTMLElement, rim: glow as HTMLElement,
         base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onDestination, onMode: setMapMode,
-        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onUnloaded: story => replay.current(story), onPreview, onExplore, toggleTiming,
+        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onUnloaded: story => pressed.current.replayListed(story), onLight: story => pressed.current.stepToLight(story), onPreview, onExplore, toggleTiming,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
       attachMap(runtime);

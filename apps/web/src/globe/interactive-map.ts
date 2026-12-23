@@ -60,6 +60,8 @@ interface Options {
   onPick(id: StoryId | null): void;
   /** A click on the light of a listed headline whose hour is not loaded. */
   onUnloaded(story: UnloadedStory): void;
+  /** A light was pressed. Its pin follows. */
+  onLight(story: StoryId): void;
   onExplore(): void;
   onCamera(sample: CameraSample, phase: CameraPhase): void;
   /** Where a flight will land, sent as it departs so the newspaper can load on the way. */
@@ -74,7 +76,7 @@ const protocol = new Protocol();
 addProtocol("pmtiles", protocol.tile);
 setWorkerUrl(new URL(`/globe/worker-${getVersion()}.js`, location.origin).href);
 
-export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onUnloaded, onExplore, toggleTiming }: Options) {
+export function mountMap({ container, placeholder, viewport, ring, rim, base, center, onCamera, onDestination, onAreas, onPlace, onReady, onMode, onPreview, onPick, onUnloaded, onLight, onExplore, toggleTiming }: Options) {
   const style = deepFieldStyle(pinnedUrls(base));
   const initial = readView(new URL(location.href));
   let openingCenter = center;
@@ -220,7 +222,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
     navigationStarted = true;
     onExplore();
     if (light && "place" in light) { onUnloaded(light); return; }
-    if (light) { openPoint(light, wait); return; }
+    if (light) { onLight(storyId(light)); openPoint(light, wait); return; }
     inspect(null, false);
     const radiusKm = flight?.announced ? flight.camera.radiusKm : sample().radiusKm;
     travel(() => { map.jumpTo({center:ground}); fitAperture(radiusKm, 0.005); }, {announce:true, record:true, radiusKm, wait});
