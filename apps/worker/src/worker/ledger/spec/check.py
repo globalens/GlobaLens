@@ -85,7 +85,8 @@ class Run:
 
     def actions(self) -> dict[str, int]:
         """How often each action happened, from TLC's last coverage report."""
-        return {name: int(total) for name, _, total in _ACTION.findall(self.output)}
+        found = _ACTION.findall(self.output)
+        return {name: int(total) for name, _, total in found if name != "Init"}
 
 
 def check(name: str, jar: Path, threads: int) -> Run:
