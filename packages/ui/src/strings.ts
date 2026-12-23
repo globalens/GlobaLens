@@ -11,7 +11,7 @@ export const strings = {
     earliest: "first at",
     time: "at",
     list: "Headlines from this area",
-    older: "Show older headlines",
+    older: "Show more headlines",
     country: "Country",
     state: "State",
     region: "Region",

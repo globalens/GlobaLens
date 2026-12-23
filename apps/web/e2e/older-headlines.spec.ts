@@ -1,10 +1,10 @@
-// "Show older headlines" adds rows below. What is on the page stays there, also after Back and Forward.
+// "Show more headlines" adds rows below, older ones among them. What is on the page stays there, also after Back and Forward.
 import {expect,test,type Page} from "@playwright/test";
 import {openList} from "./support";
 
 const list = (page:Page) => page.getByRole("region",{name:"Headlines from this area"});
 const rows = (page:Page) => list(page).locator("li:has(> a)");
-const older = (page:Page) => list(page).getByRole("button",{name:"Show older headlines"});
+const older = (page:Page) => list(page).getByRole("button",{name:"Show more headlines"});
 const titles = (page:Page) => list(page).locator("li > a").allInnerTexts();
 const top = (page:Page, name:string) => list(page).getByRole("link",{name,exact:true}).first().evaluate(el => el.getBoundingClientRect().top);
 
