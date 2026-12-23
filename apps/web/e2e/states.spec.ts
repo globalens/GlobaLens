@@ -3,14 +3,14 @@ import { expect, test, type Route } from "@playwright/test";
 
 import { nowJson, serveNow, STRINGS, withoutWebGL2 } from "./support";
 
-const panel = (page: import("@playwright/test").Page) => page.getByRole("complementary", { name: "In the Lens" });
+const panel = (page: import("@playwright/test").Page) => page.getByRole("complementary", { name: "News from this area" });
 
 test("an empty healthy manifest shows no city headlines", async ({ page }) => {
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   await expect(panel(page).getByRole("heading", {level:2})).toBeVisible();
   await page.waitForTimeout(1500);
-  await expect(panel(page).getByText("No city headlines in this view.")).toBeVisible();
+  await expect(panel(page).getByText("No headlines from here in this period.")).toBeVisible();
 });
 
 test("no data plane: the failed state, and Retry recovers", async ({ page }) => {
@@ -58,7 +58,7 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
     return route.fulfill({ json: { ...doc, seq: requests } });
   });
   await page.goto("/");
-  await expect(panel(page).getByText(/since 14:10 UTC/)).toBeVisible();
+  await expect(panel(page).getByText(/since 16:10;/)).toBeVisible();
   await page.clock.fastForward(60_000);
   await expect.poll(() => requests).toBe(2);
   await page.clock.fastForward(10_000);
@@ -69,12 +69,12 @@ test("a stalled refresh keeps the last good stamp and Retry receives newer data"
   expect(requests).toBe(3);
 });
 
-test("stale over 45 minutes: the warning badge names the last stamp in UTC", async ({ page }) => {
+test("stale over 45 minutes: the warning badge names the last stamp on the reader's clock", async ({ page }) => {
   const now = Date.parse("2026-11-14T14:50:00Z");
   await page.clock.setFixedTime(now);
   await serveNow(page, { body: nowJson(now, { stampAgo: 50, writtenAgo: 3 }) });
   await page.goto("/");
-  await expect(panel(page).getByText("GDELT hasn’t published since 14:00 UTC; showing the last good data")).toBeVisible();
+  await expect(panel(page).getByText("GDELT hasn’t published since 16:00; showing the last good data")).toBeVisible();
 });
 
 test("now.json itself over 45 minutes old: publishing has paused", async ({ page }) => {
@@ -99,17 +99,17 @@ test("on a phone the drawer steps through its three detents", async ({ page }, i
   await serveNow(page, { body: nowJson(Date.now()) });
   await page.goto("/");
   const drawer = panel(page);
-  const handle = drawer.getByRole("button", { name: "Show more of the list" });
+  const handle = drawer.getByRole("button", {name: "More news", exact: true});
   const height = async () => (await drawer.boundingBox())?.height ?? 0;
   await expect.poll(height).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
   await handle.click();
   await expect.poll(height).toBeCloseTo(844 * 0.5, 0);
-  await drawer.getByRole("button", { name: "Show more of the list" }).click();
+  await drawer.getByRole("button", {name: "More news", exact: true}).click();
   await expect.poll(async () => {
     const masthead = await page.getByRole("banner").boundingBox();
     const viewport = await page.evaluate(() => window.innerHeight);
     return masthead ? viewport - masthead.y - masthead.height - await height() : Infinity;
   }).toBeCloseTo(0, 0);
-  await drawer.getByRole("button", { name: "Show less of the list" }).click();
+  await drawer.getByRole("button", {name: "More map", exact: true}).click();
   await expect.poll(height).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
 });

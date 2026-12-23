@@ -11,7 +11,8 @@ refuses a change that removes it, and any plan that destroys something. Applied 
 | `globalens-raw` | GDELT's verified zips | deleted 7 days after they are written | no |
 | `globalens-lake` | `facts/`, kept forever; `display/` (titles and URLs), kept and redactable | none | no |
 | `globalens-cdn` | the data plane | `live/` deleted 48 hours after it is written; the rest kept | yes, through its `r2.dev` address |
-| `globalens-exports` | ledger and provenance snapshots for the P1 paid-node rebuild | no object expiry | no |
+| `globalens-exports` | the ledger's nightly backups, encrypted (`ledger/`), and which server was installed last (`server/`) | no object expiry | no |
+| `globalens-boot` | the first boot's secrets, for as long as a rebuild runs | deleted by the rebuild itself; by this rule after a day | no |
 | `globalens-fixtures` | the real fixture week and the frozen evaluation dumps | none | no |
 
 Every bucket also aborts a multipart upload 7 days after it starts. That is R2's default rule,
@@ -21,11 +22,11 @@ note's 1.2 GB a day.
 
 - **Names.** The first segment of a path in the design note is the bucket: `cdn/now.json` is the
   key `now.json` in `globalens-cdn`. The R2 client (the deploy tasks) maps `raw`, `lake`, `cdn`,
-  `exports` and `fixtures` to these names, which the output `buckets` lists.
-- **Rebuild snapshots.** The P1 rebuild workflow must write and verify a snapshot of the ledger
-  and `prov.source` before reinstalling the node, then use that snapshot for its restore check
-  (P1 design §11). Use the private bucket returned by `buckets.exports`. The nightly export job
-  and its retention policy arrive in P2.
+  `exports`, `boot` and `fixtures` to these names, which the output `buckets` lists.
+- **Backups.** The server writes one each night. A rebuild takes no snapshot of its own: before it
+  erases anything, it checks that the newest backup and the public journal together bring the ledger
+  back ([ADR-0039](../../../docs/adr/0039-database-recovery.md)). A rule that deletes old backups
+  waits for P2.
 - **The 48-hour rule on `live/`** rests on two properties of task 11's publisher: its window is
   the 24 closed hours plus the open hour (`WINDOW` in `apps/worker/src/worker/dataplane.py`), and
   it never rewrites a key that exists (it asks with a HEAD first). So nothing refers to an object

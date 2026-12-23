@@ -5,6 +5,9 @@
   "description": "Design tokens, the type stack, the five primitives and the UI strings (P1 task 12).",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",

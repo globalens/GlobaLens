@@ -62,5 +62,15 @@ select jsonb_build_object(
   'publisher', jsonb_build_object(
     'completed_passes', count(*), 'measured_passes', count(*) filter (where measured),
     'puts', sum(n) filter (where measured), 'bytes', sum(bytes) filter (where measured)
+  ),
+  -- Damaged files (docs/adr/0040-damaged-files-are-set-aside.md): the state at the time of the
+  -- report, not of its window, which ended a day earlier.
+  'set_aside', (
+    select jsonb_build_object(
+      'now', count(*) filter (where i.aside_at <= b.as_of),
+      'repaired_7d', count(*) filter (
+        where i.repaired_at > b.as_of - interval '7 days' and i.repaired_at <= b.as_of)
+    ) from bounds b left join ingest.interval i
+      on i.aside_at is not null or i.repaired_at is not null
   )
 ) from measures;

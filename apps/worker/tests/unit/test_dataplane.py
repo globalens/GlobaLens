@@ -6,13 +6,16 @@ invented (`.example` domains).
 """
 
 import json
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import h3  # pyright: ignore[reportMissingTypeStubs]
+import pytest
 from gdelt import Stream, parse_gkg
 from worker import dataplane, lake, manifest, shards
-from worker.dataplane import Interval, Plan
+from worker.dataplane import Interval, Plan, Put
+from worker.ledger.keys import display_key as keys_display
 from worker.ledger.keys import lake_keys
 from worker.stamps import format_stamp
 from worker.store import MemoryStore
@@ -367,8 +370,8 @@ def test_a_pass_is_due_for_ready_intervals_or_a_new_cut() -> None:
 
 
 def test_split_units_and_compactions_reserve_room_for_retries() -> None:
-    """With the compaction's own five other objects, the pass manifest and now.json, the cut's
-    pass then stays within the plan's 65 writes an hour."""
+    """With the compaction's own four other objects, the pass manifest, the journal and
+    now.json, the cut's pass then stays within the plan's 65 writes an hour."""
     centres: list[tuple[float, float]] = [
         h3.cell_to_latlng(cell)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         for cell in sorted(h3.get_res0_cells())  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType, reportUnknownArgumentType]
@@ -399,9 +402,9 @@ def test_split_units_and_compactions_reserve_room_for_retries() -> None:
     cut = run(ledger, plane, [], 2, HOUR + timedelta(hours=1, minutes=15))
     kinds = [p.kind for p in cut.puts]
     _, index = manifest.read_title_index(ledger.store.objects["cdn/" + cut.hours[0].titles.key])
-    assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 57
+    assert len({ref.key for ref in index.cells.values()}) == dataplane.HOURLY_TITLE_SHARDS == 56
     assert kinds.count("hour-titles") <= dataplane.HOURLY_TITLE_SHARDS
-    assert len(cut.puts) + 1 + 2 <= 65  # pointer, plus two extra attempts
+    assert len(cut.puts) + 2 + 2 <= 65  # journal and pointer, plus two extra attempts
 
 
 def test_new_and_revoked_translation_catalogues_rebuild_the_reader_without_model_work() -> None:
@@ -438,3 +441,124 @@ def test_new_and_revoked_translation_catalogues_rebuild_the_reader_without_model
     assert plane.due(HOUR, [], ledger.published())
     third = run(ledger, plane, [], 3, HOUR)
     assert third.hours[0].titles == first.hours[0].titles
+
+
+# --- Memory --------------------------------------------------------------------------------
+
+
+class Held(Put):
+    """A Put that knows how many bytes of all the live ones there are."""
+
+    now = 0
+    most = 0
+
+    def __init__(self, key: str, data: bytes, kind: str) -> None:
+        super().__init__(key, data, kind)
+        Held.now += len(data)
+        Held.most = max(Held.most, Held.now)
+
+    def __del__(self) -> None:
+        Held.now -= len(self.data)
+
+
+def test_a_restart_over_a_full_window_holds_one_hour_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A restarted publisher rebuilds every hour of the window. It used to hold the bytes of all
+    of them until the pass committed, and the kernel killed it for that on a small node."""
+    ledger = Ledger()
+    for n in range(24 * 4):
+        ready = both(ledger, HOUR + n * Q)
+        ledger.publish(ready, n + 1, HOUR + n * Q + timedelta(minutes=8))
+    monkeypatch.setattr(dataplane, "Put", Held)
+    Held.now = Held.most = 0
+    sizes: Counter[str] = Counter()
+    objects = plane_for(ledger).passing(
+        seq=97, now=HOUR + timedelta(hours=24, minutes=16), ready=[], published=ledger.published()
+    )
+    for put in objects:
+        sizes[put.kind.removeprefix("hour-")] += len(put.data)
+    assert sizes["index"] and sizes["points"]
+    assert Held.most < sizes.total() / 12, f"held {Held.most} of {sizes.total()} bytes at once"
+
+
+def test_a_pass_that_died_gives_the_next_one_only_what_was_not_stored() -> None:
+    ledger = Ledger()
+    ready = both(ledger, HOUR)
+    at = HOUR + timedelta(minutes=8)
+    whole = [p.key for p in plane_for(ledger).plan(seq=2, now=at, ready=ready, published=[]).puts]
+    for died_at in range(len(whole)):
+        plane = plane_for(ledger)
+        objects = plane.passing(seq=1, now=at, ready=ready, published=[])
+        for _ in range(died_at + 1):
+            next(objects)
+        objects.close()  # the PUT of the last one failed
+        again = [p.key for p in plane.plan(seq=2, now=at, ready=ready, published=[]).puts]
+        assert set(whole[died_at:-1]) <= set(again)
+        assert not set(whole[:died_at]) & set(again)
+
+
+# --- A damaged lake file ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("harm", ["facts gone", "display gone", "cut short", "another file's"])
+def test_an_interval_whose_lake_files_cannot_be_used_is_named(harm: str) -> None:
+    ledger = Ledger()
+    stamp = HOUR - Q
+    ready = both(ledger, stamp)
+    facts, display = ready[1].parquet_key, keys_display(ready[1].parquet_key)
+    objects = ledger.store.objects
+    if harm == "facts gone":
+        del objects[facts]
+    elif harm == "display gone":
+        del objects[display]
+    elif harm == "cut short":
+        objects[facts] = objects[facts][:-20]
+    else:  # it opens and it parses: only its name says that it is wrong
+        objects[display] = objects[keys_display(ready[0].parquet_key)]
+    with pytest.raises(dataplane.Damaged) as found:
+        plane_for(ledger).plan(seq=1, now=HOUR, ready=ready, published=[])
+    assert found.value.interval == ready[1]
+    assert found.value.reason in {
+        "a lake file is missing",
+        "the lake files are not the bytes that were written",
+    }
+
+
+def test_lake_files_this_release_cannot_read_are_named_too() -> None:
+    ledger = Ledger()
+    good = ledger.load(Stream.ENGLISH, HOUR - Q)
+    facts, display = b"not parquet", b"nor this"
+    facts_key, display_key = lake_keys(good.stream, good.stamp, facts, display)
+    ledger.store.objects.update({facts_key: facts, display_key: display})
+    odd = Interval(good.stream, good.stamp, facts_key, good.listed_at)
+    with pytest.raises(dataplane.Damaged, match="cannot be read: ArrowInvalid") as found:
+        plane_for(ledger).plan(seq=1, now=HOUR, ready=[odd], published=[])
+    assert found.value.interval == odd
+
+
+@pytest.mark.parametrize("error", [OSError("out of reach"), MemoryError()])
+def test_trouble_that_is_not_the_files_is_not_blamed_on_it(error: Exception) -> None:
+    ledger = Ledger()
+    ready = both(ledger, HOUR - Q)
+
+    def read(_: str) -> tuple[bytes, bytes]:
+        raise error
+
+    with pytest.raises(type(error)):
+        dataplane.DataPlane(read).plan(seq=1, now=HOUR, ready=ready, published=[])
+
+
+def test_a_pass_is_due_when_an_interval_comes_back() -> None:
+    ledger = Ledger()
+    plane = plane_for(ledger)
+    now = HOUR + timedelta(minutes=20)
+    run(ledger, plane, [*both(ledger, HOUR), *both(ledger, HOUR + Q)], 1, now)
+    whole = ledger.published()
+    assert not plane.due(now, [], whole)
+    assert not plane.due(now, [], whole[1:]), "one that goes aside is left out by the next pass"
+    plan = plane.plan(seq=2, now=now, ready=[], published=whole[1:])
+    write(ledger.store, plan)
+    plane.committed(plan)
+    assert not plane.due(now, [], whole[1:])
+    assert plane.due(now, [], whole)

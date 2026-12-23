@@ -93,6 +93,13 @@ LOOKS = {
         ("production",),
         "public=https://pub-0.r2.dev/\n",
     ),
+    "server": Look(
+        "rebuild.yml",
+        {"SWITCH": "on", "CONFIRM": "erase the server", "GITHUB_RUN_ATTEMPT": "1"} | ON_MAIN,
+        ("server",),
+        "go=true\n",
+        asks=True,
+    ),
     "page, build": Look(
         "site-preview.yml",
         SETUP | FROM_HERE,
@@ -144,6 +151,17 @@ def test_a_run_without_the_switch_or_the_protection_is_a_notice(look: Look, tmp_
 def test_a_bot_gets_no_page(tmp_path: Path) -> None:
     for who in ("AUTHOR", "SENDER"):
         assert LOOKS["page, build"].run(tmp_path, None, **{who: "Bot"}).output == ""
+
+
+def test_the_server_is_erased_only_by_a_new_run_with_the_right_words(tmp_path: Path) -> None:
+    for wrong, why in (
+        ({"CONFIRM": "yes"}, "the words"),
+        ({"GITHUB_RUN_ATTEMPT": "2"}, "start a new run"),
+    ):
+        done = LOOKS["server"].run(tmp_path, None, **wrong)
+        assert (done.code, done.output) == (0, "") and why in done.out
+    # "Re-run failed jobs" does not ask `ready` again.
+    assert "github.run_attempt == 1" in job("rebuild.yml", "rebuild")["if"]
 
 
 def pull(**changed: Any) -> dict[str, Any]:

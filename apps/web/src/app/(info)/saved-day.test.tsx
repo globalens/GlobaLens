@@ -13,7 +13,7 @@ test("a saved day says that it has no live numbers, and never waits for them", (
   ] as const) {
     const html = renderToStaticMarkup(page);
     expect(html).toContain(copy.saved);
-    for (const never of [copy.waiting, copy.failed, copy.retry, "<button"]) expect(html).not.toContain(never);
+    for (const never of [copy.waiting, copy.failed, "<button"]) expect(html).not.toContain(never);
   }
 });
 

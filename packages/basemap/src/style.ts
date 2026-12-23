@@ -145,15 +145,26 @@ function placeLabels(set: BasemapSet): Draft {
   const pm = set === "protomaps";
   const name = ["get", "name"];
   const english = ["coalesce", ["get", "name:en"], ["get", "name_en"], name];
+  // Perú and Peru, or Hannover and Hanover, are one name to a reader. Accents and capitals do not
+  // count, nor does one letter in the middle of a word that begins and ends the same.
+  const local = ["to-string", name], known = ["to-string", english];
+  const alike = ["any",
+    ["==", local, known, ["collator", { "case-sensitive": false, "diacritic-sensitive": false }]],
+    ["all", [">=", ["length", known], 6],
+      ["<=", ["abs", ["-", ["length", local], ["length", known]]], 1],
+      ["==", ["slice", local, 0, 3], ["slice", known, 0, 3]],
+      ["==", ["slice", local, -3], ["slice", known, -3]]]];
   return {
     id: "deep-field/" + (pm ? "pm" : "omt") + "/places", type: "symbol",
     source: set, "source-layer": pm ? "places" : "place",
     filter: ["all", ["has", "name"], ["==", ["geometry-type"], "Point"],
       // Protomaps includes the next zoom's labels for interpolation. Defer shaping and
       // colliding them until their cartographic zoom (retain country names at world scale).
-      ...(pm ? [["<=", ["coalesce", ["get", "min_zoom"], 0], ["max", 2, ["zoom"]]]] : [])],
+      ...(pm ? [["<=", ["coalesce", ["get", "min_zoom"], 0], ["max", 2, ["zoom"]]],
+        // Below zoom 3 the page writes the countries itself (country-labels.ts), each of them once.
+        ["any", ["!=", ["get", "kind"], "country"], [">=", ["zoom"], 3]]] : [])],
     layout: {
-      "text-field": ["case", ["==", name, english], name, ["concat", name, "\n", english]],
+      "text-field": ["case", alike, english, ["concat", name, "\n", english]],
       "text-font": ["Arial", "Helvetica Neue", "sans-serif"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 1, 11, 5, 13, 11, 15],
       "text-max-width": 12, "text-padding": 5, "text-line-height": 1.12,

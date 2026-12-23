@@ -10,12 +10,12 @@ const stamp = (value: string) => ({stamp: value, listed_at: value});
 
 const cases = [
   {name: "fresh", english: current, translated: current, label: null},
-  {name: "English stale", english: englishLate, translated: current, label: "English feed delayed"},
-  {name: "translated stale", english: current, translated: translatedLate, label: "Translated feed delayed"},
-  {name: "both stale", english: englishLate, translated: translatedLate, label: "Both feeds delayed"},
+  {name: "English stale", english: englishLate, translated: current, label: "English news delayed"},
+  {name: "translated stale", english: current, translated: translatedLate, label: "Other languages delayed"},
+  {name: "both stale", english: englishLate, translated: translatedLate, label: "News delayed"},
   {name: "publisher paused", english: englishLate, translated: translatedLate, label: "Updates paused"},
   {name: "refresh failed with cached rows", english: current, translated: current, label: "Update failed"},
-  {name: "coverage refresh failed with cached rows", english: current, translated: current, label: "Coverage update failed"},
+  {name: "coverage refresh failed with cached rows", english: current, translated: current, label: "Map update failed"},
 ] as const;
 
 for (const scenario of cases) {
@@ -54,7 +54,7 @@ for (const scenario of cases) {
       const response = page.waitForResponse(res => res.url().endsWith("/data/now.json") && res.status() === 503);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await response;
-      await expect(page.locator("header details > summary")).toContainText("Cached");
+      await expect(page.locator("header details > summary")).toContainText("Loaded earlier");
     }
     if (scenario.name === "coverage refresh failed with cached rows") {
       next = true;
@@ -62,9 +62,9 @@ for (const scenario of cases) {
       const response = page.waitForResponse(res => res.url().endsWith(shardKey) && res.status() === 503);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await response;
-      await expect(page.getByText("Couldn’t update coverage. Showing the previous window.")).toBeAttached();
+      await expect(page.getByText("Couldn’t update the news. Showing what was loaded before.")).toBeAttached();
     }
-    const drawer = page.getByRole("complementary", {name: "In the Lens"});
+    const drawer = page.getByRole("complementary", {name: "News from this area"});
     expect(await drawer.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(Math.round(844 * 0.31 / 2) * 2, 0);
     // Locator.tap scrolls its target into view. Check the visible text and the 32px
     // pointer target first, then use screen coordinates as a reader would.
@@ -88,14 +88,14 @@ for (const scenario of cases) {
       await expect(page.getByRole("status").filter({hasText: scenario.label})).toHaveCount(1);
       await clock.locator("summary").tap();
       if (scenario.name.includes("stale")) {
-        if (scenario.english !== current) await expect(clock.getByText(/English articles since 00:00 UTC/)).toBeVisible();
-        if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 00:15 UTC/)).toBeVisible();
+        if (scenario.english !== current) await expect(clock.getByText(/English articles since 02:00;/)).toBeVisible();
+        if (scenario.translated !== current) await expect(clock.getByText(/translated articles since 02:15;/)).toBeVisible();
       } else if (scenario.name === "publisher paused") {
-        await expect(clock.getByText(/live updates paused/i)).toBeVisible();
+        await expect(clock.getByText(/updates are paused/i)).toBeVisible();
       } else {
         fail = false;
         shardFailure = false;
-        const retry = scenario.name.startsWith("coverage") ? "Retry coverage" : "Retry";
+        const retry = scenario.name.startsWith("coverage") ? "Try again" : "Retry";
         await clock.getByRole("button", {name: retry, exact: true}).tap();
         await expect(clock.locator("summary")).not.toContainText(scenario.label);
         await expect(clock.locator("summary")).toBeFocused();
@@ -117,7 +117,7 @@ for (const scenario of cases) {
     await expect.poll(() => opened).toBe(true);
     await expect(page.locator("[data-detent=peek]")).toBeVisible();
     if (scenario.name === "publisher paused") {
-      const copies = drawer.locator("summary").filter({hasText: "+1 copy"});
+      const copies = drawer.getByRole("button", {name: "2 outlets", exact: true});
       const point = await copies.evaluate(el => {
         const rect = el.getBoundingClientRect(), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
         return {x, y, owns: el.contains(document.elementFromPoint(x, y))};
@@ -139,10 +139,10 @@ test("an archive identifies its edition while its first points are loading", asy
   try {
     await page.goto("/?ll=20,30");
     const clock = page.locator("#data-clock-summary");
-    await expect(clock.getByText("Archive",{exact:false})).toBeVisible();
+    await expect(clock.getByText(/^Paused/)).toBeVisible();
     await expect(clock).toHaveAccessibleName(/Updates paused/);
-    const paper = page.getByRole("complementary",{name:"In the Lens"});
-    await expect(paper.getByText(/Live updates paused/)).toHaveCount(0);
+    const paper = page.getByRole("complementary",{name:"News from this area"});
+    await expect(paper.getByText(/updates are paused/i)).toHaveCount(0);
   } finally { release(); }
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
@@ -154,14 +154,14 @@ test("a restored archive fits its masthead and first headline in the phone peek"
   await page.goto("/?ll=20,30&z=2&lang=en&q=dispatch&at=2026-11-30T00&span=6");
 
   const clock = page.locator("#data-clock-summary");
-  const nav = page.getByRole("navigation", {name: "Explore coverage"});
-  const drawer = page.getByRole("complementary", {name: "In the Lens"});
+  const nav = page.getByRole("navigation", {name: "Explore the news"});
+  const drawer = page.getByRole("complementary", {name: "News from this area"});
   const topic = drawer.getByRole("button", {name: "Clear topic"});
-  const replay = drawer.getByRole("button", {name: /Clear replay and return to the latest edition/});
+  const replay = drawer.getByRole("button", {name: /Go back to the latest news/});
   const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
-  await expect(clock.getByText(/Archive/)).toBeVisible();
+  await expect(clock.getByText(/^Paused/)).toBeVisible();
   await expect(drawer.getByRole("heading", {name: "Fixture region, Fixture country"})).toBeVisible();
-  await expect(drawer.getByText("Map dots follow the city headlines listed here.")).toBeAttached();
+  await expect(drawer.getByText("The map shows only the headlines listed here.")).toBeAttached();
   await expect(original).toBeAttached();
   await page.evaluate(() => document.fonts.ready);
 

@@ -9,7 +9,7 @@ import styles from "./tools.module.css";
 const spans = [[1,copy.hour],[6,copy.sixHours],[24,copy.day]] as const;
 
 export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["coverage"]) {
-  const {selection, selectEdition, hours, hourlyCounts, shownNow, windowData} = coverage;
+  const {selection, selectEdition, hours, hourlyCounts, shownNow, current} = coverage;
   const [playing,setPlaying] = useState(false);
   const index = selection.at === null ? hours.length - 1 : hours.indexOf(selection.at);
   const at = hours[index];
@@ -18,14 +18,15 @@ export function useDayPlayback(coverage:ReturnType<typeof useGlobeStage>["covera
     if (hour !== undefined) selectEdition({...selection,at:hour});
   }
   useEffect(() => {
-    if (!playing || !windowData) return;
+    // Each hour gets its full time on screen, counted from the moment it arrives.
+    if (!playing || !current) return;
     if (index >= hours.length - 1) { setPlaying(false); return; }
     const timer = window.setTimeout(() => {
       const next = hours[index + 1];
       if (next !== undefined) selectEdition({at:next,span:selection.span});
     }, 2400);
     return () => clearTimeout(timer);
-  }, [playing,windowData,index,hours,selection.span,selectEdition]);
+  }, [playing,current,index,hours,selection.span,selectEdition]);
   useEffect(() => {
     const hide = () => { if (document.hidden) setPlaying(false); };
     const navigated = () => setPlaying(false);
@@ -53,20 +54,22 @@ export function Timeline({playback, onPlay}: {playback:ReturnType<typeof useDayP
     collectionRange(selection,lastDataTime(shownNow),hours[0]);
   const peak = Math.max(1,...hourlyCounts);
   return <section className={styles.timeline} aria-label={copy.time}>
-    <div className={styles.timeHead}><div><small>{copy.collected}</small><strong>{formatted}</strong></div>
+    <div className={styles.timeHead}><strong>{formatted}</strong>
       <button type="button" disabled={selection.at === null && selection.span === 24} onClick={() => {
         setPlaying(false); selectEdition({at:null,span:24});
       }}>{SAVED_DAY ? copy.day : copy.latest}</button></div>
     <div className={styles.chartCaption}>{copy.reportsPerHour}
       {index >= 0 && <span>{(hourlyCounts[index] ?? 0).toLocaleString()} {copy.selectedHour}</span>}
     </div>
-    <div className={styles.histogram} aria-hidden="true">
-      {hours.map((hour,i) => <i key={hour} style={{height:Math.max(4,Math.round(100*(hourlyCounts[i] ?? 0)/peak)) + "%"}}
-        data-in-window={at !== undefined && hour <= at && hour > at-selection.span*HOUR || undefined} />)}
+    <div className={styles.track}>
+      <div className={styles.histogram} aria-hidden="true">
+        {hours.map((hour,i) => <i key={hour} style={{height:Math.max(4,Math.round(100*(hourlyCounts[i] ?? 0)/peak)) + "%"}}
+          data-in-window={at !== undefined && hour <= at && hour > at-selection.span*HOUR || undefined} />)}
+      </div>
+      <input type="range" min={0} max={Math.max(0,hours.length-1)} value={Math.max(0,index)}
+        aria-label={copy.replayHour} aria-valuetext={formatted} disabled={hours.length<2}
+        onChange={event => { setPlaying(false); choose(Number(event.target.value)); }} />
     </div>
-    <input type="range" min={0} max={Math.max(0,hours.length-1)} value={Math.max(0,index)}
-      aria-label={copy.replayHour} aria-valuetext={formatted} disabled={hours.length<2}
-      onChange={event => { setPlaying(false); choose(Number(event.target.value)); }} />
     <div className={styles.timeActions}>
       <button type="button" aria-label={copy.previousHour} disabled={index <= 0}
         onClick={() => {setPlaying(false); choose(index-1);}}>‹</button>

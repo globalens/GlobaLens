@@ -2,6 +2,27 @@
 
 Status: proposed · 2026-11-25 · Phase 1 (task 7, local half) · Spine: none
 
+> **Amended 21 December 2026 (task 16).** The program now finishes the job. `install` runs after `run`:
+> 2 GB of swap, Docker from Docker's own repository, a clone of main, and the deployer
+> ([ADR-0035](0035-pull-deployer.md)). Docker's own packages were chosen over Debian's `docker.io`
+> because the project needs one known version on both architectures, and over the
+> `get.docker.com` script because that takes whatever is newest. The signing key is pinned by
+> digest, the four packages by version. The bundle now holds every credential of the data plane and
+> two settings; only the tunnel token, the analytics token and the deployer's alarm are optional.
+> A change to the firewall reaches a node with a rebuild, not with a release.
+> Two things keep a server that nobody logs in to healthy. Debian's security updates may reboot it at
+> 04:30 UTC, because a new kernel only counts after that. And `nftables.service` no longer clears
+> every table when it stops, because an update of the package restarts it, and Docker's rules would
+> be gone until Docker itself starts again.
+
+> **Amended 22 December 2026.** The bundle is now encrypted, and the token holds its key beside the
+> address and the digest. The table below rejected that because the key lies in the user-data. That is
+> still so, and it was never the user-data that this protects against: Cloudflare lets any token with a
+> right to all R2 storage read this bucket, and CI holds two such tokens for other work. They now
+> find a file that they cannot read. The cipher is `openssl enc` (AES-256, a random key for each
+> bundle). Debian's `ca-certificates`, without which the node could fetch nothing, depends on it. The
+> digest is of the encrypted file and is checked before anything is decrypted.
+
 ## Context: the requirement or measurement that forces a decision (link the metric/ledger entry)
 
 The plan gives the paid node "a first-boot bootstrap with a one-time token and no long-lived

@@ -140,6 +140,25 @@ deny contains msg if {
 	)
 }
 
+# Rule 8. The server's order is never cancelled from here, and no plan reinstalls it: OVH's provider
+# does the first when a server is destroyed and the second when its image changes. A reinstallation
+# is .github/workflows/rebuild.yml, which a person starts.
+deny contains msg if {
+	some r in resources
+	r.type == "ovh_vps"
+	not left_alone(r.block)
+	msg := sprintf(
+		"%s: %s.%s is a rented server and must keep lifecycle { prevent_destroy = true, ignore_changes = all }",
+		[r.path, r.type, r.name],
+	)
+}
+
+left_alone(block) if {
+	some lifecycle in block.lifecycle
+	lifecycle.prevent_destroy == true
+	lifecycle.ignore_changes == "${all}"
+}
+
 resources contains {"path": f.path, "type": type, "name": name, "block": block} if {
 	some f in input
 	some type, by_name in f.contents.resource

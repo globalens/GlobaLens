@@ -15,7 +15,11 @@ if [ "${1:-}" = node-worker ]; then
 	shift
 	case "${1:-}" in
 		poll|work|publish) ;;
-		*) echo "expected poll, work or publish" >&2; exit 78 ;;
+		backup)
+			exec python -m worker.guard backup -- \
+				env PGPASSWORD_FILE=/run/secrets/readonly_password globalens-entrypoint \
+				timeout --kill-after=5s 600s python -m worker.backup ;;
+		*) echo "expected poll, work, publish or backup" >&2; exit 78 ;;
 	esac
 	exec python -m worker.guard "$1" -- env PGPASSWORD_FILE=/run/secrets/worker_password \
 		globalens-entrypoint python -m worker "$@"

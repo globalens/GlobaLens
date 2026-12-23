@@ -4,9 +4,7 @@ set -eu
 out=$(mktemp "${RUNTIME_DIRECTORY:?systemd private runtime directory}/report.XXXXXXXX")
 trap 'rm -f -- "$out"' EXIT
 run() {
-    docker compose --env-file /etc/globalens/node.env \
-      -f deploy/compose/node-paid/compose.yaml -f deploy/compose/node-paid/reports.yaml \
-      run --rm --no-deps --pull never -T "$@"
+    "$(dirname -- "$0")/../node-compose" run --rm --no-deps --pull never -T "$@"
 }
 status=0
 for kind in stats cost; do

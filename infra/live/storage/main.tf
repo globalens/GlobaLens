@@ -155,8 +155,8 @@ resource "cloudflare_r2_bucket_lifecycle" "fixtures" {
   }
 }
 
-# The P1 rebuild writes its ledger and provenance snapshot here before the paid VPS is reinstalled.
-# Keep the snapshot accessible to the protected rebuild workflow across the reinstall.
+# The server's nightly backups of the ledger, and the note of which server the last green rebuild installed.
+# Both must outlive the server (ADR-0039).
 resource "cloudflare_r2_bucket" "exports" {
   account_id    = var.cloudflare_account_id
   name          = "globalens-exports"
@@ -172,6 +172,40 @@ resource "cloudflare_r2_bucket_lifecycle" "exports" {
   account_id  = var.cloudflare_account_id
   bucket_name = cloudflare_r2_bucket.exports.name
   rules       = [local.abort_incomplete_uploads]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The first boot's secrets, for as long as a rebuild runs (deploy/rebuild/server.py). A bucket of its
+# own, because the server keeps keys to `exports`: none of its keys may open the file with all of them.
+resource "cloudflare_r2_bucket" "boot" {
+  account_id    = var.cloudflare_account_id
+  name          = "globalens-boot"
+  location      = local.location
+  storage_class = "Standard"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_r2_bucket_lifecycle" "boot" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.boot.name
+  rules = [
+    local.abort_incomplete_uploads,
+    {
+      # The rebuild deletes its file of secrets itself. This is for the day it cannot.
+      id         = "delete-first-boot-secrets-after-a-day"
+      enabled    = true
+      conditions = { prefix = "" }
+      delete_objects_transition = {
+        condition = { type = "Age", max_age = 86400 }
+      }
+    },
+  ]
 
   lifecycle {
     prevent_destroy = true

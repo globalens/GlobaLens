@@ -1,7 +1,7 @@
 import {boundedBody, readJson} from "../data/point-window-http";
 import {publisherUrl} from "@globalens/ui";
 import {isTitleTemplate} from "../lens/display-title";
-import {articleUrl, syndicatedKey} from "../lens/story-identity";
+import {articleUrl, syndicatedKey} from "../lens/syndicated";
 
 export interface WorldHit {
   gloss?: {text:string;model:string;rough:boolean};
@@ -49,7 +49,8 @@ function hit(row:unknown):row is WorldHit {
     typeof r.key === "number" && Number.isInteger(r.key) && r.key >= 0 && r.key <= 0xffffffff;
 }
 
-/** Intersect term postings before reading any display rows. No search string leaves the browser. */
+/** Intersect term postings before reading any display rows. The words stay in the browser. The files
+ * asked for show which of 256 groups each word falls in. */
 export async function searchWorld(root:string, query:string, signal:AbortSignal, fetcher:typeof fetch = fetch) {
   const words = terms(query);
   if (!words.length) return [];

@@ -4,15 +4,14 @@
   align-items: flex-start;
   justify-content: center;
   gap: 8px;
-  max-width: 560px;
   height: 100%;
-  margin: 0 auto;
-  padding: 24px;
+  padding: 24px max(24px, calc(50vw - 280px));
 }
 
 .title {
   margin: 0;
-  font: var(--type-headline);
+  font: italic 470 clamp(34px, 5vw, 52px)/1.06 var(--font-chrome);
+  letter-spacing: -.045em;
   color: var(--color-text-1);
 }
 

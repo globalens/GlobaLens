@@ -1,25 +1,29 @@
 "use client";
 
-// The chrome around the persistent globe: the top bar, the "In the Lens" panel (a drawer with
+// The chrome around the persistent globe: the top bar, the "News from this area" panel (a drawer with
 // three detents on a phone, frame 3), its plain states, and the credits.
 import { Panel, strings } from "@globalens/ui";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
-import { viewName } from "../globe/geographic-name";
-import { EARTH_RADIUS_KM, MAX_APERTURE_KM } from "../globe/geometry";
+import { fromWater, viewName } from "../globe/geographic-name";
+import { headingName } from "../globe/picked-place";
+import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
 const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) => ({
   default: ({view}: {view: LensResultsProps<CoverageEntry> | null}) => view && <LensResults {...view} />,
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { SAVED_DAY } from "../data/hosts";
+import { openLatest } from "../reader/latest";
 import { Attribution } from "./attribution";
+import { PageLinks } from "./pages";
+import paper from "./paper.module.css";
 import { LOADING_QUIET_MS, panelBlocks } from "./state";
 import { CoverageWarning, StateBlocks } from "./states";
 import styles from "./shell.module.css";
-import { LanguageControls, TopBar } from "./top-bar";
+import { isFeedWarning, LanguageControls, TopBar } from "./top-bar";
 
 /** How often the states are looked at again (stale after 45 minutes). */
 const TICK_MS = 30_000;
@@ -48,28 +52,27 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const gripStart = useRef<{x:number; y:number} | null>(null);
   const wasSwipe = useRef(false);
   const topBarRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
-  // Browser text scaling can grow the two clocks, place name, and credits independently.
+  // Browser text scaling can grow the two clocks and the place name independently.
   useLayoutEffect(() => {
     const bar = topBarRef.current, panel = panelRef.current, app = bar?.parentElement;
     if (!app || !bar || !panel) return;
     const heading = panel.querySelector(":scope > header");
-    const footer = panel.querySelector(":scope > footer");
     const measure = () => {
       app.style.setProperty("--gl-inset-top", bar.offsetHeight + "px");
       // Keep the pinned controls on roomy screens. If they'd occupy most of the reader,
-      // scroll the entire drawer, including every credit, as one document.
-      panel.toggleAttribute("data-scroll-reader", !!(reading && heading && footer &&
-        heading.getBoundingClientRect().height + footer.getBoundingClientRect().height > panel.clientHeight / 2));
+      // scroll the entire drawer as one document.
+      panel.toggleAttribute("data-scroll-reader", !!(reading && heading &&
+        heading.getBoundingClientRect().height > panel.clientHeight / 2));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [bar, panel, heading, footer]) if (element) observer.observe(element);
+    for (const element of [bar, panel, heading]) if (element) observer.observe(element);
     const revealFocus = (event: FocusEvent) => {
       const target = event.target;
       if (!panel.hasAttribute("data-scroll-reader") || !(target instanceof HTMLElement) ||
@@ -95,6 +98,15 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
       panel.scrollTop = 0;
     };
   }, [reading]);
+  // A drag on the grip belongs to the drawer. Unless the page says so, Chrome follows it with a fling,
+  // which `touch-action: none` hides but does not stop, and the next tap only ends that fling.
+  // React listens passively, so this one listener is added by hand.
+  useEffect(() => {
+    const grip = drawerHandle.current;
+    const claim = (event: TouchEvent) => { if (event.cancelable) event.preventDefault(); };
+    grip?.addEventListener("touchmove", claim, {passive:false});
+    return () => grip?.removeEventListener("touchmove", claim);
+  }, []);
   const { data, retry } = feed;
   const staticLens = webgl === "unavailable" || (webgl === "lost" && !settled);
   const staticRadiusKm = sharedRadiusKm ?? MAX_APERTURE_KM;
@@ -111,7 +123,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
   }, [mapPlace, nameLon, nameLat]);
-  const placeName = mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
+  const placeName = (picked && headingName(picked)) || mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
     ? fallbackPlace.name : null);
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
@@ -138,43 +150,57 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const pointer = data.phase === "ready" ? data.now : data.phase === "failed" ? data.lastGood : null;
   const displayed = coverage.shownNow ?? pointer;
   const cached = !!displayed && (data.phase === "failed" || displayed.seq !== pointer?.seq);
+  // A link's index can outlive the headlines it points to. Without them there is nothing to show. A preview
+  // that is out of reads for the day has not lost them, and its own notice below says when they are back.
+  const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !coverage.atLimit && !windowData;
   const blocks = panelBlocks({
-    data,
+    data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
-    saved: SAVED_DAY !== null,
+    savedDay: SAVED_DAY !== null,
   });
 
   // Keep the first original in view when the phone drawer is peeking.
   // The visible warning and its details share the existing data-clock disclosure.
   const populatedPeek = peeking && !!windowData?.entries.length;
-  const clockBlocks = populatedPeek || (displayed && now - displayed.writtenAt > 86_400_000)
-    ? blocks.filter(block => block.kind === "stale" || block.kind === "paused" || block.kind === "failed")
-    : [];
+  const archived = !!displayed && now - displayed.writtenAt > 86_400_000;
+  const clockBlocks = blocks.filter(block => (populatedPeek && block.kind === "saved") ||
+    ((populatedPeek || archived) && (block.kind === "stale" || block.kind === "paused" || block.kind === "failed")))
+    .filter(isFeedWarning);
+  function seeLatest() {
+    openLatest(detent);
+    // The control that was pressed goes away with the saved view.
+    document.getElementById("data-clock-summary")?.focus({preventScroll: true});
+  }
   const panelStatus = blocks.filter(block => !clockBlocks.some(warning => warning === block));
-  const drawerDestination = detent === "peek" ? strings.panel.halfPage : strings.panel.fullPage;
+  const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
+  // The city large, its country beside or below it. The heading still reads as one name.
+  const [town = "", ...country] = placeName?.split(", ") ?? [];
+  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
+  const water = picked ? null : fromWater(placeName);
+  // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
+  const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
+    : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : strings.panel.reach.replace("{radius}", readableKm(reachKm));
 
   return (
     <>
-      <TopBar ref={topBarRef} savedDay={SAVED_DAY} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
+      <TopBar ref={topBarRef} savedDay={SAVED_DAY} doc={displayed} nowMs={now} cached={cached} warnings={clockBlocks} retry={retry} onLatest={seeLatest} coverageFailed={populatedPeek && coverage.failed} retryCoverage={coverage.retry}>
         {tools}
       </TopBar>
       <Panel
         ref={panelRef}
         id="reader-headlines"
         label={strings.panel.label}
-        className={styles.panel}
+        className={`${paper.paper} ${styles.panel}`}
         header={
           <>
             <div className={styles.panelHeading}>
-              {peeking && <button type="button" className={styles.readHeadlines}
-                onClick={() => {setDetent("full"); drawerHandle.current?.focus({preventScroll:true});}}>{strings.panel.read}</button>}
               <button
                 type="button"
                 className={styles.grab}
                 ref={drawerHandle}
                 aria-expanded={detent !== "peek"}
-                aria-label={detent === "full" ? strings.panel.collapse : `${drawerDestination} · ${strings.panel.expand}`}
+                aria-label={drawerAction}
                 onPointerDown={event => {
                   if (!event.isPrimary || event.button !== 0) return;
                   wasSwipe.current = false;
@@ -198,38 +224,36 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
               >
                 <span className={styles.grabBar} aria-hidden="true" />
                 <span className={styles.detentAction} aria-hidden="true">
-                  {detent === "full" ? strings.panel.less : `${drawerDestination} ↑`}
+                  {drawerAction} {detent === "full" ? "↓" : "↑"}
                 </span>
               </button>
-              {detent === "half" && <button type="button" className={styles.backToMap} aria-label={strings.panel.expandMap}
-                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap}</button>}
-              <p className={styles.eyebrow}>{strings.panel.eyebrow}
-                {moving && <span className={styles.scanning}>{strings.globe.scanning}</span>}
+              {detent === "half" && <button type="button" className={styles.backToMap}
+                onClick={() => {setDetent("peek"); drawerHandle.current?.focus();}}>{strings.panel.moreMap} <span aria-hidden="true">↓</span></button>}
+              {/* One phrase in two sizes: "News within 100 km of" and then the place. */}
+              <p className={styles.reach}>
+                {reach}
               </p>
-              <h2 className={styles.place}>
-                {placeName ? <bdi lang="en" dir="ltr">{placeName}</bdi> : strings.panel.local}
+              <h2 className={styles.place} aria-label={placeName ?? undefined} style={placeName ? {"--letters": town.length} as CSSProperties : undefined}>
+                {placeName ? <bdi lang="en" dir="ltr"><span className={styles.town}>{town}{country.length > 0 && <span className={styles.comma}>,</span>}</span>{country.length > 0 && <span className={styles.country}> {country.join(", ")}</span>}</bdi> : strings.panel.local}
               </h2>
-              {(settled || staticLens) && <p className={styles.radius}>
-                {strings.panel.radius.replace("{radius}", Math.round(staticLens ? staticRadiusKm : settled?.radiusKm ?? MAX_APERTURE_KM).toLocaleString("en-US"))}
-              </p>}
             </div>
             <LanguageControls />
           </>
         }
-        footer={reading ? <Attribution /> : undefined}
       >
-        <StateBlocks blocks={panelStatus} onRetry={retry} />
+        <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={SAVED_DAY === null ? seeLatest : undefined} />
         {shared && staticLens &&
-          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", Math.round(staticRadiusKm).toLocaleString("en-US"))}</p>}
-        {!populatedPeek && coverage.failed && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
-        {data.phase === "ready" && !windowData && !coverage.failed && <p role="status">{strings.globe.coverageLoading}</p>}
+          <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
+        {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
+        {data.phase === "ready" && !windowData && !coverage.failed && <p className={styles.state} role="status">{strings.globe.coverageLoading}</p>}
         {windowData && !windowData.entries.length && !cap &&
-          <p role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
+          <p className={styles.state} role="status">{windowData.limited ? strings.headlines.limitedEmpty : strings.headlines.empty}</p>}
         {/* On desktop, initialize the reader while the point window is arriving. */}
         {(earlyHeadlines || headlineView) && <div className={moving ? styles.frozen : undefined} hidden={!headlineView}>
           <Suspense fallback={null}><Headlines view={headlineView} /></Suspense>
         </div>}
         {children}
+        {windowData && <div className={styles.end}><PageLinks label={strings.about.pages} /><Attribution /></div>}
       </Panel>
     </>
   );

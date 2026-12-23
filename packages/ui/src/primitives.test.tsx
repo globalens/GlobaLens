@@ -1,15 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { Badge, Chip, ListRow, Panel, Readout, Time } from "./index";
+import { Badge, Chip, EnglishLine, ListRow, Panel, Readout, Time } from "./index";
 
 const html = (node: React.ReactElement) => renderToStaticMarkup(node);
 const t = Date.parse("2026-11-25T14:02:09Z");
 
 describe("Panel", () => {
   test("is a labelled region", () => {
-    const out = html(<Panel label="In the Lens">body</Panel>);
-    expect(out).toMatch(/^<aside[^>]* aria-label="In the Lens"/);
+    const out = html(<Panel label="News from this area">body</Panel>);
+    expect(out).toMatch(/^<aside[^>]* aria-label="News from this area"/);
     expect(out).toContain("body");
   });
 });
@@ -45,6 +45,26 @@ describe("Time: the viewer's zone, UTC on hover", () => {
   test("a <time> with a machine-readable datetime and the UTC time as its title", () => {
     const out = html(<Time at={t} now={t} timeZone="Europe/Kyiv" />);
     expect(out).toBe('<time dateTime="2026-11-25T14:02:09.000Z" title="2026-11-25 14:02 UTC">16:02</time>');
+  });
+});
+
+describe("EnglishLine: what stands under a headline that is not in English", () => {
+  test("a published line is English text with its mark, never markup", () => {
+    const out = html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "<em>Example</em>", rough: true }} />);
+    expect(out).toMatch(/^<p[^>]* lang="en" dir="ltr">&lt;em&gt;Example&lt;\/em&gt; <small>/);
+  });
+
+  test("a rough translation says it is rough, and another does not", () => {
+    const mark = (rough: boolean) => html(<EnglishLine title="مثال" lang="ar" gloss={{ text: "Example", rough }} />);
+    expect(mark(true)).toContain("<small>Rough machine translation</small>");
+    expect(mark(false)).toContain("<small>Machine translation</small>");
+  });
+
+  test("an English title gets nothing; an unconfirmed one says why only when its script is not Latin", () => {
+    expect(html(<EnglishLine title="Library opens" lang="en" />)).toBe("");
+    expect(html(<EnglishLine title="Library opens" lang="und" />)).toBe("");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" />)).toContain("The language of this title isn’t confirmed.");
+    expect(html(<EnglishLine title="افتتاح مكتبة" lang="und-Arab" quiet />)).toBe("");
   });
 });
 
@@ -89,14 +109,21 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(shown("ar")).not.toContain("script</span>");
   });
 
-  test("the lead label is a claim: only a row asked to lead says so, and a mapped mention says that instead", () => {
+  test("a mapped mention is labelled as one, and no other row carries a label", () => {
     const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="en"
       href="" outlet="first.example" at={t} now={t} {...props} />);
-    expect(shown({lead: true})).toContain("Leading story");
-    expect(shown({lead: true})).not.toContain("Mapped mentions");
-    expect(shown({mentionLabel: true})).toContain("Mapped mentions");
-    expect(shown({mentionLabel: true})).not.toContain("Leading story");
-    expect(shown({})).not.toMatch(/Leading story|Mapped mentions/);
+    expect(shown({mentionLabel: true})).toContain("Stories that mention this area");
+    expect(shown({lead: true})).not.toContain("Stories that mention this area");
+    expect(shown({})).not.toContain("Stories that mention this area");
+  });
+
+  test("a row names its place and its language only when it is told to", () => {
+    const shown = (props: Partial<React.ComponentProps<typeof ListRow>>) => html(<ListRow title="Synthetic headline" lang="de"
+      href="" outlet="first.example" at={t} now={t} {...props} />);
+    expect(shown({place: "Lyon"})).toContain("mentions Lyon");
+    expect(shown({})).not.toContain("mentions");
+    expect(shown({readerLanguages: ["en"]})).toContain(">German</span>");
+    expect(shown({readerLanguages: ["en", "de"]})).not.toContain("German");
   });
 
   test("only a mapped mention more than 150 km away loses the front-page treatment", () => {
@@ -114,8 +141,8 @@ describe("ListRow: a headline in its own script and direction", () => {
     expect(out).toMatch(/<bdi><time [^>]*>14:02<\/time><\/bdi>/);
   });
 
-  test("the copies chip counts copies and outlets", () => {
-    expect(row("ar")).toContain("+11 copies · 4 outlets");
+  test("a story says how many outlets ran it", () => {
+    expect(row("ar")).toContain(">4 outlets<");
   });
 
   test("a missing source name is shown separately from distinct named outlets", () => {
@@ -123,12 +150,20 @@ describe("ListRow: a headline in its own script and direction", () => {
       copies={{copies:2,outlets:1,byOutlet:[
         {outlet:"أخبار.example",count:2,firstAt:t-60_000}, {outlet:"",count:1,firstAt:t},
       ]}} />);
-    expect(out).toContain("+2 copies · 1 named outlet");
+    expect(out).toContain(">1 named outlet</button>");
     expect(out).toContain("<dt><bdi>أخبار.example</bdi></dt>");
     expect(out).toContain("<dt>Outlet not reported</dt>");
-    expect(out).toContain("From loaded headlines");
-    expect(out).toContain("2 matches · Earliest headline time");
-    expect(out).toContain("<dd>Headline time");
+    expect(out).toContain("Among the headlines loaded so far");
+    expect(out).toContain("ran it 2 times · first at");
+    expect(out).toContain("<dd>at ");
+  });
+
+  test("the map button is named after its headline, so a list of them can be told apart", () => {
+    const out = html(<ListRow title="Synthetic headline" lang="en" href="https://first.example/1" outlet="first.example" at={t} now={t} onMap={() => {}} />);
+    const [, pin, title] = /<button id="([^"]+)" aria-labelledby="\1 ([^"]+)"/.exec(out) ?? [];
+    expect(pin).toBeTruthy();
+    expect(out).toContain('aria-label="Show on map"');
+    expect(out).toMatch(new RegExp(`<a id="${title}"[^>]*>Synthetic headline`));
   });
 
   test("expanded sources link to their own original with direction and fall back to the outlet label", () => {

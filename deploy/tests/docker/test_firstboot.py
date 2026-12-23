@@ -21,6 +21,17 @@ ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 IMAGE = "globalens-firstboot-lab:test"
 TUNNEL_TOKEN = "fake-tunnel-token-for-the-lab"  # firstboot_lab.py's
+BUNDLE_SECRETS = {
+    "tunnel_token",
+    "healthcheck_url",
+    "backup_key",
+    "backup_ping_url",
+    *(
+        f"r2_{scope}_{field}"
+        for scope in ("raw", "lake_write", "lake_read", "cdn", "exports_read", "exports_write")
+        for field in ("access_key_id", "secret_access_key")
+    ),
+}
 
 INBOUND = ["ssh from outside", "published port from outside", "metadata from a container"]
 OUTBOUND = ["metadata from the node", "internet from the node", "internet from a container"]
@@ -116,12 +127,12 @@ def test_the_secrets_are_root_only_on_the_host_and_readable_in_a_container(
         "migrator_password",
         "worker_password",
         "readonly_password",
-        "tunnel_token",
+        *BUNDLE_SECRETS,
     }
     for name, found in files["secrets"].items():
         assert found["mode"] == "0o444", name
     assert files["done_mode"] == "0o600"
-    assert files["done"]["secrets_from_bundle"] == ["tunnel_token"]
+    assert files["done"]["secrets_from_bundle"] == sorted(BUNDLE_SECRETS)
     assert TUNNEL_TOKEN not in json.dumps(files["done"])
     assert files["token_left"] is False
 
@@ -141,6 +152,7 @@ def test_the_node_is_set_to_load_and_check_its_firewall_at_every_boot(
         (ROOT / "deploy" / "firstboot" / "firewall.nft").read_text(encoding="utf-8")
     )
     assert "GL_NODE=paid\n" in files["node_env"]
+    assert "GL_NOW_JSON=https://cdn.example/now.json\n" in files["node_env"]
     assert booted["units"]["exit"] == 0, booted["units"]["err"]
 
 
@@ -213,11 +225,17 @@ def test_ovh_post_install_script_in_isolated_guest(image: str, damage: str) -> N
     template = (ROOT / "deploy/rebuild/post-install.sh.in").read_bytes()
     firewall = (ROOT / "deploy/firstboot/firewall.nft").read_bytes()
     token = b"glboot1." + base64.urlsafe_b64encode(
-        json.dumps({"url": "https://fixture.invalid/bundle", "sha256": "b" * 64}).encode()
+        json.dumps(
+            {"url": "https://fixture.invalid/bundle", "sha256": "b" * 64, "key": "c" * 64}
+        ).encode()
     )
     program = f"""import hashlib, os, stat, sys
 from pathlib import Path
-assert sys.flags.isolated and sys.argv[1:5] == ['run', '--node', 'paid', '--token-file']
+assert sys.flags.isolated
+if sys.argv[1:] == ['install']:
+    print('synthetic guest finished')
+    sys.exit(0)
+assert sys.argv[1:5] == ['run', '--node', 'paid', '--token-file']
 token = Path(sys.argv[5])
 assert token.stat().st_uid == os.geteuid() and stat.S_IMODE(token.stat().st_mode) == 0o600
 assert hashlib.sha256(token.read_bytes()).hexdigest() == '{sha(token)}'
@@ -280,6 +298,8 @@ done
     assert result.stdout.count("synthetic guest started") == (
         2 if damage in {"none", "guest"} else 0
     )
+    # `install` follows `run`, and only a `run` that worked.
+    assert result.stdout.count("synthetic guest finished") == (2 if damage == "none" else 0)
     for private in (
         token.decode(),
         base64.b64encode(token).decode(),

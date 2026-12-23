@@ -38,7 +38,7 @@ test("the native asset server returns the checked export and headers", async ({ 
     expect(response.headers(), route.path).toMatchObject({
       "strict-transport-security": "max-age=63072000; includeSubDomains",
       "x-content-type-options": "nosniff",
-      "referrer-policy": "strict-origin-when-cross-origin",
+      "referrer-policy": "strict-origin",
       "content-security-policy": "frame-ancestors 'none'",
       "content-security-policy-report-only": "require-trusted-types-for 'script'; trusted-types globalens-worker-url",
     });

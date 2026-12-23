@@ -7,13 +7,15 @@ When the listed stamp is more than 15 minutes after the newest one in the ledger
 in between were missed (the poller was down, or GDELT skipped ahead). File names follow from
 the stamp, so every one of them is enqueued, and their sizes and MD5s come from one Range read
 of the end of the master list. A stamp that the master list does not hold is enqueued with no
-size and no MD5: nothing can be verified against, so it is retried until a listing can exist
-and becomes a gap after 7 days. This stands in for the hourly reconciler of Phase 3.
+size and no MD5: there is nothing to verify a download against, so it waits. With every new
+file that GDELT lists, the master list is read back as far as the oldest file that waits, and
+the ones it holds by then are completed. One that is still missing after 7 days is a gap. This
+stands in for the hourly reconciler of Phase 3.
 """
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from gdelt import Stream
@@ -43,12 +45,16 @@ def listings(
     read_tail: Callable[[int], str],
     *,
     now: datetime,
+    waiting: Sequence[datetime] = (),
 ) -> list[Listing]:
     """What one poll of `stream` enqueues, oldest first.
 
     `lastupdate` is the text of the stream's lastupdate file, `last_seen` the newest stamp the
     ledger holds for the stream, and `read_tail(n)` returns the last `n` bytes of the stream's
-    master list. It is called at most once, and only when stamps were missed.
+    master list. `waiting` are the stamps the ledger holds with no size and MD5. `read_tail` is
+    called at most once: when stamps were missed, or when some wait and `lastupdate` lists a file
+    the ledger has not seen. GDELT appends to the master list with each batch, so there is
+    nothing to find in between.
 
     A stamp more than AHEAD_LIMIT after `now` is refused. GDELT publishes a file some minutes
     before its stamp, never hours; and one far-off stamp in the ledger would be "the last one
@@ -65,8 +71,23 @@ def listings(
         )
     found: list[Listing] = []
     missed = stamps.between(last_seen, newest.stamp) if last_seen is not None else []
-    if missed:
-        known = feed.parse_listing(read_tail(feed.tail_bytes(len(missed))), stream)
+    if last_seen is None or newest.stamp <= last_seen:
+        waiting = ()
+    if missed or waiting:
+        oldest = min([*missed, *waiting])
+        intervals = len(stamps.between(oldest, newest.stamp)) + 1
+        try:
+            known = feed.parse_listing(read_tail(feed.tail_bytes(intervals)), stream)
+        except feed.FetchError as error:
+            if missed:
+                raise  # the jump must still be there for the next poll
+            log.warning("no look for late %s listings: %s", stream.value, error)
+            known = {}
+        for stamp in sorted(set(waiting) & set(known)):
+            entry = known[stamp]
+            found.append(
+                Listing(stream, stamp, stamps.file_url(stream, stamp), entry.size, entry.md5)
+            )
         for stamp in missed:
             entry = known.get(stamp)
             found.append(
@@ -87,7 +108,8 @@ def listings(
 
 
 def poll_once(conn: Connection, get: Get = feed.http_get, *, now: datetime | None = None) -> int:
-    """Poll both streams once. Returns the number of files added to the ledger.
+    """Poll both streams once. Returns the number of files added to the ledger or
+    completed in it.
 
     One stream failing does not stop the other. A stream whose lastupdate file or master list
     cannot be read enqueues nothing in this poll, not even its newest file: the jump is then
@@ -107,6 +129,7 @@ def poll_once(conn: Connection, get: Get = feed.http_get, *, now: datetime | Non
                 fence.newest_stamp(conn, stream),
                 read_tail,
                 now=fence.clock(conn, now=now),
+                waiting=fence.unlisted(conn, stream),
             )
         except (feed.FetchError, FeedError) as error:
             log.warning("poll of %s failed: %s", stream.value, error)
@@ -114,7 +137,7 @@ def poll_once(conn: Connection, get: Get = feed.http_get, *, now: datetime | Non
         new = fence.enlist(conn, found, now=now)
         if new:
             log.info(
-                "%s: listed %d new file(s), newest %s",
+                "%s: listed or completed %d file(s), newest %s",
                 stream.value,
                 new,
                 stamps.format_stamp(found[-1].stamp),

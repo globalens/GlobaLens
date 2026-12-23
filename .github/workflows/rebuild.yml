@@ -1,0 +1,167 @@
+# Install the server, or start it again from nothing (docs/runbooks/server.md). This erases it.
+#
+# Nothing else here needs a person: a merged change to deploy/prod.lock updates a running server.
+# A person starts this, from main, and the owner approves it: its keys are in an environment of
+# their own, `server`, that has the owner as required reviewer. A run cannot be run again, because
+# that would check the lock of its old commit and install that commit's first boot.
+# deploy/rebuild/server.py says what it checks before it erases anything.
+name: rebuild
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: This erases the server. Type "erase the server" to go on.
+        required: true
+        type: string
+      without_backup:
+        description: Go on even if no backup can be used, or now.json is missing. docs/runbooks/server.md says what is lost.
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: rebuild
+  cancel-in-progress: false
+
+env:
+  # The same version as ci.yml.
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+
+jobs:
+  ready:
+    # Holds no key and names no environment: GitHub creates a missing environment, unprotected,
+    # the first time a job names it.
+    name: is everything in place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # to see how the environment is protected
+      contents: read
+    outputs:
+      go: ${{ steps.look.outputs.go }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for the switch, the branch, the words and the reviewer
+        id: look
+        env:
+          SWITCH: ${{ vars.SERVER }}
+          CONFIRM: ${{ inputs.confirm }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=()
+          [ "${SWITCH}" = "on" ] || missing+=("set the repository variable SERVER to on")
+          [ "${GITHUB_REF}" = "refs/heads/main" ] || missing+=("start it from the main branch")
+          [ "${CONFIRM}" = "erase the server" ] || missing+=("the words to confirm are not right")
+          [ "${GITHUB_RUN_ATTEMPT}" = "1" ] || missing+=("start a new run, an old one cannot be run again")
+          open=$(python3 -I infra/ci/guard.py main only-main:server asks:server)
+          while IFS= read -r item; do [ -z "${item}" ] || missing+=("${item}"); done <<< "${open}"
+          for item in "${missing[@]}"; do
+            echo "::notice title=rebuild::Skipped: ${item} (docs/runbooks/server.md)."
+          done
+          [ "${#missing[@]}" -gt 0 ] || echo "go=true" >> "${GITHUB_OUTPUT}"
+
+  rebuild:
+    name: erase and install the server
+    needs: ready
+    # The attempt again: "Re-run failed jobs" keeps the answer of `ready`.
+    if: needs.ready.outputs.go == 'true' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # 5 for the checks, 50 for the server, and the steps around them
+    environment:
+      name: server
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            *.r2.cloudflarestorage.com:443
+            *.r2.dev:443
+            api.github.com:443
+            api.us.ovhcloud.com:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            objects.githubusercontent.com:443
+            pypi.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise, uv and age
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: uv age
+          cache: false
+
+      - name: Install the Python dependencies exactly as locked
+        run: uv sync --locked
+
+      - name: Check, erase, install, and wait until it publishes
+        env:
+          OVH_SERVICE: ${{ secrets.OVH_SERVICE }}
+          OVH_APPLICATION_KEY: ${{ secrets.OVH_APPLICATION_KEY }}
+          OVH_APPLICATION_SECRET: ${{ secrets.OVH_APPLICATION_SECRET }}
+          OVH_CONSUMER_KEY: ${{ secrets.OVH_CONSUMER_KEY }}
+          BUNDLE_KEY_ID: ${{ secrets.BUNDLE_KEY_ID }}
+          BUNDLE_KEY_SECRET: ${{ secrets.BUNDLE_KEY_SECRET }}
+          WITHOUT_BACKUP: ${{ inputs.without_backup }}
+          GL_NOW_JSON: ${{ vars.GL_NOW_JSON }}
+          GL_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          NODE_HEALTHCHECK_URL: ${{ secrets.NODE_HEALTHCHECK_URL }}
+          NODE_BACKUP_KEY: ${{ secrets.NODE_BACKUP_KEY }}
+          NODE_BACKUP_PING_URL: ${{ secrets.NODE_BACKUP_PING_URL }}
+          NODE_DEPLOY_PING_URL: ${{ secrets.NODE_DEPLOY_PING_URL }}
+          NODE_TUNNEL_TOKEN: ${{ secrets.NODE_TUNNEL_TOKEN }}
+          NODE_R2_ANALYTICS_TOKEN: ${{ secrets.NODE_R2_ANALYTICS_TOKEN }}
+          NODE_R2_RAW_ACCESS_KEY_ID: ${{ secrets.NODE_R2_RAW_ACCESS_KEY_ID }}
+          NODE_R2_RAW_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_RAW_SECRET_ACCESS_KEY }}
+          NODE_R2_LAKE_WRITE_ACCESS_KEY_ID: ${{ secrets.NODE_R2_LAKE_WRITE_ACCESS_KEY_ID }}
+          NODE_R2_LAKE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_LAKE_WRITE_SECRET_ACCESS_KEY }}
+          NODE_R2_LAKE_READ_ACCESS_KEY_ID: ${{ secrets.NODE_R2_LAKE_READ_ACCESS_KEY_ID }}
+          NODE_R2_LAKE_READ_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_LAKE_READ_SECRET_ACCESS_KEY }}
+          NODE_R2_CDN_ACCESS_KEY_ID: ${{ secrets.NODE_R2_CDN_ACCESS_KEY_ID }}
+          NODE_R2_CDN_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_CDN_SECRET_ACCESS_KEY }}
+          NODE_R2_EXPORTS_READ_ACCESS_KEY_ID: ${{ secrets.NODE_R2_EXPORTS_READ_ACCESS_KEY_ID }}
+          NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_EXPORTS_READ_SECRET_ACCESS_KEY }}
+          NODE_R2_EXPORTS_WRITE_ACCESS_KEY_ID: ${{ secrets.NODE_R2_EXPORTS_WRITE_ACCESS_KEY_ID }}
+          NODE_R2_EXPORTS_WRITE_SECRET_ACCESS_KEY: ${{ secrets.NODE_R2_EXPORTS_WRITE_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync python -m deploy.rebuild.server
+
+      - name: Delete the secrets' file, even if the run was stopped
+        if: always()
+        env:
+          BUNDLE_KEY_ID: ${{ secrets.BUNDLE_KEY_ID }}
+          BUNDLE_KEY_SECRET: ${{ secrets.BUNDLE_KEY_SECRET }}
+          GL_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "${BUNDLE_KEY_ID}" ] || exit 0
+          uv run --no-sync python -m deploy.rebuild.server clear

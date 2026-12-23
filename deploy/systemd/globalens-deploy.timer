@@ -1,0 +1,10 @@
+[Unit]
+Description=Look at deploy/prod.lock every two minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

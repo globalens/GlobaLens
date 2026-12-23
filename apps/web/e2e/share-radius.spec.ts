@@ -1,4 +1,5 @@
 import {expect, test, type Page} from "@playwright/test";
+import {readableKm} from "../src/globe/geometry";
 import {withoutWebGL2} from "./support";
 
 async function share(page: Page) {
@@ -23,14 +24,14 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   edition.searchParams.set("r","222");
   await page.route("**/data/now.json", route => route.abort());
   await page.goto(edition.href);
-  const centre = page.getByLabel("Lens centre");
-  const radius = page.getByLabel("Lens radius");
-  const newspaper = page.getByRole("complementary",{name:"In the Lens"});
+  const centre = page.getByLabel("Middle of the ring");
+  const radius = page.getByLabel("Reach of the ring");
+  const newspaper = page.getByRole("complementary",{name:"News from this area"});
   const headline = newspaper.getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pin).toBeVisible();
   await expect(centre).toHaveText(/20\.00° N\s+28\.10° E/);
   await expect(headline).toHaveCount(1);
-  await expect(newspaper.getByText("+1 copy · 2 outlets")).toBeVisible();
+  await expect(newspaper.getByRole("button",{name:"2 outlets",exact:true})).toBeVisible();
   const laptop = await share(page);
   expect(Number(laptop.searchParams.get("r"))).toBeCloseTo(222, 1);
 
@@ -38,9 +39,10 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
   await page.goto(laptop.href);
   await expect(pin).toBeVisible();
   await expect(centre).toHaveText(/20\.00° N\s+28\.10° E/);
-  await expect(radius).toHaveText("≈ 222 km");
+  await expect(radius).toHaveText("within 220 km");
+  await expect(newspaper.getByText(/^News within 220 km of$/)).toBeVisible();
   await expect(headline).toHaveCount(1);
-  await expect(newspaper.getByText("+1 copy · 2 outlets")).toBeVisible();
+  await expect(newspaper.getByRole("button",{name:"2 outlets",exact:true})).toBeVisible();
   const phone = await share(page);
   expect(Number(phone.searchParams.get("r"))).toBeCloseTo(Number(laptop.searchParams.get("r")), 1);
   expect(phone.searchParams.get("z")).not.toBe(laptop.searchParams.get("z"));
@@ -55,16 +57,23 @@ test("a laptop share keeps its aperture, headline group and off-centre pin on a 
     history.pushState({}, "", url);
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, laptop.href);
-  await expect(radius).toHaveText("≈ 222 km");
+  await expect(radius).toHaveText("within 220 km");
   await expect(headline).toHaveCount(1);
   await page.goBack();
-  await expect(radius).toHaveText(`≈ ${Math.round(zoomed)} km`);
+  await expect(radius).toHaveText(`within ${readableKm(zoomed)} km`);
   await expect(headline).toHaveCount(0);
 });
 
 test("a static reader uses the shared radius to select nearby headlines", async ({page}) => {
   await withoutWebGL2(page);
   await page.goto("/?ll=20,28.1&z=5&r=222");
-  await expect(page.getByText("Showing reports that mention places within 222 km of the shared coordinates.")).toBeVisible();
+  await expect(page.getByText("Showing reports that mention places within 220 km of the shared coordinates.")).toBeVisible();
   await expect(page.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+});
+
+test("the radius reads as a round number while the shared link keeps the exact one", async ({page}) => {
+  await page.goto("/?ll=20,30&r=2516.4");
+  await expect(page.getByLabel("Reach of the ring")).toHaveText("within 2,500 km");
+  await expect(page.getByText(/^News within 2,500 km of$/)).toBeVisible();
+  expect(Number((await share(page)).searchParams.get("r"))).toBeCloseTo(2516.4, 1);
 });

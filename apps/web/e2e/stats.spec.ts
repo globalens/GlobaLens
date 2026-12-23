@@ -11,24 +11,24 @@ test("stats shows the dated stream denominators, measured lags and completed-pas
   page,
 }) => {
   await page.goto("/stats");
-  const feed = page.getByRole("region", { name: "Feed performance" });
+  const feed = page.getByRole("region", { name: "How complete and how fast" });
   await expect(feed.getByText("26 Nov 2026, 00:00 UTC")).toBeVisible();
   await expect(feed.getByText("26 Nov 2026, 01:00 UTC")).toBeVisible();
-  const coverage = feed.getByRole("table", { name: "Interval coverage" });
+  const coverage = feed.getByRole("table", { name: "How much arrived" });
   const fast = coverage.getByRole("row", {
-    name: /Published within 30 minutes/,
+    name: /Shown within 30 minutes/,
   });
   await expect(fast.getByRole("cell").nth(0)).toContainText("25%");
   await expect(fast.getByRole("cell").nth(1)).toContainText("0%");
-  const lag = feed.getByRole("table", { name: "Observed publication lag" });
-  await expect(lag.getByRole("row", { name: /95th percentile/ })).toContainText(
+  const lag = feed.getByRole("table", { name: "How long it took" });
+  await expect(lag.getByRole("row", { name: /95 of 100 were faster than/ })).toContainText(
     "6 min",
   );
-  await expect(lag.getByRole("row", { name: /Median/ })).toContainText(
-    "No sample",
+  await expect(lag.getByRole("row", { name: /Half were faster than/ })).toContainText(
+    "Not measured",
   );
   await expect(feed.getByText("224", { exact: true })).toBeVisible();
-  await expect(page.getByText("Known subtotal")).toBeVisible();
+  await expect(feed.getByText("Damaged files left out now")).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -56,13 +56,13 @@ test("an all-gap stream and unmeasured publisher stay distinct from measured zer
     route.fulfill({ json: stats }),
   );
   await page.goto("/stats");
-  await expect(page.getByText(/ledger report \(v1\) excludes recorded gaps/)).toBeVisible();
-  const row = page.getByRole("row", { name: /Published within 30 minutes/ });
-  await expect(row.getByRole("rowheader")).toContainText("recorded gaps excluded");
+  await expect(page.getByText(/Both percentages leave out the batches that never came/)).toBeVisible();
+  const row = page.getByRole("row", { name: /Shown within 30 minutes/ });
+  await expect(row.getByRole("rowheader")).toContainText("of those that came");
   await expect(row.getByRole("cell").nth(1)).toHaveText(
-    "No expected intervals",
+    "None were due",
   );
-  await expect(page.getByText("Unmeasured", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Not measured", { exact: true })).toHaveCount(4);
 });
 
 test("seven recorded gaps count in freshness and remain excluded from completeness", async ({ page }) => {
@@ -75,17 +75,17 @@ test("seven recorded gaps count in freshness and remain excluded from completene
     });
   await page.route("**/data/stats.json", (route) => route.fulfill({ json: stats }));
   await page.goto("/stats");
-  const row = page.getByRole("row", { name: /Published within 30 minutes/ });
+  const row = page.getByRole("row", { name: /Shown within 30 minutes/ });
   await expect(row.getByRole("cell").nth(0)).toContainText("99.1%");
   const translated = row.getByRole("cell").nth(1);
   await expect(translated).toContainText("98.958%");
   await expect(translated).toContainText("665 / 672");
-  const complete = page.getByRole("row", { name: /Published within 24 hours/ }).getByRole("cell").nth(1);
+  const complete = page.getByRole("row", { name: /Shown within a day/ }).getByRole("cell").nth(1);
   await expect(complete).toContainText("100%");
   await expect(complete).toContainText("665 / 665");
 });
 
-test("a malformed feed report can recover while the cost report stays visible", async ({
+test("a malformed feed report says so in one calm sentence, and a later visit shows the figures", async ({
   page,
 }) => {
   await page.route("**/data/stats.json", (route) =>
@@ -93,25 +93,12 @@ test("a malformed feed report can recover while the cost report stays visible", 
   );
   await page.goto("/stats");
   await expect(
-    page.getByText("Feed statistics are unavailable."),
+    page.getByText("There are no figures to show at the moment. Please look again later."),
   ).toBeVisible();
-  await expect(page.getByText("Known subtotal")).toBeVisible();
   await page.unroute("**/data/stats.json");
-  await page.getByRole("button", { name: "Retry feed statistics" }).click();
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  await page.reload();
   await expect(
-    page.getByRole("table", { name: "Interval coverage" }),
-  ).toBeVisible();
-});
-
-test("feed measurements remain readable when cost evidence fails", async ({
-  page,
-}) => {
-  await page.route("**/data/cost.json", (route) =>
-    route.fulfill({ status: 503 }),
-  );
-  await page.goto("/stats");
-  await expect(page.getByText("The cost report is unavailable.")).toBeVisible();
-  await expect(
-    page.getByRole("table", { name: "Observed publication lag" }),
+    page.getByRole("table", { name: "How much arrived" }),
   ).toBeVisible();
 });

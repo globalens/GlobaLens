@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
-import { nowJson, serveNow, visibleMap, warmPixelsAt } from "./support";
+import { nowJson, serveNow, visibleMap, warmPixelsAt, openList } from "./support";
 
 test("the interactive map replaces the SVG, changes aperture and responds to the keyboard", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -8,26 +8,37 @@ test("the interactive map replaces the SVG, changes aperture and responds to the
   await page.goto("/?ll=20,30");
   const globe = page.getByRole("region", { name: "Interactive globe" });
   await expect(globe).toBeVisible({ timeout: 15_000 });
-  const aperture = page.getByLabel("Lens radius");
+  const aperture = page.getByLabel("Reach of the ring");
   await expect(aperture).toContainText(/3,?000 km/);
-  await expect(page.getByLabel("Lens centre")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
   await expect(page.getByText("Fixture region, Fixture country")).toBeVisible();
   await globe.focus();
   await globe.press("[");
   await expect(aperture).not.toContainText(/3,?000 km/);
-  const coordinates = page.getByLabel("Lens centre");
+  const coordinates = page.getByLabel("Middle of the ring");
   const before = await coordinates.innerText();
   await globe.press("ArrowLeft");
   await expect(coordinates).not.toHaveText(before);
   const longitude = () => Math.abs(Number(new URL(page.url()).searchParams.get("ll")?.split(",")[1]));
+  // The address follows the camera within a quarter of a second.
+  await expect.poll(longitude).not.toBe(30);
   const smallStep = Math.abs(30 - longitude());
-  expect(smallStep).toBeGreaterThan(0);
   expect(smallStep).toBeLessThan(5);
   const after = longitude();
   await globe.press("Shift+ArrowLeft");
   await expect.poll(() => Math.abs(after - longitude())).toBeGreaterThan(smallStep * 2);
   await expect(page.getByRole("link", { name: "OpenStreetMap contributors" })).toBeVisible();
   await expect(page.locator("#gl-first-paint")).toHaveCSS("opacity", "0");
+});
+
+test("a close shared link opens while the public tile server is silent", async ({page}) => {
+  let asked = 0;
+  // The request is never answered.
+  await page.route("https://tiles.openfreemap.org/**", () => { asked++; });
+  await page.goto("/?ll=20,30&z=8");
+  await expect(page.getByLabel("Middle of the ring")).toHaveText("20.00° N 30.00° E");
+  await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible();
+  expect(asked).toBeGreaterThan(0);
 });
 
 test("the desktop wheel scrolls the paper over space and zooms over the globe", async ({page}, info) => {
@@ -40,7 +51,7 @@ test("the desktop wheel scrolls the paper over space and zooms over the globe", 
   await page.goto("/?ll=20,30");
   const globe = page.getByRole("region", {name:"Interactive globe"});
   await expect(globe).toBeVisible({timeout:15_000});
-  const paper = page.getByRole("complementary", {name:"In the Lens"});
+  const paper = page.getByRole("complementary", {name:"News from this area"});
   await expect(paper.locator("li > a")).toHaveCount(6);
   expect(await paper.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   const scroll = () => paper.evaluate(el => el.scrollTop);
@@ -106,11 +117,11 @@ test("aperture stops at the lower bound as high-zoom tiles fail", async ({page})
   const map = page.getByRole("region",{name:"Interactive globe"});
   await expect(map).toBeVisible({timeout:15_000});
   for (let i=0; i<7; i++) await map.press("[");
-  await expect(page.getByLabel("Lens radius")).toHaveText("≈ 1 km");
+  await expect(page.getByLabel("Reach of the ring")).toHaveText("within 1 km");
   await expect(page.getByText("Showing the low-detail map.")).toBeVisible();
   expect(requests).toBeGreaterThan(0);
   await expect(page.getByRole("link",{name:"Protomaps"})).toBeVisible();
-  const headlines = page.getByRole("region",{name:"Headlines in the Lens"});
+  const headlines = page.getByRole("region",{name:"Headlines from this area"});
   await expect(headlines.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
@@ -123,14 +134,14 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     await page.goto(`/?ll=${latitude},30&r=32`);
     const warning = "Showing the low-detail map.";
     await expect(page.getByText(warning, {exact:true})).toBeVisible({timeout:15_000});
-    await page.getByRole("button", {name:"Read headlines", exact:true}).tap();
+    await openList(page);
     await page.getByRole("button", {name:/Show on map/}).first().tap();
 
     const card = page.getByRole("complementary", {name:"Place tagged by GDELT"});
     await expect(card).toBeVisible();
     await expect(card.locator("..")).toHaveAttribute("data-pin-card", placement);
-    await expect(card.getByText("20.00° N 30.00° E", {exact:true})).toBeVisible();
-    await expect(card.getByText("GDELT tag · The report may only mention this place.", {exact:true})).toBeVisible();
+    await expect(card.getByText(/^(Near |[\d,]+ km from )/)).toBeVisible();
+    await expect(card.getByText("Placed here by GDELT. The report may only mention this place.", {exact:true})).toBeVisible();
     const hit = (target: Locator) => target.evaluate(el => {
       const box = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
@@ -147,7 +158,7 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     await expect(page.getByText(warning, {exact:true}).filter({visible:true})).toHaveCount(1);
 
     const marker = page.locator(".maplibregl-marker");
-    const credit = page.getByRole("link", {name:"Protomaps", exact:true});
+    const about = page.getByRole("button", {name:"About this map"});
     const onScreen = await marker.boundingBox();
     const cardBox = await card.boundingBox();
     if (!onScreen || !cardBox) throw new Error("Missing selected point or story card");
@@ -155,7 +166,7 @@ for (const [width, height, latitude, placement] of [[320, 568, 19.77, "below"], 
     expect(onScreen.y + onScreen.height).toBeLessThan(height);
     if (placement === "above") expect(cardBox.y + cardBox.height).toBeLessThan(onScreen.y);
     else expect(onScreen.y + onScreen.height).toBeLessThan(cardBox.y);
-    await expect.poll(() => hit(credit)).toBe(true);
+    await expect.poll(() => hit(about)).toBe(true);
     await close.tap();
     await expect(card).toBeHidden();
   });
@@ -196,16 +207,19 @@ for (const [width, height] of [[320, 568], [390, 844]] as const) {
     await expect(card.getByText(warning, {exact:true})).toBeInViewport({ratio:1});
     await expect(cue).toBeHidden();
     const outlet = card.getByText("second.example", {exact:true});
-    await outlet.scrollIntoViewIfNeeded();
-    await expect(outlet).toBeInViewport({ratio:1});
+    // The drag may still be coasting, and would carry the line away again.
+    await expect(async () => {
+      await outlet.scrollIntoViewIfNeeded();
+      await expect(outlet).toBeInViewport({ratio:1, timeout:500});
+    }).toPass({timeout:10_000});
     const marker = page.locator(".maplibregl-marker");
     await expect(marker).toBeInViewport({ratio:1});
     const cardBox = await card.boundingBox();
     const pinBox = await marker.boundingBox();
     if (!cardBox || !pinBox) throw new Error("Missing story card or marker");
     expect(cardBox.y + cardBox.height <= pinBox.y || pinBox.y + pinBox.height <= cardBox.y).toBe(true);
-    await expect(page.getByRole("link", {name:"Protomaps", exact:true})).toBeInViewport({ratio:1});
-    const read = page.getByRole("button", {name:"Read headlines", exact:true});
+    await expect(page.getByRole("button", {name:"About this map"})).toBeInViewport({ratio:1});
+    const read = page.getByRole("button", {name:"More news", exact:true});
     await read.scrollIntoViewIfNeeded();
     await expect(read).toBeInViewport({ratio:1});
     await card.getByRole("button", {name:"Close map headline"}).tap();
@@ -218,14 +232,14 @@ test("the phone preview fits the duplicate badge and exposes the drawer action",
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.goto("/");
   await expect(page.getByRole("region", {name:"Interactive globe"})).toBeVisible({timeout:15_000});
-  const badge = page.getByText("+1 copy · 2 outlets");
-  const handle = page.getByRole("button", {name:"Show more of the list"});
+  const badge = page.getByRole("button", {name:"2 outlets", exact:true}).first();
+  const handle = page.getByRole("button", {name: "More news", exact: true});
   await expect(badge).toBeVisible();
   const box = await badge.boundingBox();
   const viewport = page.viewportSize();
   if (!box || !viewport) throw new Error("missing preview geometry");
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  await expect(handle).toContainText("Half page");
+  await expect(handle).toContainText("More news");
   await handle.click();
   await expect(page.getByRole("link", {name:"Synthetic city dispatch"})).toBeVisible();
   await expect(badge).toBeVisible();
@@ -237,7 +251,7 @@ test("one-finger rotation on the phone settles the geographic view and preserves
   await page.goto("/");
   const globe = page.getByRole("region", { name: "Interactive globe" });
   await expect(globe).toBeVisible({ timeout: 15_000 });
-  const centre = page.getByLabel("Lens centre");
+  const centre = page.getByLabel("Middle of the ring");
   await expect(centre).toHaveText(/50\.4[34]° N\s+30\.5[12]° E/);
   const opening = await centre.innerText();
   const cdp = await page.context().newCDPSession(page);
@@ -311,7 +325,9 @@ test("the compact map caps its canvas resolution, keeping the UI at native devic
     return canvas.width / canvas.clientWidth;
   });
   await page.setViewportSize({width:844, height:390});
-  await expect.poll(mapDpr).toBeCloseTo(3, 1);
+  // Turning a phone sideways makes it wide, not powerful. It keeps the phone's canvas.
+  await expect.poll(() => globe.evaluate(element => element.clientWidth)).toBeGreaterThan(400);
+  expect(await mapDpr()).toBeCloseTo(1.5, 1);
   await page.setViewportSize({width:390, height:844});
   await expect.poll(mapDpr).toBeCloseTo(1.5, 1);
 });
@@ -324,7 +340,7 @@ test("the first paint keeps its timezone globe while the map refines its local o
   try {
     await page.goto("/");
     await expect(page.locator("#gl-first-paint")).toHaveAttribute("src","/globe/e030.svg");
-    const centre = page.getByLabel("Lens centre");
+    const centre = page.getByLabel("Middle of the ring");
     // The Kyiv timezone fixture has an indexed city at 50.435 N, 30.515 E.
     await expect(centre).toHaveText(/50\.4[34]° N\s+30\.5[12]° E/,{timeout:15_000});
     expect(new URL(page.url()).searchParams.has("ll")).toBe(false);
@@ -342,7 +358,7 @@ test("a pinned phone story keeps the zoom controls reachable",async ({page}) => 
   const zoom = page.getByRole("button",{name:"Zoom in",exact:true});
   const button = await zoom.boundingBox();
   if (!card || !button) throw new Error("Missing map control or pinned story");
-  expect(card.x+card.width).toBeLessThanOrEqual(button.x);
+  expect(card.x+card.width <= button.x || card.y+card.height <= button.y || card.y >= button.y+button.height).toBe(true);
   expect(await zoom.evaluate(el => {
     const r = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

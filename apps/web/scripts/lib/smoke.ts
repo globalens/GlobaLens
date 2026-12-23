@@ -32,7 +32,7 @@ const PAGES = ["/", "/stats", "/cost", "/attributions", "/privacy"];
 const HEADERS: [string, RegExp][] = [
   ["strict-transport-security", /^max-age=\d{8,}/],
   ["x-content-type-options", /^nosniff$/],
-  ["referrer-policy", /^strict-origin-when-cross-origin$/],
+  ["referrer-policy", /^strict-origin$/],
   ["content-security-policy", /frame-ancestors 'none'/],
   ["content-security-policy-report-only", /require-trusted-types-for 'script'/],
 ];

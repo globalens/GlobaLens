@@ -13,13 +13,18 @@ invariants of the design note (§7.7) are checked after every step and again at 
 1. Every listed file ends in exactly one terminal state, and it is the right one.
 2. The successful commits of a file form one chain: each starts from the state the one before
    it left, so no transition is committed twice and none is skipped.
+   A file enqueued with no listing may be given one later. That happens at most once, only
+   while no worker holds the row, and makes it a good file.
 3. A commit whose token is not the row's current token never succeeds; and a commit with the
    current token and the expected state always does.
 4. The object store holds what one worker with no faults would have written: the same keys
    with the same bytes, plus at most the downloads that differed from their listing, each
-   under its own MD5.
+   under its own MD5. An object that the store itself lost or damaged is excused, and no worker
+   ever replaces one.
+5. The store may lose or damage any object of an unfinished file, and GDELT may stop serving it.
+   The file still ends as in 1. It may be set aside on the way; then the repair finishes it.
 
-Invariant 5 is about `now.json` and belongs to the publisher (task 11).
+What `now.json` shows is the publisher's property test (`test_publish_histories.py`).
 
 The last test removes the fence line from the commit and runs the same histories. They must
 find a violation: a property test that cannot fail proves nothing.
@@ -28,6 +33,7 @@ find a violation: a property test that cannot fail proves nothing.
 import hashlib
 import logging
 import os
+import re
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
@@ -51,7 +57,7 @@ from hypothesis.stateful import (
 from psycopg.rows import dict_row
 from worker import lake, stamps
 from worker.feed import FetchError
-from worker.ledger import fence, keys, tier1
+from worker.ledger import aside, fence, keys, tier1
 from worker.ledger.fence import Listing, State
 from worker.ledger.tier1 import At, Outcome, Point
 from worker.store import MemoryStore
@@ -87,6 +93,7 @@ class Kind(Enum):
     MISSING = "missing"  # listed and never served
     WRONG = "wrong"  # always served with bytes that differ from the listing
     UNLISTED = "unlisted"  # enqueued with no size and no MD5
+    DELAYED = "delayed"  # enqueued like that, and listed for real the next time it is asked for
 
 
 @dataclass(frozen=True)
@@ -121,7 +128,7 @@ def make_file(stream: Stream, stamp: datetime, kind: Kind, gkg_file: Build, zipp
     payload = zipped(gkg_file(stream, stamp, 3, broken=broken))
     other = payload[:-9]
     md5 = hashlib.md5(payload, usedforsecurity=False).hexdigest()
-    listed = kind is not Kind.UNLISTED
+    listed = kind not in (Kind.UNLISTED, Kind.DELAYED)
     listing = Listing(
         stream,
         stamp,
@@ -152,12 +159,20 @@ class RecordingStore(MemoryStore):
     def __init__(self) -> None:
         super().__init__()
         self.puts: list[str] = []
+        self.harmed: set[str] = set()  # what the store lost or damaged by itself, and still is
+        self.ever_harmed: set[str] = set()
 
     def put(self, key: str, data: bytes) -> None:
         self.puts.append(key)
-        if key in self.objects and self.objects[key] != data:
+        if key in self.objects and self.objects[key] != data and key not in self.harmed:
             raise Violation(f"{key} was written again with different bytes")
-        super().put(key, data)
+        super().put(key, data)  # refuses to replace a damaged object, as R2 does
+        self.harmed.discard(key)
+
+
+def first_name(key: str) -> str:
+    """A lake key without the mark of a second name."""
+    return re.sub(r"-copy\d-", "-", key)
 
 
 @dataclass
@@ -167,6 +182,7 @@ class Env:
     admin: Connection
     workers: list[Connection]
     poller: Connection
+    mender: Connection
     gkg_file: Build
     zipped: Build
     files: dict[tuple[Stream, datetime, Kind], File] = field(default_factory=dict[Any, File])
@@ -200,6 +216,8 @@ class Histories(RuleBasedStateMachine):
         self.walks: list[Generator[At, None, Outcome] | None] = [None] * WORKERS
         self.at: list[At | None] = [None] * WORKERS
         self.failed = False
+        self.aside_seen = False
+        self.withdrawn = False  # GDELT does not serve a file it served once
 
     # --- helpers --------------------------------------------------------------------------
 
@@ -211,6 +229,8 @@ class Histories(RuleBasedStateMachine):
     def fetch(self, url: str) -> bytes:
         for interval, file in self.world.items():
             if file.listing.url == url:
+                if self.withdrawn and self.model[interval] in (State.VERIFIED, State.LOADED):
+                    raise FetchError("HTTP 404")
                 data = file.served(self.now - self.first_listed[interval])
                 if data is None:
                     raise FetchError("HTTP 404")
@@ -247,6 +267,18 @@ class Histories(RuleBasedStateMachine):
             outcome = done.value
             self.walks[worker] = None
             self.at[worker] = None
+        except ValueError as refused:
+            # An object was damaged after the walk looked at its name. The worker logs it and goes
+            # on; the lease runs out, and the next walk finds another way.
+            if "different bytes" not in str(refused):
+                raise
+            self.walks[worker] = None
+            self.at[worker] = None
+            self.env.tally["writes refused by the store"] += 1
+            return None
+        if outcome is Outcome.SET_ASIDE:
+            self.aside_seen = True
+            self.env.tally["files set aside"] += 1
         if at is not None and committing:
             self.judge(at, before, rejected=outcome is Outcome.FENCED)
         return outcome
@@ -269,6 +301,10 @@ class Histories(RuleBasedStateMachine):
             )
             return
         self.env.tally["commits"] += 1
+        self.check(
+            not current or (row["size"], row["md5"]) == (at.lease.size, at.lease.md5),
+            f"the listing of {interval} changed under its lease",
+        )
         # Invariant 3.
         self.check(
             current, f"the commit {what} succeeded with a token that is not the row's current token"
@@ -290,6 +326,18 @@ class Histories(RuleBasedStateMachine):
     def list_one(self, stream: Stream, index: int, kind: Kind) -> None:
         interval = (stream, STAMPS[index])
         new = interval not in self.world
+        if not new and self.world[interval].kind is Kind.DELAYED:
+            # GDELT lists the file after all. That completes the row unless a worker holds it or
+            # it has ended; from then on it is a good file like any other.
+            found = self.rows()[interval]
+            completes = found["state"] == "listed" and found["lease_token"] is None
+            good = self.env.file(stream, STAMPS[index], Kind.GOOD)
+            if completes:
+                self.world[interval] = good
+            self.env.tally[f"late listings {'kept' if completes else 'refused'}"] += 1
+            added = fence.enlist(self.env.poller, [good.listing], now=self.now)
+            self.check(added == completes, f"listing {interval} late changed {added} rows")
+            return
         if new:
             self.world[interval] = self.env.file(stream, STAMPS[index], kind)
             self.first_listed[interval] = self.now
@@ -393,6 +441,50 @@ class Histories(RuleBasedStateMachine):
         if delta > timedelta(minutes=5) and any(walk is not None for walk in self.walks):
             self.env.tally["pauses past a lease"] += 1
 
+    def stored(self) -> set[str]:
+        """The first name of every object that a worker stored, those harmed since included."""
+        return {first_name(key) for key in [*self.store.objects, *self.store.harmed]}
+
+    def unfinished_objects(self) -> list[str]:
+        return sorted(
+            key
+            for key in self.store.objects
+            for interval, file in self.world.items()
+            if self.model[interval] not in TERMINAL
+            and first_name(key) in file.required.keys() | file.orphans.keys()
+        )
+
+    @precondition(lambda self: self.unfinished_objects())
+    @rule(pick=st.integers(0, 9), gone=st.booleans(), withdrawn=st.booleans())
+    def harm(self, pick: int, gone: bool, withdrawn: bool) -> None:
+        """The store loses or damages an object that a walk may still need."""
+        found = self.unfinished_objects()
+        key = found[pick % len(found)]
+        if gone:
+            del self.store.objects[key]
+        else:
+            self.store.objects[key] = b"short"
+        self.store.harmed.add(key)
+        self.store.ever_harmed.add(first_name(key))
+        self.withdrawn = withdrawn
+        self.env.tally["objects harmed"] += 1
+
+    def mend_one(self) -> aside.Mended:
+        steps = aside.mend(self.env.mender, self.store, self.fetch, clock=lambda: self.now)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                mended: aside.Mended = done.value
+                self.env.tally[f"repairs {mended}"] += 1
+                return mended
+
+    @precondition(lambda self: self.aside_seen)
+    @rule()
+    def mend(self) -> None:
+        """The worker's loop looks for a repair before it takes the next file."""
+        self.mend_one()
+
     # --- after every step -----------------------------------------------------------------
 
     @invariant()
@@ -405,6 +497,11 @@ class Histories(RuleBasedStateMachine):
                 state is self.model[interval],
                 f"{interval} is {state}, but its commits add up to {self.model[interval]}",
             )
+            listing = self.world[interval].listing
+            self.check(
+                (row["size"], row["md5"]) == (listing.size, listing.md5),
+                f"{interval} does not have the listing it was given",
+            )
             if state in TERMINAL:
                 self.check(row["lease_token"] is None, f"{interval} is {state} and still leased")
                 self.check(self.endings[interval] == 1, f"{interval} ended more than once")
@@ -415,11 +512,21 @@ class Histories(RuleBasedStateMachine):
         for file in self.world.values():
             allowed |= file.required | file.orphans
         for key, data in self.store.objects.items():
-            self.check(key in allowed, f"{key} is not an object a faultless run writes")
-            self.check(data == allowed[key], f"{key} holds the wrong bytes")
+            name = first_name(key)
+            self.check(name in allowed, f"{key} is not an object a faultless run writes")
+            if name != key:
+                other = name.replace("lake/facts/", "lake/display/")
+                other = other if other != name else name.replace("lake/display/", "lake/facts/")
+                self.check(bool({name, other} & self.store.ever_harmed), f"{key} was not needed")
+            if key not in self.store.harmed:
+                self.check(data == allowed[name], f"{key} holds the wrong bytes")
         for interval, file in self.world.items():
             if self.model[interval] in (State.LOADED, State.DEAD):
-                missing = set(file.required) - set(self.store.objects)
+                # Under a second name too, if the first one was damaged. Which two objects the row
+                # names, and that they are good, is checked at the end.
+                missing = set(file.required) - self.stored()
+                if missing and self.rows()[interval]["aside_at"] is not None:
+                    missing = {key for key in missing if key.startswith("raw/")}
                 self.check(not missing, f"{interval} is finished without {sorted(missing)}")
 
     # --- at the end -----------------------------------------------------------------------
@@ -434,6 +541,7 @@ class Histories(RuleBasedStateMachine):
         self.walks = [None] * WORKERS
         self.at = [None] * WORKERS
         self.now += timedelta(days=7, minutes=10)
+        self.withdrawn = False
         for _ in range(8 * len(STAMPS) * len(STREAMS) + 8):
             self.walks[0] = tier1.walk(
                 self.env.workers[0], self.store, self.fetch, clock=lambda: self.now
@@ -445,6 +553,9 @@ class Histories(RuleBasedStateMachine):
                 if all(state in TERMINAL for state in self.model.values()):
                     break
                 self.now += timedelta(minutes=16)  # a released file is waiting out its backoff
+        self.now += timedelta(hours=6)  # past any wait of a repair
+        while self.mend_one() is not aside.Mended.IDLE:
+            pass
         self.the_ledger_is_what_the_commits_made_it()
         self.the_store_holds_only_what_a_faultless_run_would_write()
 
@@ -453,21 +564,35 @@ class Histories(RuleBasedStateMachine):
         orphans: dict[str, bytes] = {}
         for interval, file in self.world.items():
             row = rows[interval]
+            required |= file.required
+            orphans |= file.orphans
+            if file.kind is Kind.BROKEN and row["aside_at"] is not None:
+                # Set aside before anyone saw that its lines are broken. The repair says so.
+                self.check("fail the contract" in row["aside_reason"], f"{interval} is aside")
+                continue
+            self.check(row["aside_at"] is None, f"{interval} is still aside")
             # Invariant 1.
             self.check(
                 self.model[interval] is file.terminal,
                 f"the {file.kind.value} file {interval} ended {self.model[interval]}, "
                 f"not {file.terminal}",
             )
-            named = (row["raw_key"], row["parquet_key"], row["rows"])
+            named = (
+                row["raw_key"],
+                row["parquet_key"] and first_name(row["parquet_key"]),
+                row["rows"],
+            )
             self.check(
                 named == (file.raw_key, file.parquet_key, file.rows),
                 f"{interval} names {named}",
             )
-            required |= file.required
-            orphans |= file.orphans
+            if row["parquet_key"] is not None:
+                pair = [row["parquet_key"], keys.display_key(row["parquet_key"])]
+                if not self.store.harmed & {*pair}:
+                    facts, display = (self.store.objects[key] for key in pair)
+                    self.check(keys.holds(pair[0], facts, display), f"{pair[0]} is damaged")
         # Invariant 4.
-        stored = set(self.store.objects)
+        stored = self.stored()
         self.check(set(required) <= stored, f"missing objects: {sorted(set(required) - stored)}")
         self.check(
             stored <= set(required) | set(orphans),
@@ -504,6 +629,7 @@ def env(
         admin=admin,
         workers=[connect() for _ in range(WORKERS)],
         poller=connect(),
+        mender=connect(),
         gkg_file=gkg_file,
         zipped=zipped,
     )
@@ -545,6 +671,8 @@ def test_a_thousand_histories_keep_every_invariant(
     assert tally["kills"] > 0
     assert tally["pauses past a lease"] > 0
     assert tally["duplicate listings"] > 0
+    assert tally["late listings kept"] > 0
+    assert tally["late listings refused"] > 0
 
 
 def test_without_the_fence_the_same_histories_find_a_violation(

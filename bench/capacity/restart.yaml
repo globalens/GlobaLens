@@ -1,0 +1,24 @@
+# Beside compose.yaml and transfer.yaml: the roles of restart.py, and the step that seeds the day.
+services:
+  poll: &roles
+    entrypoint: [globalens-entrypoint, python, /bench/restart_roles.py]
+  work: *roles
+  publish: *roles
+  seed:
+    image: ${GL_WORKER_IMAGE:?}
+    entrypoint: [globalens-entrypoint, python, /bench/restart_roles.py, seed]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      GL_DATABASE_URL: postgresql://worker@postgres:5432/globalens
+      PGPASSWORD_FILE: /run/secrets/worker_password
+    secrets: [worker_password]
+    volumes:
+      - store:/data/store
+      - ${CAPACITY_BENCH:?}:/bench:ro
+      - ${CAPACITY_STATE:?}:/state
+      - ${CAPACITY_LAKE:?}:/lake:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

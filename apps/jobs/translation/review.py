@@ -9,6 +9,8 @@ from pathlib import Path
 
 from gdelt.lang import LANGS
 
+from .pipeline import headline_key
+
 
 def report(drafts: list[Path], destination: Path, per_language: int) -> None:
     if per_language < 1:
@@ -26,7 +28,10 @@ def report(drafts: list[Path], destination: Path, per_language: int) -> None:
                 groups[item["language"]][sample] = {
                     k: item[k] for k in ("language", "model", "title", "text", "key", "valid")
                 }
-                groups[item["language"]][sample]["direction"] = directions[item["language"]]
+                groups[item["language"]][sample] |= {
+                    "direction": directions[item["language"]],
+                    "headline": headline_key(item["language"], item["model"], item["title"]),
+                }
     rows = [
         pairs[key] for _, pairs in sorted(groups.items()) for key in sorted(pairs)[:per_language]
     ]

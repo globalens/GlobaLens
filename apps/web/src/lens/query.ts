@@ -1,4 +1,4 @@
-import {localityForCap} from "./locality";
+import {localityForCap, placeNames} from "./locality";
 import { topicMatcher } from "../reader/topic";
 import { StoryGroups, type RankedTitle } from "./story-groups";
 export type { RankedTitle } from "./story-groups";
@@ -67,6 +67,9 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #match: ReturnType<typeof topicMatcher>;
   #sharedGroupCount = 0;
   #initialRead = false;
+  /** A country or region opened by hand, without a search word. */
+  readonly #opened: boolean;
+  readonly #areaNames: readonly string[];
   #cityCap: LensCap | null;
   #locality: Awaited<ReturnType<typeof localityForCap>>;
   #group = 0;
@@ -77,6 +80,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   constructor(base: string, entries: readonly T[], cap: LensCap,
     vectorsFor: (entry: T) => Float32Array, fetcher: typeof fetch = fetch, area?: AreaCode, language: number | null = null, cache?: TitleCache, topic = "", spatial?: SpatialReader, sharedEntryCount = entries.length) {
     this.#cityCap = area ? null : cap;
+    this.#opened = !!area && !topic.trim();
+    this.#areaNames = area?.name ? placeNames(area.name, area.name) : [];
     this.#match = topicMatcher(topic);
     this.#base = base;
     this.#cache = cache?.base === base ? cache : undefined;
@@ -115,6 +120,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   }
 
   get loadedStories() { return this.#hits.size; }
+  get leftOut() { return this.#hits.leftOut; }
 
   #reader(ref: Ref): TitleShardRead {
     let reader = this.#reads.get(ref.key);
@@ -152,6 +158,18 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   async next(signal: AbortSignal): Promise<LensPage> {
     if (this.#busy) throw new Error("Headline query already running");
     this.#busy = true;
+    try {
+      let page = await this.#step(signal);
+      // Its heading promises reports, but one hour of it can be larger than a step. Moving the
+      // globe keeps to one step, and so does a search: a word no headline has would read the whole day.
+      while (this.#opened && page.more && !page.rows.length) page = await this.#step(signal);
+      return page;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async #step(signal: AbortSignal): Promise<LensPage> {
     let remaining = TITLE_STEP_BYTES;
     const target = this.#visible + 50;
     const read = async (ref: Ref) => {
@@ -163,85 +181,81 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       signal.throwIfAborted();
       return data;
     };
-    try {
-      signal.throwIfAborted();
-      if (this.#prepare) {
-        await this.#prepare(signal);
-        this.#prepare = null;
-      }
-      const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
-      while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
-        const group = this.#groups[this.#group] as Group;
-        if (!group.refs) {
-          if (group.locator.kind === "unit") {
-            group.refs = refsFor(group.locator.index, group.selection, "unit");
-          } else {
-            const ref = reference(group.locator.ref, "index");
-            let bytes = this.#cache?.get("index", ref);
-            // The opening shows the same edition and ordering in a fresh tab and after Back.
-            // Warm objects still avoid the request. Their size counts toward the opening page.
-            if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-            if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
-            if (bytes && !this.#initialRead) remaining -= bytes.length;
-            if (!bytes) {
-              // Fetch decompresses JSON; the producer declares its decoded body length.
-              const fetcher = this.#fetch;
-              const response = await fetcher(new URL(ref.key, this.#base).href, {
-                credentials: "omit", redirect: "error",
-                signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-              });
-              bytes = await boundedBody(response, remaining);
-              signal.throwIfAborted();
-              if (bytes.length !== ref.bytes) throw new Error("Incorrect hourly title index length");
-              remaining -= bytes.length;
-            }
-            group.refs = refsFor(readJson(bytes), group.selection, "hour");
-            this.#cache?.remember("index", ref, bytes);
-          }
-        }
-        if (!group.refs.length) {
-          this.#group++;
-          continue;
-        }
-        // Return immediately usable rows whenever an eligible complete object fits this step.
-        const kind = group.selection.kind;
-        const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
-        const i = Math.max(fit, 0);
-        const ref = group.refs[i] as Ref;
-        const cached = this.#cache?.get(kind, ref);
-        if (cached && !this.#initialRead) {
-          if (cached.length > remaining) break;
-          remaining -= cached.length;
-        }
-        const bytes = cached ?? await read(ref);
-        if (!bytes) break;
-        // A complete but corrupt response can be fetched again on Retry. Only validated
-        // bytes enter the shared cache; partial reads remain private to this query.
-        this.#reads.delete(ref.key);
-        const selection = group.selection;
-        if (selection.kind === "area") {
-          this.#add(decodeAreaTitles(bytes, ref.rows).filter(row =>
-            row.kind === selection.area.kind && row.code === selection.area.code
-          ));
-        } else {
-          this.#add(decodeCityTitles(bytes, ref.rows), selection);
-        }
-        this.#cache?.remember(kind, ref, bytes);
-        group.refs.splice(i, 1);
-        if (!group.refs.length) this.#group++;
-      }
-      if (this.#cityCap && this.#hits.size > 0) {
-        this.#locality = await localityForCap(this.#cityCap);
-        signal.throwIfAborted();
-        this.#cityCap = null;
-      }
-      const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country);
-      const rows = ranked.slice(0, target);
-      this.#initialRead = true;
-      this.#visible = rows.length;
-      return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
-    } finally {
-      this.#busy = false;
+    signal.throwIfAborted();
+    if (this.#prepare) {
+      await this.#prepare(signal);
+      this.#prepare = null;
     }
+    const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
+    while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
+      const group = this.#groups[this.#group] as Group;
+      if (!group.refs) {
+        if (group.locator.kind === "unit") {
+          group.refs = refsFor(group.locator.index, group.selection, "unit");
+        } else {
+          const ref = reference(group.locator.ref, "index");
+          let bytes = this.#cache?.get("index", ref);
+          // The opening shows the same edition and ordering in a fresh tab and after Back.
+          // Warm objects still avoid the request. Their size counts toward the opening page.
+          if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
+          if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
+          if (bytes && !this.#initialRead) remaining -= bytes.length;
+          if (!bytes) {
+            // Fetch decompresses JSON; the producer declares its decoded body length.
+            const fetcher = this.#fetch;
+            const response = await fetcher(new URL(ref.key, this.#base).href, {
+              credentials: "omit", redirect: "error",
+              signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+            });
+            bytes = await boundedBody(response, remaining);
+            signal.throwIfAborted();
+            if (bytes.length !== ref.bytes) throw new Error("Incorrect hourly title index length");
+            remaining -= bytes.length;
+          }
+          group.refs = refsFor(readJson(bytes), group.selection, "hour");
+          this.#cache?.remember("index", ref, bytes);
+        }
+      }
+      if (!group.refs.length) {
+        this.#group++;
+        continue;
+      }
+      // Return immediately usable rows whenever an eligible complete object fits this step.
+      const kind = group.selection.kind;
+      const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
+      const i = Math.max(fit, 0);
+      const ref = group.refs[i] as Ref;
+      const cached = this.#cache?.get(kind, ref);
+      if (cached && !this.#initialRead) {
+        if (cached.length > remaining) break;
+        remaining -= cached.length;
+      }
+      const bytes = cached ?? await read(ref);
+      if (!bytes) break;
+      // A complete but corrupt response can be fetched again on Retry. Only validated
+      // bytes enter the shared cache; partial reads remain private to this query.
+      this.#reads.delete(ref.key);
+      const selection = group.selection;
+      if (selection.kind === "area") {
+        this.#add(decodeAreaTitles(bytes, ref.rows).filter(row =>
+          row.kind === selection.area.kind && row.code === selection.area.code
+        ));
+      } else {
+        this.#add(decodeCityTitles(bytes, ref.rows), selection);
+      }
+      this.#cache?.remember(kind, ref, bytes);
+      group.refs.splice(i, 1);
+      if (!group.refs.length) this.#group++;
+    }
+    if (this.#cityCap && this.#hits.size > 0) {
+      this.#locality = await localityForCap(this.#cityCap);
+      signal.throwIfAborted();
+      this.#cityCap = null;
+    }
+    const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country, this.#locality?.names ?? this.#areaNames);
+    const rows = ranked.slice(0, target);
+    this.#initialRead = true;
+    this.#visible = rows.length;
+    return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
   }
 }

@@ -13,7 +13,9 @@ const channel = process.env["GLOBALENS_BROWSER_CHANNEL"] ?? "chrome";
 export default defineConfig({
   testDir: "e2e",
   outputDir: "test-results",
-  reporter: [["list"]],
+  // The second one chooses the tests of a CI part (--shard=i/n). On GitHub, a failure is also
+  // written on the run's summary page.
+  reporter: [["list"], ["./e2e/parts-reporter.ts"], ...(process.env["GITHUB_ACTIONS"] ? [["github"] as const] : [])],
   // Compatibility checks include software WebGL initialization on hosted runners.
   expect: {timeout:15_000, toHaveScreenshot: {pathTemplate: "{testDir}/screenshots/{arg}{ext}"}},
   forbidOnly: true,
@@ -23,6 +25,9 @@ export default defineConfig({
     timezoneId: "Europe/Kyiv",
     locale: "en-GB",
     colorScheme: "dark",
+    // The camera glides for up to 2.4 seconds. Checks of where it ends cut straight there;
+    // motion.spec.ts and the specs that ask for motion cover the way.
+    contextOptions: { reducedMotion: "reduce" },
   },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },

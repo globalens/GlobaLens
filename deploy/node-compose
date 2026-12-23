@@ -1,0 +1,12 @@
+#!/bin/sh
+# docker compose for this node: the checkout's two files, the node's settings and the images of
+# the release that is running. The deployer and every timer's job go through here, so they cannot
+# disagree. Arguments go to docker compose:
+#
+#   /opt/globalens/deploy/node-compose ps
+set -eu
+stack=$(dirname -- "$(readlink -f -- "$0")")/compose/node-paid
+exec docker compose \
+	--env-file "${GL_NODE_ENV:-/etc/globalens/node.env}" \
+	--env-file "${GL_IMAGES_ENV:-/var/lib/globalens/images.env}" \
+	-f "$stack/compose.yaml" -f "$stack/reports.yaml" "$@"

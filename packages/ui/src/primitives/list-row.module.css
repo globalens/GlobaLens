@@ -1,18 +1,13 @@
-/* ListRow: one headline (frame 1 .row; frame 2 "Row anatomy"). */
-.row {
-  padding: 9px 16px 10px;
-  border-block-start: 1px solid var(--color-divider);
-}
-
-.row:first-child {
-  border-block-start: 0;
-}
+/* ListRow: one headline and one quiet line under it. */
+.row { padding: 12px 16px 8px; border-block-start: 1px solid var(--color-divider); }
+.row:first-child { border-block-start: 0; }
 
 .title {
   display: block;
   font: var(--type-title);
   color: var(--color-text-1);
   text-decoration: none;
+  text-wrap: pretty;
 }
 
 /* Preserve the visual headline spacing while extending its source-link hit area. */
@@ -25,131 +20,59 @@ a.title::after {
   height: max(100%, var(--layout-target-min));
   transform: translateY(-50%);
 }
+a.title:hover { text-decoration: underline; text-decoration-color: var(--color-lens-700); text-underline-offset: 3px; }
+a.title:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 
-a.title:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--color-lens-700);
-  text-underline-offset: 3px;
-}
+/* Who ran it and when, then only what the heading has not said. */
+.meta { display: flex; align-items: center; gap: 8px; min-height: var(--layout-target-min); font: var(--type-caption); color: var(--color-text-2); }
+/* Each part keeps to itself and wraps as a whole. The dot stands before a part, in room that is
+   clipped at the start of every line, so no line begins or ends with a loose one. */
+.meta p { flex: 1; min-width: 0; margin: 0 0 0 -14px; padding-block: 5px; display: flex; flex-wrap: wrap; clip-path: inset(-14px -14px -14px 9px); }
+.meta p:dir(rtl) { margin: 0 -14px 0 0; clip-path: inset(-14px 9px -14px -14px); }
+/* Around the words the pointer still reaches the headline. */
+.meta p { pointer-events: none; }
+.meta p > * { pointer-events: auto; position: relative; min-width: 0; max-width: 100%; margin-inline-start: 14px; overflow-wrap: anywhere; }
+.meta p > *::after { content: "·"; content: "·" / ""; position: absolute; inset-inline-start: -9px; inset-block-start: 0; color: var(--color-text-3); }
+.meta p > :first-child { color: var(--color-text-1); }
 
-a.title:focus-visible {
-  outline: 2px solid var(--color-lens-500);
-  outline-offset: 2px;
-}
+.copies { position: relative; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
+/* The pointer target is larger than the words. */
+.copies::before { content: ""; position: absolute; inset: 50% -6px auto; height: var(--layout-target-min); transform: translateY(-50%); }
+.copies:hover { color: var(--color-text-1); text-decoration-color: currentColor; }
+.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 3px; }
 
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-block-start: 4px;
-  font: var(--type-micro);
-  letter-spacing: var(--tracking-chip);
-  color: var(--color-text-3);
+.locate {
+  flex: none; display: grid; place-items: center; width: var(--layout-target-min); height: var(--layout-target-min);
+  margin-inline-end: -7px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--color-text-3); cursor: pointer;
 }
+.locate svg { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.locate:hover { background: var(--color-surface-2); color: var(--color-text-1); }
+.locate:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: -2px; }
+.locate[data-pending] { visibility: hidden; }
 
-.lang {
-  padding: 0 4px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 3px;
-  color: var(--color-text-2);
-  text-transform: uppercase;
-}
-
-.out {
-  margin-inline-start: auto;
-  color: var(--color-text-2);
-}
-
-.copies {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  margin-block-start: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 11px;
-  background: var(--color-surface-2);
-  font: var(--type-micro);
-  letter-spacing: 0.04em;
-  color: var(--color-text-2);
-}
-
-.copies::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--color-text-3);
-  box-shadow:
-    2px -2px 0 -1px var(--color-surface-2),
-    2px -2px 0 0 var(--color-text-3);
-}
-
-summary.copies {
-  position: relative;
-  height: auto;
-  max-width: 100%;
-  cursor: pointer;
-  min-height: 24px;
-  width: fit-content;
-  list-style: none;
-}
-/* Pad the native disclosure's pointer target while retaining the compact drawn chip. */
-summary.copies > span::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 50%;
-  height: max(100%, var(--layout-target-min));
-  transform: translateY(-50%);
-}
-summary.copies::-webkit-details-marker { display: none; }
-summary.copies::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  margin-inline: 2px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: translateY(-1px) rotate(45deg);
-}
-.disclosure[open] > summary::after { transform: translateY(1px) rotate(225deg); }
-summary.copies:hover { color: var(--color-text-1); }
-summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
-.breakdown {
-  margin-block-start: 6px;
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--color-divider);
-  font: var(--type-micro);
-  color: var(--color-text-3);
-}
+.breakdown { margin-block: 2px 8px; padding-inline-start: 12px; border-inline-start: 2px solid var(--color-divider); font: var(--type-caption); color: var(--color-text-2); }
+.breakdown p { margin: 4px 0; }
 .breakdown dl { margin: 4px 0 0; }
 .source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-block: 3px; }
-.source dt { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-2); }
+.source dt { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-1); }
 .source dd { margin: 0; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .sourceLink { display: block; color: inherit; font: var(--type-caption); text-decoration: underline; padding-block: 2px; }
 .sourceLink:focus-visible { outline: 2px solid var(--color-lens-500); outline-offset: 2px; }
 
-.lead {display:block; font:var(--type-caption); letter-spacing:.06em; margin-block-end:5px;}
-.gloss {color:inherit; font:var(--type-body); line-height:1.4; margin:5px 0;}
-.gloss small {display:block; font-size:.76em; opacity:.85;}
-.locate {align-self:flex-start; justify-self:start; background:transparent; color:inherit; cursor:pointer;
-  border:0; padding:4px 0; font:var(--type-caption); text-align:start; text-decoration:underline; text-underline-offset:3px;}
-.row[data-map-selected] {box-shadow:inset 3px 0 currentColor;}
+.lead { display: block; margin-block-end: 6px; font: var(--type-caption); font-weight: 600; color: var(--color-text-2); }
+.row[data-map-selected] { box-shadow: inset 3px 0 currentColor; }
 @media (min-width: 768px) {
-  .row { padding: 14px 22px; }
+  .row { padding: 14px 22px 8px; }
   .title { font-size: 17px; line-height: 1.42; }
   .row:first-child:where(:not([data-remote-mention])) .title { font-size: clamp(20px, 1.85vw, 30px); line-height: 1.25; }
   .row[data-long-lead] .title { font-size: clamp(18px, 1.45vw, 22px); }
 }
-.meta { gap: 4px 8px; flex-wrap: wrap; font: var(--type-caption); letter-spacing: normal; }
-.meta bdi { min-width: 0; overflow-wrap: anywhere; }
-.lang { border: 0; padding: 0; font: var(--type-micro); }
-.lang::after { content: "·"; margin-inline-start: 6px; }
 @media (max-width: 767px) {
-  .row { padding: 10px 14px; }
-  .row:first-child:where(:not([data-remote-mention])) .title { font-size: 18px; line-height: 1.33; }
+  .row { padding: 10px 14px 4px; }
+  .row:first-child:where(:not([data-remote-mention])) .title { font-size: 19px; line-height: 1.32; }
 }
+@media (pointer: coarse) { .locate { width: 44px; margin-inline-end: -13px; } }
 
 /* The system family supplies each locale's Han glyphs without a CJK font download. */
 .title:lang(ja) { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; }
@@ -157,7 +80,6 @@ summary.copies:focus-visible { outline: 2px solid var(--color-lens-500); outline
 .title:lang(zh) { font-family: "Songti SC", SimSun, "Noto Serif CJK SC", serif; }
 .title:lang(zh-Hant), .title:lang(zh-TW), .title:lang(zh-HK) { font-family: "Songti TC", PMingLiU, "Noto Serif CJK TC", serif; }
 
-.meta .locate { font:inherit; color:var(--color-text-2); min-height:24px; white-space:nowrap; }
 @media (max-width:480px) {
   .source {display:block; padding-block:4px;}
   .source dd {margin-block-start:2px;}

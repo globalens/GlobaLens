@@ -35,6 +35,6 @@ test("stale, and no WebGL2", async ({ page }, info) => {
   await serveNow(page, { body: nowJson(NOW, { stampAgo: 50, writtenAgo: 3 }) });
   await page.goto("/");
   await page.getByText("This browser can show the globe as a still image.").waitFor();
-  if (info.project.name === "phone") await page.getByRole("button", { name: "Show more of the list" }).click();
+  if (info.project.name === "phone") await page.getByRole("button", {name: "More news", exact: true}).click();
   await shoot(page, "stale-no-webgl", info.project.name);
 });

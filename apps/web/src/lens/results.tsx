@@ -1,20 +1,25 @@
 "use client";
 
-import { type LensCap } from "@globalens/lens/cap";
-import { headlineLanguage, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { containsRow, type LensCap } from "@globalens/lens/cap";
+import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
-import {collectionRange,countCollectionRange,latestEdition} from "../reader/edition";
+import {collectionRange,countCollectionRange,IN_YOUR_TIME,latestEdition} from "../reader/edition";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
-import { selectTopic, useTopic } from "../reader/use-topic";
-import { formatCoordinates, nearestNewsPoint } from "../globe/news-point";
-import { nearbyCity } from "../globe/places";
+import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
+import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
+import { readableKm } from "../globe/geometry";
+import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity } from "../globe/places";
+import { findStoryPoint } from "../globe/story-point";
+import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
 import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./query";
 import { areaGroups, type AreaCode } from "./areas";
 import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
+import { useListPlace } from "./list-place";
+import { countNewer, useHeld, useReading } from "./hold-entries";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
 
@@ -30,6 +35,9 @@ export interface LensResultsProps<T extends TitleEntry> {
   onCopiesOpen?: (() => void) | undefined;
   areaCodes: readonly AreaCode[];
 }
+
+/** The languages this browser asks for. A headline in one of them needs no label. */
+const spoken = typeof navigator === "undefined" ? [] : navigator.languages.map(tag => tag.split("-")[0] ?? tag);
 
 interface Selection {
   query: LensQuery;
@@ -49,9 +57,9 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader}) {
-  const {setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null}) {
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
   const [page, setPage] = useState<LensPage | null>(null);
@@ -61,12 +69,17 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const [clock, setClock] = useState(0);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  // Headlines can arrive before the globe does. The moment belongs to its arrival.
+  const atRest = webgl === "ready" && !moving && !flying;
+  useSettleMoment(list, area || topic || !atRest ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
-  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal} | null>(null);
+  // The view that the rows on the page belong to. Another hour of it keeps them until it has its own.
+  const shownCap = useRef<LensCap | null>(null);
+  const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal; hold: boolean} | null>(null);
   useLayoutEffect(() => {
     displayed.current = display;
     if (motion.current) {
-      finishRows(list.current, motion.current.positions, motion.current.signal);
+      finishRows(list.current, motion.current.positions, motion.current.signal, motion.current.hold);
       motion.current = null;
     }
   }, [display]);
@@ -76,15 +89,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     selection.busy = true;
     setStatus("busy");
     try {
-      const next = await selection.query.next(selection.abort.signal);
+      const hold = shownCap.current === cap && displayed.current.length > 0;
+      let next = await selection.query.next(selection.abort.signal);
+      // A replayed hour may need several reads before its first headline.
+      while (hold && next.more && !next.rows.length) next = await selection.query.next(selection.abort.signal);
       if (!selection.abort.signal.aborted) {
         const signal = selection.abort.signal;
-        // An incomplete first batch has no current rows yet. Clear the previous view as
+        // An incomplete first batch has no current rows yet. Clear another view's rows as
         // soon as that result arrives; keep motion only when there is a replacement ranking.
         const positions = next.more && !next.rows.length ? null :
-          await prepareRows(list.current, displayed.current, next.rows, signal);
+          await prepareRows(list.current, displayed.current, next.rows, signal, hold);
         if (signal.aborted) return;
-        motion.current = positions ? {positions, signal} : null;
+        motion.current = positions ? {positions, signal, hold} : null;
+        shownCap.current = cap;
         setPage(next);
         if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
         setClock(Date.now());
@@ -101,7 +118,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }
 
   useEffect(() => {
-    if (topic && !area) { setPage(null); setTopicPage(null); }
+    if (topic && !area) { if (shownCap.current !== cap) setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
@@ -118,29 +135,68 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     };
   }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
+  useListPlace(section, list, display, place, page?.more && status === "ready" && !moving
+    ? () => { if (active.current) void advance(active.current); } : null);
+
   const empty = !moving && status === "ready" && page?.rows.length === 0;
   const nearby = useMemo(() => {
     if (!empty || !cap || area) return null;
     const [x,y,z] = cap.center;
     const anchor = {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI};
+    // The ring can hold news without holding the topic. Then the topic goes, and the view stays.
+    if (topic && entries.some(entry => {
+      const vectors = vectorsFor(entry), languages = entry.data.points.lang;
+      return languages.some((lang, row) => (language == null || lang === language) && containsRow(cap, vectors, row));
+    })) return {here:nearbyCity(anchor.longitude, anchor.latitude)?.city ?? null};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
-    return point && {...point, name:nearbyCity(point.longitude, point.latitude)?.name ?? formatCoordinates(point.latitude, point.longitude)};
-  }, [empty, cap, area, entries, vectorsFor, language]);
+    if (!point) return null;
+    const city = nearestCity(point.longitude, point.latitude);
+    const where = city.km <= NEARBY_KM ? city.name : (city.km <= NEAR_KM ? strings.globe.nearPlace.replace("Near", "near")
+      : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
+    // One distance is enough: from here, or from the only city it can be described by.
+    const away = strings.headlines.away.replace("{distance}",
+      readableKm(distanceKm(anchor.longitude, anchor.latitude, point.longitude, point.latitude)));
+    return {...point, name:where, away:city.km <= NEAR_KM ? ", " + away : ""};
+  }, [empty, cap, area, entries, vectorsFor, language, topic]);
 
+  // A row names its place only where the heading does not already.
+  const places = useMemo(() => {
+    if (area || !cap) return [];
+    const [x,y,z] = cap.center;
+    const here = nearbyCity(Math.atan2(y,x)*180/Math.PI, Math.atan2(z,Math.hypot(x,y))*180/Math.PI)?.name;
+    return display.map(row => {
+      const point = findStoryPoint(entries, row);
+      if (!point) return undefined;
+      const {longitude, latitude} = coordinatesAt(vectorsFor(point.entry), point.row);
+      const city = nearestCity(longitude, latitude);
+      if (city.km <= NEARBY_KM) return city.name === here ? undefined : city.city;
+      // Too small for the list of cities. Next to the heading's own place it needs no words.
+      if (row.distanceKm === undefined || row.distanceKm <= NEARBY_KM) return undefined;
+      return city.km <= NEAR_KM ? readerStrings.placeNear.replace("{city}", city.city)
+        : readerStrings.placeAway.replace("{distance}", readableKm(row.distanceKm));
+    });
+  }, [display, entries, vectorsFor, cap, area]);
+
+  // Said once. It is as true of a later story that names the place itself.
+  const firstMention = display.findIndex(row => !row.namesPlace);
   const copy = strings.headlines;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
+      {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
+        <EnglishLinesNote className={styles.english} />}
+      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
               lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
-              lead={!area && index === 0 && !!row.namesPlace}
-              mentionLabel={!area && !row.namesPlace && (index === 0 || !!display[index - 1]?.namesPlace)} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
+              lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
+              mentionLabel={!area && index === firstMention} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
               onHighlight={area || webgl !== "ready" ? undefined : active => highlightStory(active ? row : null)}
               distanceKm={row.distanceKm}
+              mapPending={!area && webgl === "pending"}
               onMap={area || webgl !== "ready" ? undefined : button => showStoryOnMap(row, button)} onCopiesOpen={onCopiesOpen}
               copies={row.copies ? { copies: row.copies, outlets: row.outlets, byOutlet: row.byOutlet } : undefined} />
           ))}
@@ -157,12 +213,17 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         </div>
       )}
       {!moving && status === "busy" && <p role="status">{display.length ? copy.updating : copy.loading}</p>}
-      {!moving && status === "ready" && page && !page.rows.length && (
-        <p role="status">{page.more ? copy.continue : topic ? readerStrings.noTopic : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
+      {!moving && status === "ready" && page && !page.rows.length && (topic && !area ? <>
+        {/* A search without an answer: the word, what it means, and the wider search before anything else. */}
+        <p role="status" className={styles.none}>{interpolate<ReactNode>(page.more ? readerStrings.noTopicYet : readerStrings.noTopic, {topic:<bdi key="topic">{topic}</bdi>})}</p>
+        <div className={styles.actions}><button type="button" className={styles.first} onClick={searchWorldwide}>{readerStrings.searchWorld}</button></div>
+      </> : <p role="status" className={styles.none}>{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
-      {nearby && <div className={styles.actions}><button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
-        {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>
-      </button></div>}
+      {nearby && <div className={styles.actions}>{"here" in nearby ? <button type="button" onClick={() => selectTopic("")}>
+        {nearby.here ? interpolate<ReactNode>(copy.allNear, {place:<bdi key="place">{nearby.here}</bdi>}) : copy.allHere}
+      </button> : <button type="button" onClick={() => goToPlace(nearby.longitude, nearby.latitude)}>
+        {topic ? copy.nearestWithoutTopic : copy.nearest} · <bdi>{nearby.name}</bdi>{nearby.away}
+      </button>}</div>}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
           <button type="button" disabled={status === "busy"} onClick={() => {
@@ -174,13 +235,35 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   );
 }
 
-export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...view}: LensResultsProps<T>) {
+export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>({areaCodes, ...latest}: LensResultsProps<T>) {
   const topic = useTopic();
-  const {navigationRevision, webgl, coverage} = useGlobeStage();
-  const {selection} = coverage;
+  const section = useRef<HTMLElement>(null);
+  const reading = useReading(section);
+  const {navigationRevision, coverage, topicPage, setTopicPage} = useGlobeStage();
+  // While the next hour loads, the rows and their label still belong to the last one. The hour changes
+  // together with its rows, so a reader partway down gets the hour they chose, not an offer of it.
+  const selection = coverage.windowData?.selection ?? coverage.selection;
   const replaying = selection.at !== null || selection.span !== 24;
   const rangeLabel = replaying && coverage.shownNow
     ? collectionRange(selection,lastDataTime(coverage.shownNow),coverage.hours[0]) : "";
+  const {base, entries, sharedEntryCount, limited, cap, language = null, vectorsFor} = latest;
+  const arrived = useMemo(() => ({entries, sharedEntryCount, limited}), [entries, sharedEntryCount, limited]);
+  const chosen = useMemo(() => [base, cap, language, topic, navigationRevision, selection, coverage.shownNow?.frozen],
+    [base, cap, language, topic, navigationRevision, selection, coverage.shownNow?.frozen]);
+  const {shown, waiting, show} = useHeld(arrived, chosen, reading);
+  const view = {...latest, ...shown};
+  const fresh = useMemo(() => waiting && cap ? countNewer(shown.entries, entries, cap, language, vectorsFor) : 0,
+    [waiting, cap, shown, entries, language, vectorsFor]);
+  // The map already draws the new data. Keep marking the topic headlines that are listed.
+  useEffect(() => {
+    if (waiting && topicPage?.entries === shown.entries) setTopicPage({...topicPage, entries});
+  }, [waiting, topicPage, shown, entries, setTopicPage]);
+  function showNew() {
+    show();
+    // All the way up: anywhere lower the browser holds the old headlines in place and the new ones land above.
+    for (let box: HTMLElement | null = section.current; box; box = box.parentElement) box.scrollTop = 0;
+    section.current?.focus({preventScroll:true});
+  }
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
@@ -189,18 +272,21 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
   return (
-    <section aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
+    <section ref={section} tabIndex={-1} className={styles.section} aria-label={copy.list} data-language={view.language == null ? "all" : langByIndex(view.language)?.tag ?? "und"}>
+      <div className={styles.offer} aria-live="polite">{fresh > 0 && <button type="button" onClick={showNew}>
+        {topic ? copy.newerTopic : fresh === 1 ? copy.newerOne : copy.newer.replace("{count}", fresh.toLocaleString())} <span>{copy.showNewer}</span>
+      </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
-          aria-label={readerStrings.resetReplay + " · " + rangeLabel}>{readerStrings.replayFilter} · {rangeLabel} ×</button>}
+          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(IN_YOUR_TIME, "")}<span className={styles.zone}>{IN_YOUR_TIME}</span> <span aria-hidden="true">×</span></button>}
         {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}
       </div>}
-      {topic && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
-      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} />
+      <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
+        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
-      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope} · {countRange}</p>}
+      {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope}, {countRange}</p>}
       {groups.map(group => {
         const key = group.kind + "/" + group.code;
         const expanded = opened !== null && opened.cap === view.cap && opened.language === (view.language ?? null) &&
@@ -208,12 +294,12 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
         return (
           <div className={styles.group} key={key}>
             <button type="button" aria-expanded={expanded} disabled={view.moving} onClick={() => {
-              if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code}});
+              if (view.cap) setOpened(expanded ? null : {cap:view.cap, language:view.language ?? null, group:{kind:group.kind, code:group.code, ...(group.name && {name:group.name})}});
             }}>
               <span>{group.kind === 1 ? copy.country : group.kind === 2 ? copy.state : copy.region}</span>
               <bdi>{group.name ?? group.code}</bdi>{!topic && <span>{group.count > 0 ? group.count.toLocaleString() : copy.olderGroup}</span>}
             </button>
-            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
+            {expanded && <ResultsPage {...view} cache={cache} spatial={spatial} section={section} sharedEntryCount={group.count ? view.sharedEntryCount : view.entries.length} area={opened.group} />}
           </div>
         );
       })}

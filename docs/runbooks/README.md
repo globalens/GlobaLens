@@ -1,8 +1,12 @@
-# What the owner does, in order
+# Runbooks
+
+What the owner does to go live, and what to do [when an alarm sounds](#when-an-alarm-sounds).
+
+## What the owner does, in order
 
 Everything below is built and switched off. Each part does nothing until its steps are done, and says what is missing. The steps are the owner's alone: they make accounts, rules and keys.
 
-## Step 1: only you can change main
+### Step 1: only you can change main
 
 Merging is the approval here: a merge can publish a day of news, change storage or put the site up. So `main` must take changes through a checked pull request that you merge, and in no other way. Every workflow that holds a key asks GitHub for this rule first, and does nothing without it. **Cost: $0. About five minutes.**
 
@@ -35,7 +39,7 @@ Two things to know afterwards:
 
 GitHub's pages: [making a ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), [what each rule does](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
-## Step 2: one address and one key
+### Step 2: one address and one key
 
 The free preview, the pull request pages and the site share these. **Cost: $0, with no card.**
 
@@ -45,7 +49,7 @@ The free preview, the pull request pages and the site share these. **Cost: $0, w
 
 The key can change any Worker in the account, because Cloudflare has no narrower permission. It cannot touch storage, billing or DNS. If it leaks, delete it in Cloudflare: that stops all three parts at once.
 
-## Part 1: free, with no card
+### Part 1: free, with no card
 
 | | What you get | Cost | Steps |
 |---|---|---|---|
@@ -54,7 +58,7 @@ The key can change any Worker in the account, because Cloudflare has no narrower
 
 Either can go first, and neither needs anything from part 2.
 
-## Part 2: the live site
+### Part 2: the live site
 
 Cloudflare asks for a card before storage can be used, and storage costs a little once it holds more than 10 GB. The server is the larger monthly cost.
 
@@ -63,10 +67,10 @@ Cloudflare asks for a card before storage can be used, and storage costs a littl
 | 3 | **Storage,** changed through pull requests | Cents a month at first, and more as the archive grows ([how much](infrastructure.md)) | | [infrastructure.md](infrastructure.md) |
 | 4 | **The site knows its addresses:** one pull request | $0 | 3 | [site.md](site.md), step 3 |
 | 5 | **The map in storage** | Under a cent a month | 3, 4 | [basemap.md](basemap.md) |
-| 6 | **The server** | Its own page says | 3 | `server.md` |
+| 6 | **The server,** which fetches and publishes the news | $4.54 to $5.35 a month | 3 | [server.md](server.md) |
 | 7 | **The site,** up from each release | $0 | 3 to 6 | [site.md](site.md) |
 
-## Every switch and key
+### Every switch and key
 
 | Repository variable | Turns on |
 |---|---|
@@ -74,9 +78,10 @@ Cloudflare asks for a card before storage can be used, and storage costs a littl
 | `SITE_PREVIEWS` | Pull request pages |
 | `INFRASTRUCTURE` | Plans and applies |
 | `BASEMAP_PUBLISH` | Map publishing |
+| `SERVER` | Installing the server, or starting it again |
 | `SITE_DEPLOY` | The site |
 
-`off` stops new runs of that part. **It does not remove what is already up:** a preview, a page or a site stays until it is deleted, as its own page here describes. `PREVIEW_EDITION_REPO` belongs to the free preview.
+`off` stops new runs of that part. **It does not remove what is already up:** a preview, a page or a site stays until it is deleted, as its own page here describes. Three more variables hold settings: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKERS_SUBDOMAIN` and `GL_NOW_JSON`. `PREVIEW_EDITION_REPO` belongs to the free preview.
 
 | Environment | Who may use it | Holds |
 |---|---|---|
@@ -84,6 +89,24 @@ Cloudflare asks for a card before storage can be used, and storage costs a littl
 | `site-preview` | `main` only | The key from step 2 |
 | `infrastructure-plan` | Pull requests, after your approval | Four secrets: three that can only read, and the state passphrase |
 | `production` | `main` only. Merging is the approval | Seven secrets, the key from step 2 among them |
-| `server` | `main`, after your approval | The server's own (`server.md`) |
+| `server` | `main`, after your approval | The server's own ([server.md](server.md), step 8) |
 
-**Make an environment before its switch goes on.** GitHub creates a missing one without protection. What each key can do, and where it lives: [secrets.md](../secrets.md). Keys last 90 days, so set a reminder: a run with an expired key fails and changes nothing.
+**Make an environment before its switch goes on.** GitHub creates a missing one without protection. What each key can do, and where it lives: [secrets.md](../secrets.md).
+
+**How long keys live.** The keys that GitHub uses for its own runs last 90 days, so set a reminder: a run with an expired key fails and changes nothing. Two kinds have no end date: the storage keys of the server, because it would stop publishing on the day one ended ([how to change them](server.md#change-the-servers-storage-keys)), and OVH's key, which must work on the day you need a rebuild.
+
+## When an alarm sounds
+
+One page per alarm: what it means, how to tell what is wrong, and what to do.
+
+There is no shell on a node, by design ([first boot](../../deploy/firstboot/README.md)). You see
+a node through its alarms, `/stats` and the public files, and you act on it in three ways: merge
+a pull request that CI deploys, reboot it in the provider's control panel, or rebuild it.
+
+| Alarm or symptom | Page |
+|---|---|
+| Healthchecks.io says the **feed** check is down | [Ingest stalled](ingest-stalled.md) |
+| The **feed** check says that a file is damaged and its repair fails, or `/stats` counts damaged files | [Damaged file](damaged-file.md) |
+| The server's disk or database is gone, or the server was rebuilt | [Database lost](database-lost.md) |
+| Healthchecks.io says the **backup** check is down | [Backup failed](backup-failed.md) |
+| Healthchecks.io says the **releases** check is down | [Put the server online, "When something goes wrong"](server.md#when-something-goes-wrong) |

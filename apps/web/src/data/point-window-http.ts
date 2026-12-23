@@ -23,7 +23,14 @@ export function objectKey(value: unknown, kind: keyof typeof FILE_TYPES): string
   return value as string;
 }
 
+/** The data plane answered that it no longer has this object. */
+export class ObjectGone extends Error {}
+
 export async function boundedBody(response: Response, limit: number): Promise<Uint8Array> {
+  if (response.status === 404 || response.status === 410) {
+    await response.body?.cancel();
+    throw new ObjectGone(`data plane returned HTTP ${response.status}`);
+  }
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Error(`data plane returned HTTP ${response.status} or no body`);

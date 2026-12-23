@@ -4,11 +4,12 @@ import { strings } from "@globalens/ui";
 import Link from "next/link";
 
 import { storyLinkScript } from "../story/link";
+import paper from "../shell/paper.module.css";
 import styles from "./not-found.module.css";
 
 export default function NotFound() {
   return (
-    <main className={styles.page}>
+    <main className={`${paper.paper} ${styles.page}`}>
       <script dangerouslySetInnerHTML={{ __html: storyLinkScript() }} />
       <h1 className={styles.title}>{strings.notFound.title}</h1>
       <p className={styles.body}>{strings.notFound.body}</p>

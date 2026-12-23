@@ -60,7 +60,7 @@ test("the headers file's headers reach every response", async ({ page }) => {
   const headers = response.headers();
   expect(headers["strict-transport-security"]).toMatch(/^max-age=63072000/);
   expect(headers["x-content-type-options"]).toBe("nosniff");
-  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["referrer-policy"]).toBe("strict-origin");
   expect(headers["content-security-policy"]).toBe("frame-ancestors 'none'");
   expect(headers["content-security-policy-report-only"]).toContain("require-trusted-types-for 'script'");
 });

@@ -23,8 +23,13 @@ describe("panelBlocks: the plain P1 states of frame 2, column C", () => {
   test("a saved day is never late or paused, but a failed load still says so", () => {
     const nowMs = at("2026-12-21T12:00:00Z");
     expect(kinds(panelBlocks({ data: ready, nowMs, webgl: "available" }))).toEqual(["paused"]);
-    expect(panelBlocks({ data: ready, nowMs, webgl: "available", saved: true })).toEqual([]);
-    expect(kinds(panelBlocks({ data: { phase: "failed", lastGood: NOW }, nowMs, webgl: "available", saved: true }))).toEqual(["failed"]);
+    expect(panelBlocks({ data: ready, nowMs, webgl: "available", savedDay: true })).toEqual([]);
+    expect(kinds(panelBlocks({ data: { phase: "failed", lastGood: NOW }, nowMs, webgl: "available", savedDay: true }))).toEqual(["failed"]);
+  });
+
+  test("a shared link on a saved day does not offer a latest edition, because there is none", () => {
+    const link: DataState = { phase: "ready", now: { ...NOW, frozen: "a".repeat(32) } };
+    expect(panelBlocks({ data: link, nowMs: at("2026-12-21T12:00:00Z"), webgl: "available", savedDay: true })).toEqual([]);
   });
 
   test("loading shows nothing for the first second, then a skeleton", () => {
@@ -58,6 +63,30 @@ describe("panelBlocks: the plain P1 states of frame 2, column C", () => {
     expect(panelBlocks({ data: ready, nowMs: at("2026-11-14T15:00:00Z"), webgl: "available" })).toEqual([
       { kind: "paused", since: at("2026-11-14T14:08:30Z") },
     ]);
+  });
+
+  test("a shared link is a saved view from its own time, however old, and never paused or delayed", () => {
+    const saved: DataState = { phase: "ready", now: { ...NOW, frozen: "a".repeat(32) } };
+    for (const nowMs of [at("2026-11-14T14:20:00Z"), at("2026-11-14T14:50:00Z"), at("2026-11-16T15:00:00Z")]) {
+      expect(panelBlocks({ data: saved, nowMs, webgl: "available" })).toEqual([
+        { kind: "saved", at: at("2026-11-14T14:00:00Z") },
+      ]);
+    }
+  });
+
+  test("a saved view that does not load says whether its data is gone", () => {
+    for (const saved of ["gone", "unreachable"] as const) {
+      expect(panelBlocks({ data: { phase: "failed", lastGood: null, saved }, nowMs: 0, webgl: "available" })).toEqual([
+        { kind: "saved-failed", gone: saved === "gone" },
+      ]);
+    }
+  });
+
+  test("the preview's daily limit wins over a link that did not load", () => {
+    for (const saved of [{}, { saved: "unreachable" as const }]) {
+      const data: DataState = { phase: "failed", lastGood: null, atLimit: true, ...saved };
+      expect(panelBlocks({ data, nowMs: 0, webgl: "available", savedDay: true })).toEqual([{ kind: "day-limit" }]);
+    }
   });
 
   test("empty comes from the Lens (task 14), and only once data is ready", () => {

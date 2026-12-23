@@ -10,6 +10,7 @@ export default function Privacy() {
     <p className={styles.intro}>{information.privacyIntro}</p>
     <section><h2>{information.visitHeading}</h2>
       <p>{information.requests}</p>
+      <p>{information.search}</p>
       <p>{information.nearbyCity}</p>
       <p>{information.sharedLink}</p>
     </section>
@@ -19,6 +20,9 @@ export default function Privacy() {
     </section>
     <section><h2>{information.headlinesHeading}</h2>
       <p>{information.headlines}</p>
+    </section>
+    <section><h2>{information.translationHeading}</h2>
+      <p>{information.translation}</p>
     </section>
   </>;
 }

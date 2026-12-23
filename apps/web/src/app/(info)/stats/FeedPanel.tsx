@@ -146,6 +146,12 @@ function Report({ report }: { report: StatsReport }) {
               [copy.measured, p.measured_passes],
               [copy.puts, p.puts],
               [copy.bytes, p.bytes],
+              ...(report.set_aside
+                ? ([
+                    [copy.setAside, report.set_aside.now],
+                    [copy.repaired, report.set_aside.repaired_7d],
+                  ] as const)
+                : []),
             ] as const
           ).map(([label, value]) => (
             <div key={label}>
@@ -159,7 +165,7 @@ function Report({ report }: { report: StatsReport }) {
   );
 }
 
-/** A saved day has no running system behind it, so there is nothing to load and nothing to retry. */
+/** A saved day has no running system behind it, so there is nothing to load. */
 export function FeedPanel({ savedDay = SAVED_DAY }: { savedDay?: string | null }) {
   return (
     <section className={styles.feed} aria-labelledby="feed-heading">
@@ -172,7 +178,6 @@ export function FeedPanel({ savedDay = SAVED_DAY }: { savedDay?: string | null }
 function LiveReport() {
   const [report, setReport] = useState<StatsReport | null>(null);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
     const base = dataPlaneBase(new URL(location.href), SITE_HOSTS);
@@ -189,22 +194,11 @@ function LiveReport() {
       },
     );
     return () => abort.abort();
-  }, [attempt]);
+  }, []);
   if (report) return <Report report={report} />;
   return (
     <div role="status">
       <p>{failed ? copy.failed : copy.waiting}</p>
-      {failed && (
-        <button
-          type="button"
-          onClick={() => {
-            setFailed(false);
-            setAttempt((n) => n + 1);
-          }}
-        >
-          {copy.retry}
-        </button>
-      )}
       <noscript>{copy.noScript}</noscript>
     </div>
   );

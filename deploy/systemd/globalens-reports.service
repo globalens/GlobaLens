@@ -9,5 +9,8 @@ WorkingDirectory=/opt/globalens
 RuntimeDirectory=globalens-reports
 RuntimeDirectoryMode=0700
 UMask=0077
-TimeoutStartSec=12min
-ExecStart=/opt/globalens/deploy/systemd/run-reports.sh
+TimeoutStartSec=30min
+ExecStartPre=/usr/bin/python3 -I -B /opt/globalens/deploy/systemd/report-session.py
+# Waits for a deployment to finish, and no deployment starts while this runs
+# (deploy/deployer/deploy.py takes the same lock for itself alone).
+ExecStart=/usr/bin/flock --shared /run/globalens.lock /opt/globalens/deploy/systemd/run-reports.sh

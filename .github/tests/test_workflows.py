@@ -35,7 +35,10 @@ EXPECTED_WORKFLOWS = {
     "claude-review.yml",
     "codeql.yml",
     "free-preview.yml",
+    "images.yml",
     "infrastructure.yml",
+    "rebuild.yml",
+    "rehearsal.yml",
     "release-please.yml",
     "site-preview-publish.yml",
     "site-preview.yml",
@@ -65,6 +68,9 @@ WRITE_ALLOWED = {
     ("codeql.yml", "analyze"): {"security-events"},
     ("release-please.yml", "release-please"): {"contents", "issues", "pull-requests"},
     ("claude-review.yml", "review"): {"pull-requests"},
+    ("images.yml", "build"): {"packages"},
+    ("images.yml", "index"): {"packages"},
+    ("images.yml", "propose"): {"contents", "pull-requests"},
 }
 
 RUNNERS = {"ubuntu-24.04", "ubuntu-24.04-arm"}
@@ -288,7 +294,7 @@ def test_ci_ok_needs_every_other_job_and_always_runs() -> None:
     assert ci_ok.get("permissions") == {}
 
 
-def test_ci_ok_fails_when_a_needed_job_failed_or_was_cancelled() -> None:
+def test_ci_ok_fails_when_a_needed_job_failed_was_cancelled_or_did_not_run() -> None:
     ci_ok = by_name("ci.yml").jobs()["ci-ok"]
     failing = [
         step
@@ -299,6 +305,8 @@ def test_ci_ok_fails_when_a_needed_job_failed_or_was_cancelled() -> None:
     condition = expression(failing[0]["if"])
     assert "contains(needs.*.result, 'failure')" in condition
     assert "contains(needs.*.result, 'cancelled')" in condition
+    # A skipped job checked nothing. No job in ci.yml may be skipped.
+    assert "contains(needs.*.result, 'skipped')" in condition
     assert str(failing[0].get("run", "")).strip().endswith("exit 1")
 
 
@@ -394,23 +402,59 @@ def test_every_osv_exception_names_one_advisory_with_a_reason_and_an_end_date() 
 
 
 def test_ci_requires_export_checks_and_the_full_desktop_and_phone_suite() -> None:
-    """Release checks use the same built files and the Chrome installed on the x64 runner."""
-    job = by_name("ci.yml").jobs()["check"]
-    job_steps = steps(job, "check")
-    assert job["runs-on"] == "ubuntu-24.04"
-    runs = [str(step.get("run", "")).strip() for step in job_steps]
+    """Release checks use the built files and the Chrome installed on the x64 runner."""
+    jobs = by_name("ci.yml").jobs()
+    pnpm = "mise exec -- pnpm --filter @globalens/web exec playwright test"
+
+    check = steps(jobs["check"], "check")
+    assert jobs["check"]["runs-on"] == "ubuntu-24.04"
+    runs = [str(step.get("run", "")).strip() for step in check]
     export = runs.index("mise run web:check")
-    playwright = "mise exec -- pnpm --filter @globalens/web exec playwright test"
-    browser = runs.index(f"{playwright} --workers=1")
-    native = runs.index(f"{playwright} --config playwright.hosting.config.ts")
-    assert export < native < browser
-    for step in (job_steps[export], job_steps[native], job_steps[browser]):
-        assert "if" not in step
-        assert "continue-on-error" not in step
-    assert (
-        mapping(job_steps[browser]["env"], "browser environment")["GLOBALENS_BROWSER_CHANNEL"]
-        == "chrome"
+    native = runs.index(f"{pnpm} --config playwright.hosting.config.ts")
+    assert export < native
+
+    browser = jobs["browser"]
+    assert browser["runs-on"] == "ubuntu-24.04" and "if" not in browser
+    listed = steps(browser, "browser")
+    commands = [str(step.get("run", "")).strip() for step in listed]
+    build = commands.index("mise run web:check")  # each part tests an export that passed
+    suite = commands.index(f'{pnpm} --workers=1 --shard="${{PART}}/${{PARTS}}"')
+    assert build < suite
+    env = mapping(listed[suite]["env"], "browser environment")
+    assert env["GLOBALENS_BROWSER_CHANNEL"] == "chrome"
+
+    for step in (check[export], check[native], listed[build], listed[suite]):
+        assert "if" not in step and "continue-on-error" not in step
+    assert "continue-on-error" not in browser and "continue-on-error" not in jobs["check"]
+
+
+def test_the_browser_suites_parts_leave_no_test_out() -> None:
+    # The total comes from the matrix itself, so the two cannot drift apart. Each machine works out
+    # its own tests (apps/web/scripts/lib/parts.ts, whose test lists all four parts).
+    browser = by_name("ci.yml").jobs()["browser"]
+    strategy = mapping(browser.get("strategy"), "browser strategy")
+    assert strategy.get("fail-fast") is False, "one red part must not hide what the others find"
+    matrix = mapping(strategy.get("matrix"), "browser matrix")
+    assert matrix == {"part": [1, 2, 3, 4]}, "four parts, none left out or added by hand"
+    suite = next(s for s in steps(browser, "browser") if "--shard" in str(s.get("run", "")))
+    env = mapping(suite["env"], "browser environment")
+    assert expression(env["PART"]) == "matrix.part"
+    assert expression(env["PARTS"]) == "strategy.job-total"
+
+
+def test_a_red_browser_part_keeps_its_pictures() -> None:
+    # Chats take the newspaper's reference pictures from GitHub's Chrome: a failed comparison
+    # must leave the picture where they can fetch it.
+    upload = next(
+        step
+        for step in steps(by_name("ci.yml").jobs()["browser"], "browser")
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
     )
+    assert expression(upload.get("if")) == "failure() || cancelled()"
+    options = mapping(upload.get("with"), "upload with")
+    assert options["path"] == "apps/web/test-results"
+    name = str(options["name"])
+    assert "${{ matrix.part }}" in name and "${{ github.run_attempt }}" in name
 
 
 def test_node_image_and_fixture_download_hosts_are_scoped_to_architecture_tests() -> None:
