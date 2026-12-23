@@ -10,6 +10,8 @@ import importlib
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from apps.worker.chaos import places
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "worker"
@@ -38,7 +40,7 @@ def _leftmost(node: ast.expr) -> ast.expr:
     return node
 
 
-def _writes(call: ast.Call, module: object, name: str) -> bool:
+def _writes(call: ast.Call, module: object, name: str, caller: str) -> bool:
     function = call.func
     if isinstance(function, ast.Name):
         return (name, function.id) in HELPERS
@@ -49,13 +51,15 @@ def _writes(call: ast.Call, module: object, name: str) -> bool:
     if function.attr not in ("execute", "executemany") or not call.args:
         return False
     text = _leftmost(call.args[0])
+    if (name, caller) in HELPERS:
+        return False  # its callers count
     if isinstance(text, ast.Constant):
         sql = str(text.value)
-    elif isinstance(text, ast.Name):
-        sql = getattr(module, text.id, "")  # empty: a parameter of one of the helpers
     else:
-        return False
-    return sql.split(None, 1)[:1] in (["insert"], ["update"], ["delete"], ["merge"])
+        sql = getattr(module, text.id, "") if isinstance(text, ast.Name) else ""
+    if name in APART:
+        return sql.split(None, 1)[:1] in (["insert"], ["update"], ["delete"], ["merge"])
+    return places.writes(sql)  # which refuses what it cannot tell, an empty statement too
 
 
 def _effects() -> dict[str, Counter[str]]:
@@ -69,7 +73,7 @@ def _effects() -> dict[str, Counter[str]]:
             if not isinstance(function, ast.FunctionDef):
                 continue
             count = sum(
-                isinstance(node, ast.Call) and _writes(node, module, name)
+                isinstance(node, ast.Call) and _writes(node, module, name, function.name)
                 for node in ast.walk(function)
             )
             if count:
@@ -95,6 +99,39 @@ def test_every_effect_ends_and_begins_a_place() -> None:
         assert {last for r, last, _ in pairs if r == role} - {"start", "fenced"} == effects
 
 
-def test_what_is_out_of_reach_is_a_place() -> None:
-    assert set(places.OUT_OF_REACH) <= places.PLACES
+def test_what_a_night_may_leave_out_is_a_short_list_of_places() -> None:
+    assert set(places.NOT_KILLED) <= places.PLACES
+    assert len(places.NOT_KILLED) == 17  # one more is a decision, not a habit
     assert places.OVERTAKEN <= places.PLACES
+
+
+@pytest.mark.parametrize(
+    ("statement", "writes"),
+    [
+        ("select 1 from ingest.interval for update skip locked", False),
+        ("set transaction isolation level read committed", False),
+        ("with a as (select stamp from ingest.interval for no key update) select 1", False),
+        ("  update ingest.interval\n set state = 'gap'", True),
+        ("insert into ingest.interval (stream, stamp) values (1, 2)", True),
+        ("merge into ingest.interval i using (select 1) s on true when matched then delete", True),
+    ],
+)
+def test_a_statement_says_whether_it_writes(statement: str, writes: bool) -> None:
+    assert places.writes(statement) is writes
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "",
+        "call ingest.sweep()",
+        "copy ingest.interval from stdin",
+        "select ingest.sweep()",
+        "select * from ingest.sweep (1)",
+        "with gone as (delete from ingest.interval returning *) select * from gone",
+        "WITH new AS (INSERT INTO ingest.interval (stream) VALUES (1)) SELECT 1",
+    ],
+)
+def test_a_statement_that_does_not_say_is_refused(statement: str) -> None:
+    with pytest.raises(places.Unlisted):
+        places.writes(statement)

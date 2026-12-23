@@ -75,7 +75,63 @@ _POINTER = Mutant(
     ),
 )
 
-MUTANTS = {mutant.name: mutant for mutant in (_FENCE, _ROLLUP, _POINTER)}
+_WORKER = Mutant(
+    "worker-lives-on",
+    "a worker that lost its database session goes on trying",
+    "worker.__main__",
+    (("                if conn.broken:\n                    raise\n", ""),),
+)
+
+_POLLER = Mutant(
+    "poller-ends-well",
+    "a poller that lost its database session ends as if it had been asked to",
+    "worker.poller",
+    (
+        (
+            "        poll_once(conn, get)\n        stop.wait(PERIOD_SECONDS)\n",
+            "        try:\n"
+            "            poll_once(conn, get)\n"
+            "        except Exception:\n"
+            "            if conn.broken:\n"
+            "                return\n"
+            "            raise\n"
+            "        stop.wait(PERIOD_SECONDS)\n",
+        ),
+    ),
+)
+
+_LOCK = Mutant(
+    "no-lock",
+    "a second publisher goes on although another holds the lock",
+    "worker.publisher",
+    (("        return EXIT_LOCKED\n", ""),),
+)
+
+_TWICE = Mutant(
+    "hour-twice",
+    "a new publisher's first page shows its last hour twice",
+    "worker.dataplane",
+    (
+        (
+            "        unit_entries = tuple(\n",
+            "        if self._last_cut is None:\n"
+            "            hours += hours[-1:]\n"
+            "        unit_entries = tuple(\n",
+        ),
+    ),
+)
+
+_WITNESS = Mutant(
+    "no-witness",
+    "a town that is named late is put on the map with nothing to speak for it",
+    "gdelt.location",
+    (("        town.offset <= EARLY\n", "        town.offset >= 0\n"),),
+)
+
+MUTANTS = {
+    mutant.name: mutant
+    for mutant in (_FENCE, _ROLLUP, _POINTER, _WORKER, _POLLER, _LOCK, _TWICE, _WITNESS)
+}
 
 
 def edited(mutant: Mutant, source: str) -> str:
@@ -123,7 +179,7 @@ class _Finder(MetaPathFinder):
 
 
 def install(name: str) -> None:
-    """Break this process. Call it before anything of `worker` is imported."""
-    if any(module.startswith("worker.ledger") for module in sys.modules):
-        raise RuntimeError("the ledger is imported already; the mutant would do nothing")
+    """Break this process. Call it before the module is imported."""
+    if MUTANTS[name].module in sys.modules:
+        raise RuntimeError(f"{MUTANTS[name].module} is imported already: nothing would be broken")
     sys.meta_path.insert(0, _Finder(MUTANTS[name]))

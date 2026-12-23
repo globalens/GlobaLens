@@ -12,6 +12,9 @@ from apps.worker.chaos.world import Kind, World
 __all__ = ["Judged", "figures", "judge", "line", "markdown"]
 
 
+ROLES = tuple(places.EFFECTS)
+
+
 @dataclass
 class Caught:
     """How a broken version was found out."""
@@ -57,9 +60,35 @@ def _end(result: Result) -> tuple[object, ...] | None:
     return packed, site.lost, site.doubled, result.final.tables.digest
 
 
+FAULTS = {"killed": "killed", "frozen": "frozen", "cut": "cut off from the database"}
+
+
+def _idle(judged: Judged, *, night: bool) -> list[str]:
+    """What the harness itself did not do. Runs in which nothing was broken prove nothing."""
+    if not judged.sound():
+        broken = any(entry.runs for entry in judged.mutants.values())
+        return ["no run was disturbed"] if night or not broken else []
+    found: list[str] = []
+    for name, word in FAULTS.items():
+        roles = {place.role for place in judged.total(name)}
+        found += [f"no {role} process was {word}" for role in ROLES if role not in roles]
+    if not judged.total("counts")["pages held against the feed"]:
+        found.append("no page was held against the feed")
+    if night:
+        spared = places.PLACES - set(judged.total("killed")) - set(places.NOT_KILLED)
+        found += [f"nothing was killed at `{place}`" for place in sorted(spared)]
+    return found
+
+
 def judge(
-    world: World, results: dict[str, Result], broken: dict[str, str], *, seconds: float
+    world: World,
+    results: dict[str, Result],
+    broken: dict[str, str],
+    *,
+    seconds: float,
+    night: bool = False,
 ) -> Judged:
+    """`night`: these are all the runs of a night, so every place must have had its kill."""
     troubles = [f"{title}: the harness itself failed: {why}" for title, why in broken.items()]
     caught = {name: Caught() for name in MUTANTS}
     clean = results.get("clean")
@@ -98,20 +127,25 @@ def judge(
     for name, entry in caught.items():
         if entry.runs and not entry.caught:
             troubles.append(f"the broken version {name} was not caught in {entry.runs} runs")
-    return Judged(world, results, troubles, caught, seconds)
+    judged = Judged(world, results, troubles, caught, seconds)
+    troubles += _idle(judged, night=night)
+    return judged
 
 
 def line(title: str, result: Result | None, broken: str | None) -> str:
     if result is None:
         return f"{title:24} FAILED {broken}"
-    faults = f"{result.faults['SIGKILL']} killed, {result.faults['SIGSTOP']} frozen"
+    faults = (
+        f"{result.faults['SIGKILL']} killed, {result.faults['SIGSTOP']} frozen, "
+        f"{result.faults['session cut']} cut"
+    )
     ended = "no end" if result.final is None else (
         f"{result.final.site.lost} lost, {result.final.site.doubled} doubled, "
         f"site {result.final.site.digest[:12]}, tables {result.final.tables.digest[:12]}"
     )  # fmt: skip
     wrong = len(result.violations) + (0 if result.final is None else len(result.final.problems))
     return (
-        f"{title:24} {result.seconds:6.1f} s  {result.steps:6} steps  {faults:24} "
+        f"{title:24} {result.seconds:6.1f} s  {result.steps:6} steps  {faults:32} "
         f"{ended}  {wrong} wrong"
     )
 
@@ -119,6 +153,7 @@ def line(title: str, result: Result | None, broken: str | None) -> str:
 def coverage(judged: Judged) -> dict[str, Any]:
     killed, frozen, seen = (set(judged.total(name)) for name in ("killed", "frozen", "seen"))
     every = places.PLACES
+    runs = Counter(place for result in judged.sound() for place in result.killed)
     core = every - places.OVERTAKEN
     return {
         "places": len(every),
@@ -126,6 +161,8 @@ def coverage(judged: Judged) -> dict[str, Any]:
         "killed_or_frozen": len((killed | frozen) & every),
         "reached": len(seen & every),
         "without_overtaken": {"places": len(core), "killed": len(killed & core)},
+        # How near a night is to missing a place: the places that were killed at in fewest runs.
+        "seldom": {str(p): runs[p] for p in sorted(every, key=lambda p: (runs[p], p)) if runs[p]},
         "not_killed": sorted(str(place) for place in every - killed),
         "never_reached": sorted(str(place) for place in every - seen),
     }
@@ -181,17 +218,19 @@ def markdown(judged: Judged) -> str:
         f"| Articles doubled | {data['doubled']} |",
         f"| Processes killed (`SIGKILL`) | {faults.get('SIGKILL', 0)} |",
         f"| Processes frozen (`SIGSTOP`, `SIGCONT`) | {faults.get('SIGSTOP', 0)} |",
+        f"| Sessions cut by the database | {faults.get('session cut', 0)} |",
         f"| Leases taken over by another worker | {counts.get('leases taken over', 0)} |",
         f"| Late commits that the fence refused | {counts.get('late commits refused', 0)} |",
         f"| Files inserted again | {counts.get('files inserted again, and ignored', 0)} |",
         f"| `now.json` followed to its last file | {counts.get('now.json checked', 0)} times |",
+        f"| Pages held against the feed | {counts.get('pages held against the feed', 0)} |",
         f"| **Places to die: killed there** | **{cover['killed']} of {cover['places']}** |",
         f"| Places reached at all | {cover['reached']} of {cover['places']} |",
         "",
         f"Seeds: {', '.join(map(str, data['seeds'])) or 'none'}; with long outages: "
         f"{', '.join(map(str, data['outage_seeds'])) or 'none'}. Run one again with "
         f"`mise run chaos -- --hours {judged.world.hours} --rows {judged.world.rows} "
-        f"--world {judged.world.seed} --seeds N`.",
+        f"--world {judged.world.seed} --seeds N`, or `--outages N` for one with long outages.",
         "",
     ]
     if any(entry.runs for entry in judged.mutants.values()):
@@ -212,13 +251,13 @@ def markdown(judged: Judged) -> str:
     out += [f"- {kinds[kind]} × {kind.value}" for kind in Kind if kind is not Kind.GOOD]
     out += ["", "</details>", "", "<details><summary>Places where nothing was killed</summary>", ""]
     reached = set(cover["never_reached"])
-    reasons = {str(place): why for place, why in places.OUT_OF_REACH.items()}
-    overtaken = {str(place) for place in places.OVERTAKEN}
+    reasons = {str(place): why for place, why in places.NOT_KILLED.items()}
     for place in cover["not_killed"]:
         notes = [reasons[place]] if place in reasons else []
-        if place in overtaken:
-            notes.append("only a held publisher that wakes up late stands here")
         notes.append("never reached" if place in reached else "reached, not killed there")
         out.append(f"- `{place}`: {'; '.join(notes)}")
-    out += ["", "</details>"]
+    seldom = list(cover["seldom"].items())[:12]
+    out += ["", "Killed in the fewest runs: "
+            + (", ".join(f"`{place}` ({n})" for place, n in seldom) or "none") + ".",
+            "", "</details>"]  # fmt: skip
     return "\n".join(out)

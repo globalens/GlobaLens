@@ -15,17 +15,20 @@ listed here fails, whatever else it found.
 it had done before belongs to nobody any more.
 """
 
+import re
 from dataclasses import dataclass
 
 __all__ = [
     "EFFECTS",
-    "OUT_OF_REACH",
+    "NOT_KILLED",
     "OVERTAKEN",
     "PLACES",
     "Place",
+    "Unlisted",
     "at_commit",
     "between",
     "inside",
+    "writes",
 ]
 
 
@@ -155,10 +158,64 @@ def _overtaken() -> frozenset[Place]:
 OVERTAKEN = _overtaken()
 PLACES = _places() | OVERTAKEN
 
-OUT_OF_REACH = {
+_HELD = (
+    "only a publisher that was held can stand here, after it woke up without its session, and the "
+    "harness does not strike a process that has to end by itself"
+)
+_SPENT = (
+    "comes only when a worker died with the zip in its hands and the store and GDELT have both "
+    "lost it: by then the workers have had the three faults that a quarter of an hour allows"
+)
+
+NOT_KILLED = {
     between("work", "fence.to_verified", "fence.to_aside"):
         "needs eight damaged copies of one lake file",
     between("work", "put facts file again", "aside.put_off"):
         "needs a store that loses an object right after it took it",
+    between("work", "put zip", "fence.to_dead"):
+        "needs an unusable zip that the store also loses, and no file here has both faults",
+    between("work", "fence.lease", "fence.to_aside"): _SPENT,
+    between("work", "fence.to_aside", "aside.lease"): _SPENT,
+    between("work", "fence.to_aside", "fence.lease"):
+        "needs another worker to take the repair in the same moment",
+    between("publish", "put hour index", "publish.set_aside"):
+        "needs a lake file that is lost in the minutes before an hourly compaction",
+    between("publish", "put hour index", "put hour index"): _HELD,
+    between("publish", "put hour index", "put hour shard"): _HELD,
+    between("publish", "put hour index", "put index"): _HELD,
+    between("publish", "put hour shard", "publish.set_aside"): _HELD,
+    between("publish", "put hour shard", "put hour manifest"): _HELD,
+    between("publish", "put hour shard", "put index"): _HELD,
+    between("publish", "put hour shard", "put manifest"): _HELD,
+    between("publish", "put hour shard", "put shard"): _HELD,
+    between("publish", "put index", "put index"): _HELD,
+    between("publish", "put shard", "publish.set_aside"): _HELD,
 }  # fmt: skip
-"""Places that this harness has no way to bring about, and why. They count as not hit."""
+"""The places where a night may end without a kill, and why. They count as not hit. A night that
+killed nothing at any other place fails: then the harness has stopped doing its work."""
+
+
+class Unlisted(Exception):
+    """A statement of which nobody can say from its text whether it writes."""
+
+
+_WRITES = ("insert", "update", "delete", "merge")
+_A_WRITE = re.compile(r"\b(?:insert|(?<!for )(?<!key )update|delete|merge)\b")
+# `insert into ingest.interval (stream, ...)` names columns; it calls nothing.
+_A_CALL = re.compile(r"(?<!into )\bingest\.\w+\s*\(")
+
+
+def writes(statement: str) -> bool:
+    """Whether an SQL statement makes a lasting effect, told by its first word. Raises Unlisted
+    where that word does not tell: a process would write there and never be stopped."""
+    text = " ".join(statement.lower().split())
+    verb = text.split(" ", 1)[0]
+    if _A_CALL.search(text):
+        raise Unlisted(f"it calls a function of the ledger, which may write: {text[:80]}")
+    if verb in _WRITES:
+        return True
+    if verb not in ("select", "set", "with"):
+        raise Unlisted(f"nobody has said whether `{verb}` writes: {text[:80]}")
+    if verb == "with" and _A_WRITE.search(text):
+        raise Unlisted(f"it writes, and begins with `with`: {text[:80]}")
+    return False

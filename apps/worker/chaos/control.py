@@ -10,6 +10,11 @@ transaction back, and a new process starts some seconds later. `SIGSTOP` holds a
 lease has run out and another worker has its file; then `SIGCONT` lets it go on with what it was
 about to write. A publisher that is held keeps its lock, so a second one must refuse to run; then
 its connection is cut, as a dead network would, the second one takes over, and the first wakes.
+Workers and pollers lose their connection too, as they do when PostgreSQL restarts.
+
+**Who has to stop.** Compose starts a process again only when it ends. So one without its session
+must end by itself with status 1, and a second publisher with status 3, both within five minutes
+of the run's time.
 
 **Time** is a row in the database, which the worker's `now()` reads. It moves when every process
 sleeps, straight to the next moment at which one of them has something to do, so a day takes a
@@ -46,6 +51,7 @@ import psycopg
 from worker.dataplane import floor_hour
 
 from apps.worker.chaos import places
+from apps.worker.chaos.child import UNLISTED
 from apps.worker.chaos.places import Place
 from apps.worker.chaos.verdict import Auditor, Final, Key, read_site, read_tables
 from apps.worker.chaos.world import START, Kind, Server, World
@@ -55,6 +61,11 @@ __all__ = ["Options", "Result", "Run", "Stuck", "run_one"]
 ROOT = Path(__file__).resolve().parents[3]
 MINUTE = timedelta(minutes=1)
 LEASE = timedelta(minutes=5)
+PATIENCE = timedelta(minutes=5)  # how long a process that has to end may go on, in the run's time
+BROKEN, LOCKED = (
+    1,
+    3,
+)  # the exit statuses of a process without its session, and of a second publisher
 REAL_SECONDS = 60.0  # how long a process may take for one step before the harness gives up
 
 SCHEMA = """
@@ -121,6 +132,7 @@ class Result:
     seen: Counter[Place]
     killed: Counter[Place]
     frozen: Counter[Place]
+    cut: Counter[Place]
     counts: Counter[str]
     trace: str  # the hash of everything that happened, in order
     steps: int
@@ -141,7 +153,9 @@ class _Process:
     backend: int = 0
     wake: datetime = START
     slept: datetime = START
-    doomed: bool = False  # its connection was cut, or its lock is taken: it must stop by itself
+    must_end: int | None = None  # it has to end by itself, with this exit status
+    why: str = ""  # and what happened to it
+    returns: bool = False  # and then it is started again
 
     def holds_pointer(self) -> bool:
         """True while it is inside the folder store's lock on now.json, held or not."""
@@ -250,6 +264,7 @@ class Run:
         self.seen: Counter[Place] = Counter()
         self.killed: Counter[Place] = Counter()
         self.frozen: Counter[Place] = Counter()
+        self.cut: Counter[Place] = Counter()  # where the database ended a session
         self._recent: Counter[tuple[str, datetime]] = Counter()
         self._watching: dict[Key, Callable[[], None]] = {}  # frozen workers' files
         self._faulting = options.seed != 0
@@ -369,8 +384,16 @@ class Run:
         code = self._nursery.reap(process.pid)
         self._forget(process)
         self._note(process, "ends", str(code))
-        if process.doomed:
-            self.audit.counts[f"publisher stopped with exit status {code}"] += 1
+        if code == UNLISTED:
+            raise Stuck(f"{process.name}: {process.log.read_text().splitlines()[-1]}")
+        if process.must_end is not None:
+            self.audit.counts[f"{process.role}: {process.why}, and ended with {code}"] += 1
+            if code != process.must_end:
+                self.audit.wrong(
+                    f"{process.name} {process.why} and ended with {code}, not {process.must_end}"
+                )
+            if process.returns:
+                self._later(self._rng.uniform(1, 10), lambda: self._restart(process))
         else:
             self.audit.wrong(f"{process.name} stopped by itself with exit status {code}")
             self._later(5, lambda: self._restart(process))
@@ -423,10 +446,34 @@ class Run:
             self.killed[place] += 1
         self.faults["SIGKILL"] += 1
         self._note(process, "KILL", str(place))
+        self._put_down(process)
+        self._later(self._rng.uniform(1, 10), lambda: self._restart(process))
+
+    def _put_down(self, process: _Process) -> None:
         os.kill(process.pid, signal.SIGKILL)
         self._nursery.reap(process.pid)
         self._forget(process)
-        self._later(self._rng.uniform(1, 10), lambda: self._restart(process))
+
+    def _cut(self, process: _Process, *, returns: bool) -> None:
+        """The database ends its session, as a restart of PostgreSQL does. It goes on without."""
+        place = process.place()
+        if place is not None:
+            self.cut[place] += 1
+        self.faults["session cut"] += 1
+        self._note(process, "CUT", str(place))
+        self._admin.execute("select pg_terminate_backend(%s)", (process.backend,))
+        self._until_gone(process.backend)
+        process.must_end, process.why, process.returns = BROKEN, "lost its session", returns
+
+    def _overdue(self, process: _Process) -> None:
+        """It had to end by itself. If it is still there, that is a fault of the pipeline."""
+        if process not in self._live:
+            return
+        self.audit.wrong(f"{process.name} {process.why} and still runs five minutes later")
+        self._note(process, "PUT DOWN")
+        self._put_down(process)
+        if process.returns:
+            self._later(self._rng.uniform(1, 10), lambda: self._restart(process))
 
     def _stop(self, process: _Process) -> None:
         place = process.place()
@@ -463,17 +510,19 @@ class Run:
 
         def second() -> None:
             other = self._start("publish", "publisher-b")
-            other.doomed = True
+            other.must_end, other.why = LOCKED, "found the lock taken"
+            self._later(PATIENCE.total_seconds(), lambda: self._overdue(other))
+
+        def wake() -> None:
+            self._wake(process)
+            self._later(PATIENCE.total_seconds(), lambda: self._overdue(process))
 
         def cut() -> None:
-            process.doomed = True
-            self._note(process, "CUT")
-            self._admin.execute("select pg_terminate_backend(%s)", (process.backend,))
-            self._until_gone(process.backend)
+            self._cut(process, returns=False)
             self._start("publish", "publisher")
             delay = self._rng.choice([0, 0, 1, 40])
             steps = self._rng.randrange(60)
-            self._later(delay, lambda: self._after_steps(steps, lambda: self._wake(process)))
+            self._later(delay, lambda: self._after_steps(steps, wake))
 
         self._later(2, second)
         self._later(self._rng.uniform(15, 45), cut)
@@ -505,7 +554,7 @@ class Run:
 
     def _fault(self, process: _Process) -> bool:
         """Draw a fault for the process that is about to go on. True if there was one."""
-        if not self._faulting or process.doomed or process.at["at"] == "wrote":
+        if not self._faulting or process.must_end is not None or process.at["at"] == "wrote":
             return False
         place = process.place()
         if place is None:
@@ -533,7 +582,13 @@ class Run:
             self._recent[quarter] += 1
             self._freeze(process)
             return True
-        return False
+        # A publisher loses its session in `_take_over`, while it is held.
+        new = self.cut[place] == 0
+        if process.role != "publish" and rng.random() < (0.25 if new else 0.012):
+            self._recent[quarter] += 1
+            self._cut(process, returns=True)
+            self._later(PATIENCE.total_seconds(), lambda: self._overdue(process))
+        return False  # and it goes on
 
     def _doubled(self) -> bool:
         """True while a held publisher and its successor are both there."""
@@ -658,7 +713,7 @@ class Run:
             self._end()
         return Result(
             options, final, self.audit.violations, self.faults, self.seen, self.killed,
-            self.frozen, self.audit.counts, self._trace.hexdigest(), self.steps,
+            self.frozen, self.cut, self.audit.counts, self._trace.hexdigest(), self.steps,
             time.monotonic() - began,
         )  # fmt: skip
 
@@ -675,7 +730,8 @@ class Run:
             " 'loaded') or aside_at is not null"
         ).fetchone()
         return row is not None and row[0] == 0 and not any(
-            process.state in ("frozen", "blocked") for process in self._live
+            process.state in ("frozen", "blocked") or process.must_end is not None
+            for process in self._live
         )  # fmt: skip
 
     def _plan_outages(self) -> None:
@@ -689,7 +745,7 @@ class Run:
                 self.faults[f"outage of every {role} process"] += 1
                 self._away.add(role)
                 for process in [p for p in self._live if p.role == role]:
-                    if process.state in ("waiting", "asleep") and not process.doomed:
+                    if process.state in ("waiting", "asleep") and process.must_end is None:
                         self._kill(process)
                 self._later(length, lambda: self._away.discard(role))
 
