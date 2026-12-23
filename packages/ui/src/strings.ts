@@ -3,7 +3,7 @@
 // component. Copy for the plain P1 states is the plan's own (§4 "States"; design note Q7, frame 2).
 
 export const strings = {
-  countScope: "Reports that name only a country, state or region",
+  countScope: "Reports placed only in a country, state or region",
   headlines: {
     missingOutlet: "Outlet not reported",
     loadedCopies: "Among the headlines loaded so far",
@@ -59,9 +59,9 @@ export const strings = {
     interactive: "Interactive globe",
     instructions: "Use the arrow keys to move. Hold Shift to move farther. Press [ for a smaller area or ] for a larger area.",
     radius: "Reach of the ring",
-    mapHeadline: "Place tagged by GDELT",
+    mapHeadline: "Placed using GDELT data",
     tagExplanation: "The report may only mention this place.",
-    pinnedTagExplanation: "Placed here by GDELT. The report may only mention this place.",
+    pinnedTagExplanation: "Placed here using GDELT data. The report may only mention this place.",
     nearPlace: "Near {place}",
     farPlace: "{distance} km from {place}",
     explore: "Every light is a place in the news. Turn the globe.",
@@ -89,11 +89,11 @@ export const strings = {
     close: "Close",
     seeing: "What you see",
     light: "A light is a town or city in the news. The more reports, the brighter it is.",
-    area: "A tinted country or state has news that names no town.",
-    unlocated: "Around the world, {count} name no place at all.",
+    area: "A tinted country or state has news that can’t be placed more exactly.",
+    unlocated: "Around the world, {count} have no clear place.",
     counting: "What the numbers count",
     counted: "Reports that mention a town inside the ring. A report can mention a place without being about it.",
-    wider: "{count} more name only the country or region.",
+    wider: "{count} more placed only in the country or region.",
     older: "Older lights are drawn too. The numbers leave them out.",
     collected: "Collected by GDELT {range}.",
     where: "Where the ring is",

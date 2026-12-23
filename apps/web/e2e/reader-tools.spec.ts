@@ -70,7 +70,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   expect(scrollTop).toBeGreaterThan(0);
   await explore.click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
-  const pinned = page.getByRole("complementary",{name:"Place tagged by GDELT"})
+  const pinned = page.getByRole("complementary",{name:"Placed using GDELT data"})
     .getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pinned).toBeVisible();
   const destination = page.url();
@@ -133,7 +133,7 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
   const time = await replay.locator("time").getAttribute("datetime");
   await expect(leadTime).not.toHaveAttribute("datetime",time ?? "");
   await replay.click();
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
   expect(new URL(page.url()).searchParams.get("at")).toBe(time?.slice(0,13));
   await page.goBack();
   await expect(disclosure).toHaveAttribute("open","");
@@ -143,14 +143,14 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"})).toBeVisible();
   await page.getByRole("button",{name:"Share",exact:true}).click();
   const url = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
   expect(url.searchParams.get("edition")).toMatch(/^[a-f0-9]{32}$/);
   expect(url.searchParams.get("story")).toMatch(/^\d+\.\d+$/);
   await page.route("**/data/now.json",route => route.abort());
   await page.goto(url.href);
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("a newly selected city never inherits headlines from the previous location", async ({page}) => {
@@ -495,7 +495,7 @@ test("phone map pins keep their location note visible when the newspaper expands
   await page.setViewportSize({width:390,height:844});
   await page.goto("/?ll=20,30&z=5");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  const card = page.getByRole("complementary",{name:"Place tagged by GDELT"});
+  const card = page.getByRole("complementary",{name:"Placed using GDELT data"});
   await expect(card.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
   await page.getByRole("button",{name: "More news", exact: true}).click();
   await expect(page.locator('[data-detent="half"]')).toBeVisible();

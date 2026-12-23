@@ -157,7 +157,7 @@ for (const closeWith of ["button", "Escape"] as const) {
     if (!centered) expect(position).toBeGreaterThan(0);
 
     await show.tap();
-    const pin = page.getByRole("complementary", {name:"Place tagged by GDELT"});
+    const pin = page.getByRole("complementary", {name:"Placed using GDELT data"});
     const original = pin.getByRole("link", {name:title});
     await expect(pin.getByText("The report may only mention this place.")).toBeVisible();
     await expect(original).toHaveAttribute("href", href);

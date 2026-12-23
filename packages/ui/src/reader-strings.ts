@@ -20,5 +20,5 @@ export const readerStrings = {
   outsideDay:"This hour isn’t part of the day shown here.", previousHour:"Previous hour", nextHour:"Next hour",
   scriptOnly:"The title shows this script. Its language is unconfirmed.", unconfirmed:"Language not confirmed",
   mappedMentions:"Stories that mention this area", onMap:"Show on map", mentions:"mentions {place}", placeNear:"a place near {city}", placeAway:"a place {distance} km away", mt:"Machine translation", roughMt:"Rough machine translation",
-  searchBroader:"Look in reports that name only a country or region", inLanguages:"languages", nearCentre:"Near the centre", region:"Across the region",
+  searchBroader:"Look in reports placed only in a country or region", inLanguages:"languages", nearCentre:"Near the centre", region:"Across the region",
 } as const;

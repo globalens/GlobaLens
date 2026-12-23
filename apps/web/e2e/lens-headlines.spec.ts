@@ -76,13 +76,13 @@ test("settling shows linked city titles and leaves country titles behind their g
   expect(opened).toBe(false);
   await expect(title).toHaveCount(1);
   await expect(list.getByText("Synthetic country dispatch")).toHaveCount(0);
-  const countScope = list.getByText(/Reports that name only a country, state or region/);
+  const countScope = list.getByText(/Reports placed only in a country, state or region/);
   await expect(countScope).toContainText(/30 Nov 02:00, your time/);
   const readCount = reads.length;
   const sheet = await openAbout(page);
-  await expect(sheet.getByText("1 more name only the country or region.")).toBeVisible();
+  await expect(sheet.getByText("1 more placed only in the country or region.")).toBeVisible();
   // Every report here has a place, so no sentence counts those without one.
-  await expect(sheet.getByText(/name no place at all/)).toHaveCount(0);
+  await expect(sheet.getByText(/have no clear place/)).toHaveCount(0);
   const range = (await countScope.innerText()).split(/region, /)[1] ?? "missing";
   await expect(sheet.getByText("Collected by GDELT " + range)).toBeVisible();
   expect(reads).toHaveLength(readCount);
