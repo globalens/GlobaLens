@@ -24,6 +24,19 @@ type CitySelection = SpatialSelection & { kind: "city"; cap: LensCap; vectors:Fl
 type Selection = CitySelection | { kind: "area"; area: AreaCode };
 interface Group { locator: WindowTitles; selection: Selection; refs?: Ref[] }
 export interface LensPage { rows: RankedTitle[]; more: boolean }
+type Read = Pick<TitleShardRead, "received" | "read">;
+
+/** An object from the cache costs a step what its download would. So the same presses give the same
+ * rows: in a fresh tab, from a full cache and after Back. */
+class CachedRead implements Read {
+  received = 0;
+  readonly #bytes: Uint8Array;
+  constructor(bytes: Uint8Array) { this.#bytes = bytes; }
+  async read(remaining: number) {
+    this.received = Math.min(this.received + remaining, this.#bytes.length);
+    return this.received === this.#bytes.length ? this.#bytes : null;
+  }
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid title reference");
@@ -58,7 +71,7 @@ function refsFor(value: unknown, selection: Selection, kind: "unit" | "hour"): R
 
 export class LensQuery<T extends TitleEntry = TitleEntry> {
   readonly #groups: Group[] = [];
-  readonly #reads = new Map<string, TitleShardRead>();
+  readonly #reads = new Map<string, Read>();
   readonly #hits = new StoryGroups();
   readonly #base: string;
   readonly #cache: TitleCache | undefined;
@@ -73,6 +86,8 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   #cityCap: LensCap | null;
   #locality: Awaited<ReturnType<typeof localityForCap>>;
   #group = 0;
+  /** What is left of this step's allowance. A step that failed goes on with it. */
+  #remaining = TITLE_STEP_BYTES;
   #prepare: ((signal: AbortSignal) => Promise<void>) | null = null;
   #visible = 0;
   #busy = false;
@@ -122,10 +137,11 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   get loadedStories() { return this.#hits.size; }
   get leftOut() { return this.#hits.leftOut; }
 
-  #reader(ref: Ref): TitleShardRead {
+  #reader(kind: Selection["kind"], ref: Ref): Read {
     let reader = this.#reads.get(ref.key);
     if (!reader) {
-      reader = new TitleShardRead(new URL(ref.key, this.#base).href, ref.bytes, this.#fetch);
+      const cached = this.#cache?.get(kind, ref);
+      reader = cached ? new CachedRead(cached) : new TitleShardRead(new URL(ref.key, this.#base).href, ref.bytes, this.#fetch);
       this.#reads.set(ref.key, reader);
     }
     return reader;
@@ -170,36 +186,23 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
   }
 
   async #step(signal: AbortSignal): Promise<LensPage> {
-    let remaining = TITLE_STEP_BYTES;
     const target = this.#visible + 50;
-    const read = async (ref: Ref) => {
-      const r = this.#reader(ref);
-      const before = r.received;
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-      const data = await r.read(remaining, requestSignal);
-      remaining -= r.received - before;
-      signal.throwIfAborted();
-      return data;
-    };
     signal.throwIfAborted();
     if (this.#prepare) {
       await this.#prepare(signal);
       this.#prepare = null;
     }
     const limit = !this.#initialRead || this.#group < this.#sharedGroupCount ? this.#sharedGroupCount : this.#groups.length;
-    while (remaining > 0 && this.#group < limit && this.#hits.size < target) {
+    while (this.#remaining > 0 && this.#group < limit && this.#hits.size < target) {
       const group = this.#groups[this.#group] as Group;
       if (!group.refs) {
         if (group.locator.kind === "unit") {
           group.refs = refsFor(group.locator.index, group.selection, "unit");
         } else {
           const ref = reference(group.locator.ref, "index");
-          let bytes = this.#cache?.get("index", ref);
-          // The opening shows the same edition and ordering in a fresh tab and after Back.
-          // Warm objects still avoid the request. Their size counts toward the opening page.
           if (ref.bytes > TITLE_STEP_BYTES) throw new Error("Hourly title index exceeds the step budget");
-          if ((!bytes || !this.#initialRead) && ref.bytes > remaining) break;
-          if (bytes && !this.#initialRead) remaining -= bytes.length;
+          if (ref.bytes > this.#remaining) break;
+          let bytes = this.#cache?.get("index", ref);
           if (!bytes) {
             // Fetch decompresses JSON; the producer declares its decoded body length.
             const fetcher = this.#fetch;
@@ -207,12 +210,12 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
               credentials: "omit", redirect: "error",
               signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
             });
-            bytes = await boundedBody(response, remaining);
+            bytes = await boundedBody(response, this.#remaining);
             signal.throwIfAborted();
             if (bytes.length !== ref.bytes) throw new Error("Incorrect hourly title index length");
-            remaining -= bytes.length;
           }
           group.refs = refsFor(readJson(bytes), group.selection, "hour");
+          this.#remaining -= bytes.length;
           this.#cache?.remember("index", ref, bytes);
         }
       }
@@ -222,18 +225,19 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
       }
       // Return immediately usable rows whenever an eligible complete object fits this step.
       const kind = group.selection.kind;
-      const fit = group.refs.findIndex(ref => (this.#initialRead && this.#cache?.has(kind, ref)) || ref.bytes - this.#reader(ref).received <= remaining);
+      const fit = group.refs.findIndex(ref => ref.bytes - (this.#reads.get(ref.key)?.received ?? 0) <= this.#remaining);
       const i = Math.max(fit, 0);
       const ref = group.refs[i] as Ref;
-      const cached = this.#cache?.get(kind, ref);
-      if (cached && !this.#initialRead) {
-        if (cached.length > remaining) break;
-        remaining -= cached.length;
+      const reader = this.#reader(kind, ref), before = reader.received;
+      const bytes = await reader.read(this.#remaining, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+      signal.throwIfAborted();
+      const cost = reader.received - before;
+      if (!bytes) {
+        this.#remaining -= cost;
+        break;
       }
-      const bytes = cached ?? await read(ref);
-      if (!bytes) break;
-      // A complete but corrupt response can be fetched again on Retry. Only validated
-      // bytes enter the shared cache; partial reads remain private to this query.
+      // A complete but corrupt response can be fetched again on Retry, so it costs nothing. Only
+      // validated bytes enter the shared cache; partial reads remain private to this query.
       this.#reads.delete(ref.key);
       const selection = group.selection;
       if (selection.kind === "area") {
@@ -244,6 +248,7 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
         this.#add(decodeCityTitles(bytes, ref.rows), selection);
       }
       this.#cache?.remember(kind, ref, bytes);
+      this.#remaining -= cost;
       group.refs.splice(i, 1);
       if (!group.refs.length) this.#group++;
     }
@@ -254,8 +259,10 @@ export class LensQuery<T extends TitleEntry = TitleEntry> {
     }
     const ranked = this.#hits.ranked(this.#locality?.city, globalThis.navigator?.languages, this.#locality?.country, this.#locality?.names ?? this.#areaNames);
     const rows = ranked.slice(0, target);
+    this.#hits.keep(rows);
     this.#initialRead = true;
     this.#visible = rows.length;
+    this.#remaining = TITLE_STEP_BYTES;
     return { rows, more: this.#group < this.#groups.length || rows.length < ranked.length };
   }
 }

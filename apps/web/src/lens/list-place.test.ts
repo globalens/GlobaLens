@@ -2,7 +2,7 @@ import {expect, test} from "vitest";
 import {LIST_PLACE, without} from "../reader/world-history";
 import {areaOf, firstInView, savedPlace} from "./list-place";
 
-const place = {story:"2000000.17", top:-12, rows:50, view:"/", area:"20,30/900", drawer:"half"};
+const place = {story:"2000000.17", top:-12, pages:1, view:"/", area:"20,30/900", drawer:"half"};
 const here = areaOf("?ll=20,30&z=3&r=900");
 const state = {__NA:true, [LIST_PLACE]:place};
 
@@ -19,9 +19,14 @@ test("a place is forgotten when the area changes, but not when only the layout d
 });
 
 test("a damaged place is ignored", () => {
-  for (const wrong of [{story:"<b>1.2"},{top:"3"},{top:NaN},{rows:undefined},{drawer:"wide"},{area:undefined}]) {
+  for (const wrong of [{story:"<b>1.2"},{top:"3"},{top:NaN},{pages:undefined},{drawer:"wide"},{area:undefined}]) {
     expect(savedPlace({[LIST_PLACE]:{...place,...wrong}},"/",here),JSON.stringify(wrong)).toBeNull();
   }
+});
+
+test("the top of a longer list is a place too, without a headline", () => {
+  const top = {...place, story:"", top:0, pages:3};
+  expect(savedPlace({[LIST_PLACE]:top},"/",here)).toEqual(top);
 });
 
 test("a new entry keeps everything but the place", () => {

@@ -4,7 +4,8 @@ import { containsRow, type LensCap } from "@globalens/lens/cap";
 import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
-import {collectionRange,countCollectionRange,IN_YOUR_TIME,latestEdition} from "../reader/edition";
+import {collectionRange,countCollectionRange,latestEdition,zoneSuffix} from "../reader/edition";
+import {pageZone} from "../data/zone";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
@@ -18,7 +19,7 @@ import { LensQuery, type LensPage, type RankedTitle, type TitleEntry } from "./q
 import { areaGroups, type AreaCode } from "./areas";
 import { SpatialReader } from "./spatial-reader";
 import { TitleCache } from "./title-cache";
-import { useListPlace } from "./list-place";
+import { savedPages, useListPlace } from "./list-place";
 import { countNewer, useHeld, useReading } from "./hold-entries";
 import { finishRows, prepareRows } from "./row-motion";
 import styles from "./results.module.css";
@@ -43,6 +44,9 @@ interface Selection {
   query: LensQuery;
   abort: AbortController;
   busy: boolean;
+  /** How many pages have been read, and how many the reader had before. */
+  pages: number;
+  before: number;
 }
 
 function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
@@ -62,7 +66,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,goToPlace,webgl} = useGlobeStage();
   const topic = useTopic();
   const active = useRef<Selection | null>(null);
-  const [page, setPage] = useState<LensPage | null>(null);
+  const [page, setPage] = useState<LensPage & {pages: number} | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
     language == null || row.lang === language), [page, language]);
   const [status, setStatus] = useState<"busy" | "ready" | "error" | "limit">("busy");
@@ -73,11 +77,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const atRest = webgl === "ready" && !moving && !flying;
   useSettleMoment(list, area || topic || !atRest ? null : topicPage, answerStory);
   const displayed = useRef<RankedTitle[]>([]);
-  // The view that the rows on the page belong to. Another hour of it keeps them until it has its own.
-  const shownCap = useRef<LensCap | null>(null);
+  // The view and the data that the rows on the page belong to. Another hour of the same view keeps
+  // them until it has its own.
+  const shown = useRef<{cap: LensCap | null; entries: readonly T[]} | null>(null);
   const motion = useRef<{positions: Map<Element, number>; signal: AbortSignal; hold: boolean} | null>(null);
+  const older = useRef<HTMLButtonElement>(null);
+  const goOn = useRef<number | null>(null);
   useLayoutEffect(() => {
     displayed.current = display;
+    if (goOn.current !== null) {
+      const added = list.current?.children[goOn.current] ?? list.current?.lastElementChild;
+      added?.querySelector("a")?.focus({preventScroll:true});
+      goOn.current = null;
+    }
     if (motion.current) {
       finishRows(list.current, motion.current.positions, motion.current.signal, motion.current.hold);
       motion.current = null;
@@ -85,30 +97,39 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }, [display]);
 
   async function advance(selection: Selection) {
-    if (selection.busy || selection.abort.signal.aborted) return;
+    const {query, abort:{signal}} = selection;
+    if (selection.busy || signal.aborted) return;
     selection.busy = true;
     setStatus("busy");
+    const hold = shown.current?.cap === cap && displayed.current.length > 0;
+    async function show(next: LensPage) {
+      // An incomplete first batch has no current rows yet. Clear another view's rows as
+      // soon as that result arrives; keep motion only when there is a replacement ranking.
+      const positions = next.more && !next.rows.length ? null :
+        await prepareRows(list.current, displayed.current, next.rows, signal, hold);
+      if (signal.aborted) return;
+      motion.current = positions ? {positions, signal, hold} : null;
+      shown.current = {cap, entries};
+      // The last page takes the button away. The keyboard goes on at the first headline that came with it.
+      if (!next.more && older.current?.matches(":focus-visible")) goOn.current = displayed.current.length;
+      setPage({...next, pages:selection.pages});
+      if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:query.loadedStories});
+      setClock(Date.now());
+      setStatus("ready");
+    }
+    let next: LensPage | null = null;
     try {
-      const hold = shownCap.current === cap && displayed.current.length > 0;
-      let next = await selection.query.next(selection.abort.signal);
+      // A list the reader comes back to shows when it is as long as before, so nothing moves under them.
       // A replayed hour may need several reads before its first headline.
-      while (hold && next.more && !next.rows.length) next = await selection.query.next(selection.abort.signal);
-      if (!selection.abort.signal.aborted) {
-        const signal = selection.abort.signal;
-        // An incomplete first batch has no current rows yet. Clear another view's rows as
-        // soon as that result arrives; keep motion only when there is a replacement ranking.
-        const positions = next.more && !next.rows.length ? null :
-          await prepareRows(list.current, displayed.current, next.rows, signal, hold);
-        if (signal.aborted) return;
-        motion.current = positions ? {positions, signal, hold} : null;
-        shownCap.current = cap;
-        setPage(next);
-        if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
-        setClock(Date.now());
-        setStatus("ready");
-      }
+      do {
+        next = await query.next(signal);
+        selection.pages++;
+      } while (next.more && (selection.pages < selection.before || (hold && !next.rows.length)));
+      if (!signal.aborted) await show(next);
     } catch (error) {
-      if (!selection.abort.signal.aborted) {
+      // The pages that did come back are there to read.
+      if (!signal.aborted && next && !displayed.current.length) await show(next);
+      if (!signal.aborted) {
         if (topic && !area) { setPage(null); setTopicPage(null); }
         setStatus(error instanceof DayLimit ? "limit" : "error");
       }
@@ -118,11 +139,13 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }
 
   useEffect(() => {
-    if (topic && !area) { if (shownCap.current !== cap) setPage(null); setTopicPage(null); }
+    if (topic && !area) { if (shown.current?.cap !== cap) setPage(null); setTopicPage(null); }
     if (!cap || moving) return;
     const abort = new AbortController();
     try {
-      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, dayFetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false };
+      const selection = { query: new LensQuery(base, entries, cap, vectorsFor, dayFetch, area, language, cache, topic, spatial, sharedEntryCount), abort, busy: false,
+        // New data starts a new list, also for a reader who had asked for older headlines.
+        pages: 0, before: shown.current && shown.current.entries !== entries ? 1 : savedPages(place) };
       active.current = selection;
       void advance(selection);
     } catch {
@@ -135,8 +158,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     };
   }, [base, cap, entries, moving, vectorsFor, retry, area, language, cache, topic, spatial, sharedEntryCount]);
 
-  useListPlace(section, list, display, place, page?.more && status === "ready" && !moving
-    ? () => { if (active.current) void advance(active.current); } : null);
+  useListPlace(section, list, display, place, page?.pages ?? 1);
 
   const empty = !moving && status === "ready" && page?.rows.length === 0;
   const nearby = useMemo(() => {
@@ -190,7 +212,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
-              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
+              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock} timeZone={pageZone()}
               lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
               mentionLabel={!area && index === firstMention} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
@@ -226,7 +248,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       </button>}</div>}
       {!moving && status !== "error" && page?.more && (
         <div className={styles.actions}>
-          <button type="button" disabled={status === "busy"} onClick={() => {
+          {/* A disabled button would lose the keyboard. This one waits, because one page loads at a time. */}
+          <button ref={older} type="button" aria-disabled={status === "busy"} onClick={() => {
             if (active.current) void advance(active.current);
           }}>{copy.older}</button>
         </div>
@@ -278,7 +301,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
       </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
-          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(IN_YOUR_TIME, "")}<span className={styles.zone}>{IN_YOUR_TIME}</span> <span aria-hidden="true">×</span></button>}
+          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(zoneSuffix(), "")}<span className={styles.zone}>{zoneSuffix()}</span> <span aria-hidden="true">×</span></button>}
         {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}

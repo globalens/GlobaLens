@@ -10,7 +10,7 @@ function element(y: number) {
 }
 function setup(reduced: boolean) {
   vi.stubGlobal("document", {hidden:false});
-  vi.stubGlobal("Element", {prototype:{animate(){}}});
+  vi.stubGlobal("Element", class { animate() {} });
   vi.stubGlobal("matchMedia", () => ({matches:reduced}));
   const a = element(10), b = element(40), c = element(70), d = element(40);
   const list = Object.assign(element(10), {children:[a,b,c]});
@@ -44,6 +44,20 @@ test("reduced motion cuts immediately and an interrupted settle cannot animate m
   expect(await prepareRows(dom,[],[],controller.signal)).toBeNull();
   finishRows(dom,new Map(),controller.signal);
   expect(a.animate).not.toHaveBeenCalled();
+});
+
+test("rows below the shown ones fade in, and a shown row that grew shakes nothing", async () => {
+  const {a,b,c,list,dom} = setup(false);
+  const signal = new AbortController().signal;
+  const shown = [{hash:"a"},{hash:"b"},{hash:"c"}];
+  const before = await prepareRows(dom, shown, [...shown,{hash:"e"}], signal, true);
+  if (!before) throw new Error("missing layout");
+  const e = element(120);
+  b.y = 60; c.y = 90;
+  list.children = [a,b,c,e];
+  finishRows(dom, before, signal, true);
+  for (const old of [a,b,c]) expect(old.animate).not.toHaveBeenCalled();
+  expect(e.animate).toHaveBeenCalledWith([{opacity:0.6},{opacity:1}],expect.anything());
 });
 
 test("rows of another hour replace the old ones without a gap", async () => {

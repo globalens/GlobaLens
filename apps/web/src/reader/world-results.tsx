@@ -1,4 +1,5 @@
 import {EnglishLine,headlineLanguage,directionOf,langByIndex,interpolate,readerStrings as copy,strings,formatMoment,formatUtc} from "@globalens/ui";
+import {pageZone} from "../data/zone";
 import {useEffect,useRef,useState,type ReactNode,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {readableKm} from "../globe/geometry";
@@ -29,7 +30,7 @@ function WorldResult({row, focus, replay}: {
     <small><bdi>{row.outlet}</bdi></small>
     <button type="button" ref={focus} onClick={event => replay(row,event.currentTarget)}>
       {copy.locate} · <bdi>{destination}</bdi>
-      <time dateTime={new Date(hour).toISOString()} title={utc}>{formatMoment(hour)}<span className="visually-hidden"> · {utc}</span></time>
+      <time dateTime={new Date(hour).toISOString()} title={utc}>{formatMoment(hour,pageZone())}<span className="visually-hidden"> · {utc}</span></time>
     </button>
   </>;
 }

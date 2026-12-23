@@ -1,4 +1,5 @@
 import {formatClock,formatMoment,readerStrings as copy} from "@globalens/ui";
+import {pageZone,pageZoneName} from "../data/zone";
 
 export const HOUR = 3_600_000;
 export const storyCollectionHour = (iv:number) => Math.floor(iv / 4) * HOUR;
@@ -36,14 +37,14 @@ export function collectionRange(edition:Edition, latest:number, firstHour?:numbe
   return formatCollectionRange(start,end);
 }
 
-/** "9 Nov 23:00 to 10 Nov 15:45, your time". The second day is named only when it is another one,
+/** "9 Nov 23:00 to 10 Nov 15:45, your time" (", UTC" on a saved day). The second day is named only when it is another one,
  * and a single quarter-hour is one time. */
-export function formatCollectionRange(start:number, end:number, timeZone?:string) {
+export function formatCollectionRange(start:number, end:number, timeZone:string|undefined=pageZone()) {
   const from = formatMoment(start,timeZone);
   return (start === end ? from : copy.range.replace("{from}", from).replace("{to}", formatClock(end,start,timeZone)))
-    + IN_YOUR_TIME;
+    + zoneSuffix();
 }
-export const IN_YOUR_TIME = ", " + copy.yourTime;
+export const zoneSuffix = () => ", " + pageZoneName();
 
 /** Bounds of the shared entries used for counts. Their timestamps may have gaps. */
 export function countCollectionRange(entries: readonly {stamps: readonly string[]}[], shared = entries.length) {
