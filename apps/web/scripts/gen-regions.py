@@ -369,7 +369,7 @@ tây bắc, đông nam, tây nam
 # and Enter looks for headlines. They come from the words in headlines of 9 to 15 November 2026 that
 # rarely stand near the state (research).
 EVERYDAY = """
-jewish, diana, karen, zealand, bosnia, balkan, bale, lola, mara, herrera, vargas, cesar, césar
+jewish, judische, diana, karen, zealand, zelanda, marche, acre, môn, vašington, bosnia, balkan, bale, lola, mara, herrera, vargas, cesar, césar
 lori
 kaja, duarte, valverde, henao, soriano, soriana, rayan, sacha, isabela, bolivar, dorel, orhun
 saba, sava
@@ -392,13 +392,13 @@ quân năm
 во, од, гур, сила, пара, ваш, кювет, диана, мон, сум, шефа, кампания, мен, зала, боргу, туве
 кара
 юра, мета, бие, айти, мит, гаса, чин, нил, эдо, мара, лола
-μετά, μετα, μόνο, μονο, παρά, πάρα, παρα, μπει, βόλτα, βολτα, όρο, σερ, μον, μέτα
-الداخلية, أين, أن, إن, ان, أنه, إنه, كاف, الاستقلال, الجزيرة, لولا, ريان, صباح, إليه, امور, أمور
+μπαλκάν, μετά, μετα, μόνο, μονο, παρά, πάρα, παρα, μπει, βόλτα, βολτα, όρο, σερ, μον, μέτα
+الداخلية, أين, اين, تو, أن, إن, ان, أنه, إنه, كاف, الاستقلال, الجزيرة, لولا, ريان, صباح, إليه, امور, أمور
 أمازون, ملاكي, لاند, عمران, شأن, أوهام, جرس, العصابة, البحر الأحمر, نوبل
 اور, والے, سامنے, کپ, فوج, دو, این, آن, وار, شیر, آزاد, اقوام, آور, بالی
 א, שר, טוב, טובה, רון, בנו, אסון, פרק, היו, עתיק, ים סוף
 मिला, वार, पारा, मी, सारे, लारा, मेटा, আইন, মন, ها
-独立, 獨立, 内地, 內地, 海岸, 大湾, 大灣, 亚马逊, 亞馬遜, 峡谷, 山谷, 河口, 大西洋, 赤道, 紅海
+中南, 独立, 獨立, 内地, 內地, 海岸, 大湾, 大灣, 亚马逊, 亞馬遜, 峡谷, 山谷, 河口, 大西洋, 赤道, 紅海
 红海, 尼罗, 尼羅
 メタ, モノ, チョコ, イモ, カレン, ローラ, ララ, ランド, メイン, ガール, サバ, アン, マラ, ミラ
 두, 주, 경기, 우리, 보니, 오른, 메타, 상가, 판도, 홍해, 마라, 불구
@@ -453,6 +453,10 @@ MEANT = {
     "Zabul": ("Zabul", "Afghanistan"),
     "پنجاب": ("Punjab", "Pakistan"),
 }
+
+# A spelling of a region that is also a town's own name, and people mean the town: the capital of
+# Espírito Santo, not the Portuguese for Victoria in Australia.
+TOWNS_FIRST = {"Vitória"}
 
 # Areas that people search for and that no list of states has. Each is a group of states, so its
 # ring is computed like any other. Where the group is in two countries, or in dispute, the name
@@ -1206,7 +1210,7 @@ if unused := {fold(word) for word in WORDS} - names:
     raise SystemExit(f"no region has the name {sorted(unused)}")
 if unused := set(BY_HAND) - {row["name"] for row in rows}:
     raise SystemExit(f"no region has the name {sorted(unused)}")
-taken = {fold(name) for name in [*index["name"], *index["countries"]]} | names
+taken = {fold(name) for name in [*index["name"], *index["countries"], *TOWNS_FIRST]} | names
 countries = sorted({row["country"] for row in rows if row["country"]})
 at = {(row["name"], row["country"]): i for i, row in enumerate(rows)}
 write(
