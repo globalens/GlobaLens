@@ -162,6 +162,7 @@ export const strings = {
     savedHelp: "It shows the news as it was, and does not update.",
     savedGone: "This saved view is no longer available.",
     savedGoneHelp: "Links to a view last about a day.",
+    savedMoved: "The view that this link saved is gone. This is the same place in the day we have.",
     savedFailed: "Couldn’t load this saved view.",
     seeLatest: "See the latest",
   },

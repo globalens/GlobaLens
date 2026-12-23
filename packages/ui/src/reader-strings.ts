@@ -18,7 +18,7 @@ export const readerStrings = {
   worldEmpty:"Found no headlines with “{topic}” on this day’s map.", worldEmptyYet:"The newest headlines on this day’s map have no “{topic}”. The older ones were not searched.", worldError:"Worldwide search could not load.",
   locate:"Show on the map", nearbyReplay:"near", moreCopy:"1 other copy", moreCopies:"{count} other copies",
   openingSearch:"Opening search…", checkingNames:"Checking place names…",
-  share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.", shareLasts:"It works for about a day.",
+  share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.", shareLasts:"It works for about a day.", shareLastsDay:"It works while this day is online.",
   shareCopied:"Link copied", copy:"Copy link", link:"View link", replay:"Play the day", pause:"Pause replay", pauseShort:"Pause",
   reportsPerHour:"Reports per hour, whole world", selectedHour:"in this hour",
   replayHour:"Show the news up to", duration:"How much time to show", latest:"Latest", day:"Full day",

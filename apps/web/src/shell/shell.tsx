@@ -16,7 +16,7 @@ const Headlines = lazy(() => import("../lens/results").then(({ LensResults }) =>
 })));
 import { useGlobeStage, type Detent } from "../globe/provider";
 import { SAVED_DAY } from "../data/hosts";
-import { openLatest } from "../reader/latest";
+import { openLatest, openSavedDay } from "../reader/latest";
 import { Attribution } from "./attribution";
 import { PageLinks } from "./pages";
 import paper from "./paper.module.css";
@@ -52,7 +52,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, naming, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, naming, language, shared, sharedRadiusKm, peeking, navigationRevision } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const gripStart = useRef<{x:number; y:number} | null>(null);
   const wasSwipe = useRef(false);
@@ -156,7 +156,15 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   // A link's index can outlive the headlines it points to. Without them there is nothing to show. A preview
   // that is out of reads for the day has not lost them, and its own notice below says when they are back.
   const emptied = data.phase === "ready" && !!data.now.frozen && coverage.failed && !coverage.atLimit && !windowData;
-  const blocks = panelBlocks({
+  // On a saved day such a link opens the same view in the day that is here, and one sentence says so.
+  const lost = SAVED_DAY !== null && (data.phase === "failed" ? data.saved === "gone" : emptied && coverage.gone);
+  const [moved, setMoved] = useState<number | null>(null);
+  useEffect(() => {
+    if (!lost || SAVED_DAY === null) return;
+    openSavedDay(SAVED_DAY);
+    setMoved(navigationRevision + 1);
+  }, [lost]);
+  const blocks = lost ? [] : panelBlocks({
     data: emptied ? { phase: "failed", lastGood: null, saved: coverage.gone ? "gone" : "unreachable" } : data,
     nowMs: now,
     webgl: webgl === "unavailable" ? "unavailable" : webgl === "pending" ? "unknown" : "available",
@@ -244,6 +252,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
         }
       >
         <StateBlocks blocks={panelStatus} onRetry={emptied ? coverage.retry : retry} onLatest={SAVED_DAY === null ? seeLatest : undefined} />
+        {moved === navigationRevision && <p className={styles.state} role="status">{strings.states.savedMoved}</p>}
         {shared && staticLens &&
           <p className={styles.state}>{strings.globe.staticLens.replace("{radius}", readableKm(staticRadiusKm))}</p>}
         {!populatedPeek && coverage.failed && !emptied && <CoverageWarning cached={!!windowData} atLimit={coverage.atLimit} onRetry={coverage.retry} />}
