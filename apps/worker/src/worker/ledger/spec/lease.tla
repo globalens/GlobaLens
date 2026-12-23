@@ -342,17 +342,22 @@ SetAside(p, i) ==
   /\ WatchPass(p, TRUE)
   /\ UNCHANGED <<top, epoch, standby, former, issued, pointer, repaired, worker, staleToken>>
 
+(* now.json is already the one that this pass wrote.                       *)
+IsMine(p) == pointer.epoch = publisher[p].epoch /\ pointer.seq = publisher[p].seq
+
 (* Before it writes now.json, a pass reads it and asks its own database    *)
 (* whether it is still the newest.                                         *)
 IsBehind(p) ==
   \/ PassCheck /\ publisher[p].seq # (IF Old(p) THEN former ELSE top)
-  \/ pointer.seq >= publisher[p].seq
+  \/ pointer.seq >= publisher[p].seq /\ ~IsMine(p)
   \/ EpochCheck /\ pointer.epoch > publisher[p].epoch
 
 CheckPointer(p) ==
   /\ publisher[p].at = "read"
   /\ ~IsBehind(p)
-  /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "checked", !.seen = pointer])
+  /\ PublisherGoes(p, IF IsMine(p)
+                         THEN [publisher[p] EXCEPT !.at = "exposed", !.shows = {}]
+                         ELSE [publisher[p] EXCEPT !.at = "checked", !.seen = pointer])
   /\ UNCHANGED <<rows, top, epoch, standby, former, issued, pointer, repaired, worker,
                  trouble, staleToken, staleEpoch, overtaken>>
 
@@ -373,6 +378,17 @@ PutPointer(p) ==
             /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.seen = NoPointer])
   /\ UNCHANGED <<rows, top, epoch, standby, former, issued, worker,
                  trouble, staleToken, staleEpoch, overtaken>>
+
+(* now.json is replaced, but the answer gets lost, so the pass looks again *)
+(* and finds its own.                                                      *)
+AnswerIsLost(p) ==
+  /\ publisher[p].at = "checked"
+  /\ PointerCheck => pointer = publisher[p].seen
+  /\ Spend(1)
+  /\ Expose(p)
+  /\ PublisherGoes(p, [publisher[p] EXCEPT !.at = "read", !.seen = NoPointer])
+  /\ UNCHANGED <<rows, top, epoch, standby, former, issued, worker,
+                 staleToken, staleEpoch, overtaken>>
 
 MayPublish(p) ==
   /\ PassMayWrite(p)
@@ -421,6 +437,7 @@ PublisherStep(p) ==
   \/ \E i \in Intervals : SetAside(p, i)
   \/ CheckPointer(p)
   \/ PutPointer(p)
+  \/ AnswerIsLost(p)
   \/ Publish(p)
   \/ PassIsRefused(p)
   \/ StartOnPromoted(p)

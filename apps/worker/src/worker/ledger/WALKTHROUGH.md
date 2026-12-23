@@ -625,8 +625,9 @@ action that is not here, when a function named here is gone, and when `fence.py`
 | `TakeNumber` | `publish.take_seq` | A pass begins |
 | `ReadLedger` | `publish.ready`, `publish.published` | It reads what its `now.json` will show: the files that are ready, and all that are published by now |
 | `SetAside` | `publish.set_aside` | It finds damaged lake files and marks the row |
-| `CheckPointer` | `publish.is_newest`, `publish._expose` | It reads `now.json`, and asks whether it is still the newest |
+| `CheckPointer` | `publish.is_newest`, `publish._expose` | It reads `now.json`, and asks whether it is still the newest. If it finds the one it wrote itself, it goes on to the commit |
 | `PutPointer` | `publish._expose` | `now.json` is replaced, if it is still the one that was read |
+| `AnswerIsLost` | `publish._expose` | `now.json` is replaced, but the store's answer is lost, so the pass reads it again |
 | `Publish` | `publish.commit` | All files of the pass become `published`, or none |
 | `PassIsRefused` | `publish.run_pass` | The pass is no longer the newest, or a row has changed, so it stops |
 | `PublisherDies` | none: the process ends | Its number is burned |
