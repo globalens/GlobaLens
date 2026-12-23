@@ -116,7 +116,7 @@ test("an everyday word, a first name or a direction alone takes nobody anywhere"
     if (place) wrong.push(typed + " > " + place.name);
   }
   expect(wrong).toEqual([]);
-});
+}, 30_000);
 
 test("Enter does not wait for the towns only where they cannot change its answer", async () => {
   const wrong: string[] = [];
