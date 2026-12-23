@@ -296,7 +296,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     <div className={styles.results} aria-busy={moving || status === "busy"}>
       {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
         <EnglishLinesNote className={styles.english} />}
-      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{worldRows.length ? readerStrings.topicScopeRing : readerStrings.topicScope}</p>}
+      {/* At its end the ring has listed all it has, and what the world adds is not on the map. */}
+      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{listed ? readerStrings.topicScopeRing : readerStrings.topicScope}</p>}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (

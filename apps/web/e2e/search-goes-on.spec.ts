@@ -120,7 +120,7 @@ test("when the world has nothing more, nothing is added", async ({page}) => {
   await expect(world(page)).toHaveCount(0);
   await expect(heading(page)).toHaveCount(0);
   await expect(list(page).getByText("Searching worldwide…")).toHaveCount(0);
-  await expect(list(page).getByText("The map shows only the headlines listed here.")).toBeAttached();
+  await expect(list(page).getByText("The map shows only the headlines from this area.")).toBeAttached();
 });
 
 test("a chosen hour and language say what the world's headlines are", async ({page}) => {
@@ -162,6 +162,8 @@ test("a worldwide search that fails under the ring's list says so once and can b
   await page.goto(HOME);
   await expect(ring(page)).toHaveCount(1);
   await expect(list(page).getByRole("status")).toHaveText("Worldwide search could not load.");
+  // The sentence about the map is of the ring alone, so it does not change when the world arrives.
+  await expect(list(page).getByText("The map shows only the headlines from this area.")).toBeAttached();
   await expect(broader(page)).toBeAttached();
   files.broken = false;
   await list(page).getByRole("button", {name:"Search worldwide"}).press("Enter");

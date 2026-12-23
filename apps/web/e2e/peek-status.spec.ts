@@ -161,7 +161,7 @@ test("a restored archive fits its masthead and first headline in the phone peek"
   const original = drawer.getByRole("link", {name: "Synthetic city dispatch"});
   await expect(clock.getByText(/^Paused/)).toBeVisible();
   await expect(drawer.getByRole("heading", {name: "Fixture region, Fixture country"})).toBeVisible();
-  await expect(drawer.getByText("The map shows only the headlines listed here.")).toBeAttached();
+  await expect(drawer.getByText("The map shows only the headlines from this area.")).toBeAttached();
   await expect(original).toBeAttached();
   await page.evaluate(() => document.fonts.ready);
 
