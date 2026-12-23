@@ -113,6 +113,8 @@ test("words that nothing here has bring the whole world's headlines, said once, 
 test("words that the whole day lacks say so and offer another word", async ({ page }) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
   await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” in this day’s news.");
+  // The whole day was searched, so nothing older can be left.
+  await expect(list(page).getByRole("button", { name: "Show more headlines" })).toHaveCount(0);
   await expect(list(page).getByRole("button", { name: /^Show all news/ })).toBeAttached();
   await list(page).getByRole("button", { name: "Try another word" }).press("Enter");
   const field = page.getByRole("searchbox");
@@ -120,6 +122,11 @@ test("words that the whole day lacks say so and offer another word", async ({ pa
   // The old words are selected, so the first letter replaces them.
   await page.keyboard.type("war");
   await expect(field).toHaveValue("war");
+});
+
+test("with a language chosen, the page says that the worldwide headlines are in all of them", async ({ page }) => {
+  await page.goto("/?ll=-35,140&q=dispatch&lang=en");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here, so these come from the whole world. They are in all languages.");
 });
 
 test("a misspelled place without headlines is offered again on the empty page", async ({ page }) => {
@@ -159,6 +166,8 @@ test("turning the globe over an empty sea says the sentence once", async ({ page
   const world = list(page).getByRole("list", { name: "Worldwide headlines" });
   await expect(world).toBeVisible();
   const said = await heard(page);
+  let asked = 0;
+  page.on("request", request => { if (request.url().includes("/reader-search/")) asked++; });
   const globe = page.getByRole("region", { name: "Interactive globe" });
   await globe.focus();
   for (let i = 0; i < 3; i++) {
@@ -169,6 +178,8 @@ test("turning the globe over an empty sea says the sentence once", async ({ page
   await page.waitForTimeout(500);
   await expect(world).toBeVisible();
   expect((await said()).length).toBeLessThanOrEqual(1);
+  // The answer for the world is remembered.
+  expect(asked).toBe(0);
 });
 
 test("the map headline of a worldwide result takes the keyboard", async ({ page, isMobile }) => {

@@ -88,6 +88,21 @@ test("an English line is found and stays with its report", async () => {
   expect((await searchWorld(found,"market")).hits[0]?.gloss).toEqual({text:"A synthetic market",source:"mt",model:"fixture",rough:true});
 });
 
+test("a slow line gets its answer, and the files of one page are asked for together", async () => {
+  const many = Array.from({length:8},(_,i) => row(`Synthetic market ${i}`,kyiv,report(40 - i)));
+  const {found,fetcher,files} = index(many,{market:[0,1,2,3,4,5,6,7]});
+  let waiting = 0, most = 0;
+  fetcher.mockImplementation(async (url,init) => {
+    most = Math.max(most,++waiting);
+    await new Promise(resolve => setTimeout(resolve,30));
+    waiting--;
+    init?.signal?.throwIfAborted();
+    return new Response(JSON.stringify(files[(url as URL).href.slice(root.length)]));
+  });
+  expect((await searchWorld(found,"market")).hits).toHaveLength(8);
+  expect(most).toBe(4);
+});
+
 test("a file that failed is asked for again", async () => {
   const {found,fetcher} = index();
   fetcher.mockRejectedValueOnce(new TypeError("offline"));
