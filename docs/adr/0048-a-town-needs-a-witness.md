@@ -27,12 +27,12 @@ Of the 300 headlines, 74 were in the wrong state and 205 in the right one. We co
 | Option | Wrong ones dealt with, of 74 | Right ones lost, of 205 | What decides it |
 |---|---|---|---|
 | Leave it | 0 | 0 | One headline in six stays visibly wrong |
-| Only towns in the country that the outlet usually writes about | 34 | 54 | Loses the foreign news that a world map is for |
+| Only towns in the country that the outlet usually writes about | 36 | 57 | Loses the foreign news that a world map is for |
 | The biggest town of that name | 2 | 3 | Size says little about which town is meant |
 | Only towns that the headline or the link names | 62 | 154 | Keeps a fifth of the map |
 | Only towns in the first 500 characters | 37 | 48 | Loses more right headlines than wrong ones |
-| A checked list of misread names | 9 | 0 | Safe, but does little |
-| The list, a witness, and only the first 500 characters | 51 | 55 | 87% right, but a quarter of the right headlines leave. The answer if we ever want fewer and surer headlines |
+| A checked list of misread names | 12 | 0 | Safe, but does little |
+| The list, a witness, and only the first 500 characters | 49 | 49 | 87% right, but a quarter of the right headlines leave. The answer if we ever want fewer and surer headlines |
 | **The list, and one witness for the town** | **21** | **3** | People have to keep the list |
 | A language model that reads each record | – | – | Costs money for every report, and can answer differently the next time |
 | A bigger list of towns, such as GeoNames | – | – | A new dataset (CC BY 4.0). It knows Cambridge in Maryland, but would touch about 170 reports a day |
@@ -87,7 +87,7 @@ A summit in Shenzhen filled that day, and GDELT draws Shenzhen in the wrong spot
 
 ## Consequences
 
-- Fewer headlines, and surer ones. We leave a headline out instead of showing it under a country, because the country is often what is wrong: in our labels that was right 9 times and wrong 13 times.
+- Fewer headlines, and surer ones. We leave a headline out instead of showing it under its country, because the country is often what is wrong. Of the labelled headlines that left for want of a witness, GDELT's country was right for 34 and wrong for 81. In the clean test alone it was closer: right for 17 and wrong for 21.
 - The bar of 85% is still missed, so the page must go on saying that a report may only mention the place.
 - Late mentions are the next thing to look at. After the rule, towns in the first 500 characters are in the right state in 92% of cases on the second day [86, 98], and later ones in 38% [20, 58]. The list could show the early ones first, and no headline would have to leave.
 - A place suffers when faraway outlets name it late and name nothing else there. On 10 November, 73 of the 768 headlines in the Gaza Strip lost their place. We read all of them: two were news from Gaza.
