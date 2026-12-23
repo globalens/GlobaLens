@@ -148,6 +148,9 @@ export class StoryGroups {
 
   get size() { return this.#groups.size; }
 
+  /** Whether this report was added, by itself or as a copy. */
+  has({iv, key}: Pick<CityTitle, "iv" | "key">) { return this.#identities.has(iv + "/" + key); }
+
   /** These rows are on the page now. Each keeps its title and its place there, and later ones go below. */
   keep(rows: readonly RankedTitle[]) {
     for (const {hash} of rows) this.#kept.add(hash);
