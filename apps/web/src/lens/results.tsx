@@ -4,7 +4,8 @@ import { containsRow, type LensCap } from "@globalens/lens/cap";
 import { EnglishLinesNote, headlineLanguage, interpolate, isKnownForeign, langByIndex, ListRow, strings, readerStrings } from "@globalens/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
-import {collectionRange,countCollectionRange,IN_YOUR_TIME,latestEdition} from "../reader/edition";
+import {collectionRange,countCollectionRange,latestEdition,zoneSuffix} from "../reader/edition";
+import {pageZone} from "../data/zone";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { searchWorldwide, selectTopic, useTopic } from "../reader/use-topic";
@@ -211,7 +212,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
-              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock}
+              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock} timeZone={pageZone()}
               lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
               mentionLabel={!area && index === firstMention} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
@@ -300,7 +301,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
       </button>}</div>
       {(topic || replaying) && <div className={styles.filters}>
         {replaying && <button type="button" className={styles.topic} onClick={() => coverage.selectEdition(latestEdition)}
-          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(IN_YOUR_TIME, "")}<span className={styles.zone}>{IN_YOUR_TIME}</span> <span aria-hidden="true">×</span></button>}
+          aria-label={readerStrings.replayFilter + " · " + rangeLabel + ". " + readerStrings.resetReplay}>{readerStrings.replayFilter} · {rangeLabel.replace(zoneSuffix(), "")}<span className={styles.zone}>{zoneSuffix()}</span> <span aria-hidden="true">×</span></button>}
         {topic && <button type="button" className={styles.topic} onClick={() => selectTopic("")} aria-label={readerStrings.clearTopic}>
           {readerStrings.topic} · <bdi>{topic}</bdi> ×
         </button>}
