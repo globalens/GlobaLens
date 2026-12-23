@@ -11,6 +11,25 @@ async function serveDenseWindow(page: Page) {
     route.continue({url:new URL("dense-window/now.json", route.request().url()).href}));
 }
 
+type Held = Window & {__deadline?: () => void};
+
+/** The page gives its worker three seconds. A slow machine can use them up before the worker answers or
+ * the test acts, so here that time is over when the test says so. Set the clock first: it brings its own timers. */
+async function holdDeadline(page: Page) {
+  await page.addInitScript(() => {
+    const set = window.setTimeout;
+    window.setTimeout = ((run: () => void, delay?: number, ...rest: unknown[]) => {
+      if (delay !== 3000) return set(run, delay, ...rest);
+      (window as Held).__deadline = run;
+      return set(run, 2 ** 31 - 1);
+    }) as typeof window.setTimeout;
+  });
+  return {
+    held: () => page.evaluate(() => "__deadline" in window),
+    pass: () => page.evaluate(() => (window as Held).__deadline?.()),
+  };
+}
+
 /** Turn the globe under sixfold CPU throttling; every changed camera sample must be timed. */
 async function throttledTurns(page: Page, globe: Locator, perf: Locator) {
   const cdp = await page.context().newCDPSession(page);
@@ -78,11 +97,14 @@ test("the ring counts the selected reports and times actual camera turns", async
 });
 
 test("a window past the worker threshold prepares its outlets in the meter worker", async ({page}) => {
+  test.slow(); // On GitHub this already takes half of the usual 30 seconds.
   await serveDenseWindow(page);
+  const deadline = await holdDeadline(page);
   await page.goto("/?ll=20,30&r=150");
   const meter = page.getByRole("region", {name:"News inside the ring"});
   const readout = page.locator("[data-lens-readout]");
   await expect(readout).toHaveAttribute("data-prepared", "worker");
+  expect(await deadline.held()).toBe(true);
   await expect(meter).toContainText(/\d reports/);
   await expect(meter).toContainText(/\d outlets/);
   await expect(meter).toContainText("6 languages");
@@ -107,6 +129,7 @@ test("a meter worker that never answers falls back at the deadline without timin
     };
   });
   await serveDenseWindow(page);
+  const deadline = await holdDeadline(page);
   await page.goto("/?ll=20,30&r=150");
   const meter = page.getByRole("region", {name:"News inside the ring"});
   const readout = page.locator("[data-lens-readout]");
@@ -115,9 +138,14 @@ test("a meter worker that never answers falls back at the deadline without timin
   await globe.press("Shift+P");
   const perf = page.getByRole("region", {name:"Speed of the numbers"});
   await expect(perf).toBeVisible();
+  const centre = page.getByLabel("Middle of the ring");
+  await expect(centre).toHaveText("20.00° N 30.00° E");
+  await expect.poll(deadline.held).toBe(true);
   // This turn waits for preparation, so it must not enter the timing.
   await globe.press("Shift+ArrowRight");
-  await expect(readout).toHaveAttribute("data-prepared", "fallback", {timeout:10_000});
+  await expect(centre).not.toHaveText("20.00° N 30.00° E");
+  await deadline.pass();
+  await expect(readout).toHaveAttribute("data-prepared", "fallback");
   await expect(meter).toContainText(/\d report/);
   await expect(perf).toHaveAttribute("data-samples", "0");
   for (let i = 0; i < 4; i++) {
