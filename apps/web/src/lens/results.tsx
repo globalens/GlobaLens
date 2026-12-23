@@ -89,7 +89,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null, onEverything}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null;
     /** Whether every headline of the whole day with the words is listed. */ onEverything?: (everything: boolean) => void}) {
-  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,replayListed,goToPlace,webgl,coverage,picked,returnedTo,clearReturn} = useGlobeStage();
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,showListed,goToPlace,webgl,coverage,picked,returnedTo,clearReturn} = useGlobeStage();
   const topic = useTopic();
   // The index holds the whole day. Another hour is read from its own titles.
   const {at, span} = coverage.windowData?.selection ?? coverage.selection;
@@ -295,12 +295,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }, [display, entries, vectorsFor, cap, area]);
 
   /** What "Show on map" does. A topic's list reaches back over the whole day, and a phone holds only
-   * part of its hours: a headline from another one opens with that hour. */
+   * part of its hours: a headline from another one has its place from the day's index. */
   function mapButton(row: RankedTitle) {
     if (area || webgl !== "ready") return undefined;
-    if (!topic || findStoryPoint(entries, row)) return (button: HTMLButtonElement) => showStoryOnMap(row, button);
-    const {iv, key, place} = row;
-    return place && (() => replayListed({iv, key, place}));
+    if (!topic || row.place || findStoryPoint(entries, row)) return (button: HTMLButtonElement) => showStoryOnMap(row, button);
+    return undefined;
   }
 
   // Said once. It is as true of a later story that names the place itself.
@@ -388,7 +387,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
             lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={reportedAt(row)} collected={isCollected(row)} now={clock} timeZone={pageZone()}
             place={!city ? row.area : city.km <= NEARBY_KM ? city.name : city.km <= NEAR_KM ? readerStrings.placeNear.replace("{city}", city.name) : undefined}
             readerLanguages={spoken} copies={worldCopies(group)} onCopiesOpen={onCopiesOpen}
-            onMap={place && (() => replayListed({iv:row.iv, key:row.key, place}))} />;
+            onMap={place && (() => showListed({...row, place}))} />;
         })}
       </ul>}
     </div>

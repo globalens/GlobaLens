@@ -1,15 +1,18 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import type { TitleEntry } from "../lens/query";
-import type { CoverageEntry } from "./coverage";
-import type { Coordinates } from "./news-point";
+import { vectorsFor, type CoverageEntry } from "./coverage";
+import { coordinatesAt, type Coordinates } from "./news-point";
 
 export type StoryId = Pick<CityTitle, "iv" | "key">;
 /** A row of the list, with its place if the day's index told it. */
-export type ListedStory = StoryId & {place?: Coordinates};
-/** A listed headline whose hour is not loaded. Its place is known, and the hour can be opened. */
-export type UnloadedStory = StoryId & {place: Coordinates};
+export type ListedStory = CityTitle & {place?: Coordinates};
+/** A listed headline that needs no loaded hour: its place and its words are known. */
+export type UnloadedStory = CityTitle & {place: Coordinates};
 export type StoryPoint = {entry: CoverageEntry; row: number};
-export const storyId = ({entry, row}: StoryPoint): StoryId => ({iv:entry.data.points.iv[row] as number, key:entry.data.points.key[row] as number});
+export type Light = StoryPoint | UnloadedStory;
+export const storyId = (light: Light): StoryId => "place" in light ? {iv:light.iv, key:light.key}
+  : {iv:light.entry.data.points.iv[light.row] as number, key:light.entry.data.points.key[light.row] as number};
+export const lightPlace = (light: Light): Coordinates => "place" in light ? light.place : coordinatesAt(vectorsFor(light.entry), light.row);
 
 export function findStoryPoint<T extends TitleEntry>(entries: readonly T[], id: StoryId): {entry: T; row: number} | null {
   for (const entry of entries) {

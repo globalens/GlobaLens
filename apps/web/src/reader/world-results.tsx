@@ -72,7 +72,7 @@ export function WorldResults({root,query,input,position,done}:{
     const dialog = button.closest("dialog");
     const open = [...(dialog?.querySelectorAll("details[open][data-world-group]") ?? [])]
       .map(details => details.getAttribute("data-world-group") ?? "");
-    goToPlace(place.longitude,place.latitude,{story:{iv:row.iv,key:row.key},
+    goToPlace(place.longitude,place.latitude,{story:{...row,place},topic:query,
       source:{query:input,story:story(row),edition,top:dialog?.scrollTop ?? 0,open}});
     done();
   }

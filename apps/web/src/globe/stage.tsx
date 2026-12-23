@@ -23,7 +23,7 @@ import styles from "./stage.module.css";
 import {countCollectionRange, latestEdition, readEdition} from "../reader/edition";
 import {frozenView} from "../reader/share";
 import {useTopic} from "../reader/use-topic";
-import type { StoryPoint } from "./story-point";
+import { storyId, type Light } from "./story-point";
 const MapStory = lazy(() => import("./map-story").then(module => ({default:module.MapStory})));
 
 const noEntries = [] as const;
@@ -31,7 +31,7 @@ const noEntries = [] as const;
 const CLOSE_KM = 1800;
 
 export function GlobeStage() {
-  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, pinFromList, returnToNewspaper, replayListed, stepToLight } = useGlobeStage();
+  const { topicPage, areaCodes, moving, flying, setFlying, settled, shared, reading, setWebglContainer, webglContainer, setWebGL, webgl, onCamera: publishCamera, setMapMode, mapMode, coverage, setAreaCodes, setPlace, language, opening, attachMap, setPickedStory, requestedStory, clearStoryRequest, newspaperPinOpen, pinFromList, returnToNewspaper, stepToLight } = useGlobeStage();
   // Only the map HUD and its credits need the camera during a drag. The Lens consumes
   // movement transitions and settled views, so its rows stay in place throughout the turn.
   const instrument = useRef<InstrumentHandle>(null);
@@ -81,7 +81,7 @@ export function GlobeStage() {
   const areaReports = useMemo(() => !windowData || topic ? null :
     areaGroups(windowData.entries, areaCodes, language, windowData.sharedEntryCount)
       .reduce((sum, group) => sum + group.count, 0), [windowData, areaCodes, language, topic]);
-  useEffect(() => { runtime?.setTopicRows(topicRows); }, [runtime, topicRows]);
+  useEffect(() => { runtime?.setTopicRows(topicRows, topic); }, [runtime, topicRows, topic]);
   useEffect(() => {
     if (!requestedStory || !runtime || webgl !== "ready" || !windowData) return;
     // History listeners can run in different React commits. Keep the request until the
@@ -93,12 +93,12 @@ export function GlobeStage() {
     if (runtime.showStory(requestedStory.id, requestedStory.keepCamera)) clearStoryRequest();
   },[runtime,webgl,windowData,topicRows,requestedStory,clearStoryRequest,coverage.shownNow]);
   // The map keeps the callbacks it was made with, and these change with the view.
-  const pressed = useRef({replayListed, stepToLight});
-  useEffect(() => { pressed.current = {replayListed, stepToLight}; }, [replayListed, stepToLight]);
+  const pressed = useRef(stepToLight);
+  useEffect(() => { pressed.current = stepToLight; }, [stepToLight]);
   const [explored, setExplored] = useState(false);
   const onExplore = useCallback(() => setExplored(true), []);
-  const [preview, setPreview] = useState<{point:StoryPoint; pinned:boolean} | null>(null);
-  const onPreview = useCallback((point: StoryPoint | null, pinned: boolean) => setPreview(point ? {point,pinned} : null), []);
+  const [preview, setPreview] = useState<{point:Light; pinned:boolean} | null>(null);
+  const onPreview = useCallback((point: Light | null, pinned: boolean) => setPreview(point ? {point,pinned} : null), []);
   useEffect(() => { if (opening) runtime?.setOpening(opening.longitude, opening.latitude); }, [runtime,opening]);
   const viewport = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -138,7 +138,7 @@ export function GlobeStage() {
       const runtime = mountMap({
         container: container as HTMLDivElement, placeholder: svg, viewport: visible as HTMLElement, ring: reticle as HTMLElement, rim: glow as HTMLElement,
         base, center: [initial.lon, GLOBE_LATITUDE], onCamera, onDestination, onMode: setMapMode,
-        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onUnloaded: story => pressed.current.replayListed(story), onLight: story => pressed.current.stepToLight(story), onPreview, onExplore, toggleTiming,
+        onAreas: setAreaCodes, onPlace: setPlace, onPick:setPickedStory, onLight: story => pressed.current(story), onPreview, onExplore, toggleTiming,
         onReady(ready) { if (active) setWebGL(ready ? "ready" : "lost"); },
       });
       attachMap(runtime);
@@ -194,7 +194,7 @@ export function GlobeStage() {
           </div>}
         </div>
         {webgl === "ready" && preview && windowData && <Suspense fallback={null}>
-          <MapStory key={windowData.base + preview.point.entry.ref.key + "/" + preview.point.row} base={windowData.base} {...preview}
+          <MapStory key={Object.values(storyId(preview.point)).join("/") + ("entry" in preview.point ? windowData.base + preview.point.entry.ref.key : "")} base={windowData.base} {...preview}
             focusClose={newspaperPinOpen || (pinFromList && "lost")} lowDetail={mapMode === "own-only"}
             close={() => runtime?.dismiss(!returnToNewspaper())} />
         </Suspense>}

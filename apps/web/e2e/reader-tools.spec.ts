@@ -59,7 +59,8 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   // On the reader's clock, day first, like every other moment on the page.
   await expect(explore.locator("time")).toContainText(/30 Nov \d\d:\d\d/);
   await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
-  const collectionHour = (await explore.locator("time").getAttribute("datetime"))?.slice(0,13);
+  // The outlet gave no time of its own, so the time is GDELT's.
+  await expect(explore).toContainText("collected 30 Nov");
   await explore.scrollIntoViewIfNeeded();
   const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
   expect(scrollTop).toBeGreaterThan(0);
@@ -69,8 +70,8 @@ test("Back restores the worldwide search and Forward reopens its collection hour
     .getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pinned).toBeVisible();
   const destination = page.url();
-  expect(new URL(destination).searchParams.get("at")).toBe(collectionHour);
-  expect(new URL(destination).searchParams.get("span")).toBe("1");
+  // The searched words are the subject there, and the time is the reader's own.
+  expect(["q","at","span"].map(name => new URL(destination).searchParams.get(name))).toEqual(["dispatch",null,null]);
   // The prior immutable list is already in this tab.
   await page.route("**/reader-search/v3/*/terms-*.json",route => route.abort());
   await page.goBack();
@@ -125,7 +126,8 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
   await expect(leadTime).not.toHaveAttribute("datetime",time ?? "");
   await replay.click();
   await expect(page.getByRole("complementary",{name:"Placed using GDELT data"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
-  expect(new URL(page.url()).searchParams.get("at")).toBe(time?.slice(0,13));
+  expect(new URL(page.url()).searchParams.get("q")).toBe("library");
+  expect(new URL(page.url()).searchParams.has("at")).toBe(false);
   await page.goBack();
   await expect(disclosure).toHaveAttribute("open","");
   await expect(replay).toBeFocused();

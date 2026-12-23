@@ -1,7 +1,7 @@
 import type {ExpressionSpecification, GeoJSONSource, Map as LibreMap} from "maplibre-gl";
 import {vectorsFor, type CoverageEntry} from "./coverage";
 import {coordinatesAt, type Coordinates} from "./news-point";
-import {findStoryPoint, type ListedStory, type StoryId, type StoryPoint, type UnloadedStory} from "./story-point";
+import {findStoryPoint, type Light, type ListedStory, type StoryId} from "./story-point";
 
 const layer = "listed-city-headlines";
 /** Room for each light among the map's names. */
@@ -15,7 +15,7 @@ const giveWay = (places: GeoJSON.Position[]): ExpressionSpecification => ["case"
   ["<", ["distance", {type:"MultiPoint", coordinates:places}], BESIDE_METRES],
   ["literal", ["center",[0,0], "top",[0,1.1], "bottom",[0,-1.1]]], ["literal", ["center",[0,0]]]];
 const key = ({iv, key}: StoryId) => iv + "/" + key;
-interface Light { place: Coordinates; opens: StoryPoint | UnloadedStory }
+interface Listed { place: Coordinates; opens: Light }
 
 /** Only the visible representatives of the bounded city query enter this source. */
 export function createTopicPoints(map: LibreMap) {
@@ -43,7 +43,7 @@ export function createTopicPoints(map: LibreMap) {
   const show = (visibility: "visible" | "none") => { for (const id of [layer, ROOM]) map.setLayoutProperty(id, "visibility", visibility); };
   const source = map.getSource<GeoJSONSource>(layer);
   if (!source) throw new Error("Topic point source is unavailable");
-  let points = new Map<string, Light>();
+  let points = new Map<string, Listed>();
   return {
     /** Null when no topic is chosen. An empty list is a topic whose rows are not there yet. */
     update(entries: readonly CoverageEntry[], rows: readonly ListedStory[] | null) {
@@ -53,12 +53,12 @@ export function createTopicPoints(map: LibreMap) {
         const point = findStoryPoint(entries,id);
         const place = point ? coordinatesAt(vectorsFor(point.entry),point.row) : id.place;
         if (!place) return [];
-        points.set(key(id),{place, opens:point ?? {iv:id.iv, key:id.key, place}});
+        points.set(key(id),{place, opens:point ?? {...id, place}});
         const {longitude,latitude} = place;
         const city = longitude.toFixed(3) + "/" + latitude.toFixed(3);
         const lit = cities.get(city);
         if (lit) {
-          // Several headlines share this light. One that opens here goes before one that needs its hour.
+          // Several headlines share this light. One of the loaded hours goes first.
           const opens = points.get(lit.identity)?.opens;
           if (point && opens && "place" in opens) lit.identity = key(id);
           return [];
@@ -84,6 +84,8 @@ export function createTopicPoints(map: LibreMap) {
     destroy() { points = new Map(); },
     /** The place of a listed headline. */
     find(id: StoryId) { return points.get(key(id))?.place ?? null; },
+    /** What its card needs. */
+    opens(id: StoryId) { return points.get(key(id))?.opens ?? null; },
     pick(x:number,y:number,radius:number) {
       if (!points.size) return null;
       const options = {layers:[layer]};

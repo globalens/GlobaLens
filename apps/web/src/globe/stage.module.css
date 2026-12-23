@@ -284,7 +284,7 @@
   }
 }
 
-.tagExplanation {display:block;margin-block-end:6px;color:var(--color-text-2);font:var(--type-caption);}
+.tagExplanation {display:block;margin-block-start:6px;color:var(--color-text-2);font:var(--type-caption);}
 
 /* The Timeline stands between the map and what is below it. The ring stays inside the map that is
    left, and the first article stays in view throughout manual scrubbing. */
