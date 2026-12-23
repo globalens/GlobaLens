@@ -20,11 +20,30 @@ The saved day came with [#126](https://github.com/globalens/GlobaLens/pull/126),
 
 **Next, in this order:**
 
-1. **The next update of the preview.** It needs the owner's yes, to the merge and to a new publishing run. Ready: where the ring's own list for a word ends, the search goes on with the whole world ([#151](https://github.com/globalens/GlobaLens/pull/151)). To come: a faster opening, fewer counted reads (both below), and what a fresh look finds.
-2. **The owner opens the page on their own phone,** before the address goes round.
-3. **A fresh look at the public address** by someone who does not know the page, on three screen sizes. It is part of Gate 1.
-4. **The server,** by the steps in `docs/runbooks/README.md`, once the owner wants one.
-5. **The rest of Wave 1:** the frame rate, measured while the Mac is quiet. Then Gate 1.
+1. **The right news for each place** (below). The owner found the fault on 23 December. Two pieces are being built: the place rule reads the headline itself, and the page stops naming a place that lies outside the ring.
+2. **The next update of the preview.** It needs the owner's yes, to the merge and to a new publishing run. Ready: where the ring's own list for a word ends, the search goes on with the whole world ([#151](https://github.com/globalens/GlobaLens/pull/151)). To come: step 1, a faster opening ([#153](https://github.com/globalens/GlobaLens/pull/153)) and fewer counted reads.
+3. **The owner opens the page on their own phone,** before the address goes round.
+4. **What the fresh look found and step 1 does not cover** (below).
+5. **The server,** by the steps in `docs/runbooks/README.md`, once the owner wants one.
+6. **The rest of Wave 1:** the frame rate, measured while the Mac is quiet. Then Gate 1.
+
+**Headlines stand at places they are not about, and real local news is missing.** The owner turned the ring to the San Francisco Bay Area and found nothing from there. Measured on 10 November, the day that is online *(research)*:
+
+- In a ring of 13 km around San Mateo, none of the 10 headlines was news from there. Four were stock notes, and five named a town there once, far down in the text.
+- The Bay Area's own papers and stations had 480 headlines. 78 stand in the Bay Area, and 115 have no place, so the page does not show them.
+- GDELT does not know some well-known towns. Its record never lists Austin in Texas or San Jose in California.
+- When a headline says "in" and a town of Natural Earth's list, it stands within 60 km of that town in 29 of 100 cases. In a random 60 of the others, the headline's own town was right in about 51. So the headline is the better witness, and ADR-0048 does not ask it.
+- A quarter of the reports at a town name that town only once and only after the first 500 characters. Few of those are news from the town.
+- The heading named San Francisco although the city lay outside the ring. It takes any known city within 28 km, whatever the ring's size.
+
+**A fresh look at the public address** (23 December, by a chat that did not know the page; private report) liked the globe, the way to a place, the calm list, the honest tone and the keyboard. It found thirteen faults. Step 1 and the pieces beside it take: the wrong heading, a ring with next to no news, "Show on the map" dropping the subject and starting a replay, two times for one headline, a shared link that ends at a dark map, and the headline cut off in a phone's card. Still open:
+
+- A subject never lights up the whole globe. This is the largest one, and the next wave starts with it.
+- Nothing says what the page is or who made it. "Saved day, not live" reads as if the site were abandoned. An About page, linked at the top, and a badge such as "Preview: the news of 10 November 2026".
+- The pages Stats and Cost are empty on the preview.
+- A reader is offered "Translate" for their own language, and an iPhone's owner is told to use a computer.
+- The South Pole has a hard brown disc with a dark wedge at laptop size.
+- An outlet needs a GitHub account to ask for its way out (ADR-0037 chose this until there is a domain).
 
 **What the public address showed on 23 December** *(research: one Mac, one visit each)*:
 
@@ -64,7 +83,7 @@ Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would
 - **Random browser failures.** Five browser tests went red at random until 22 December, each for a fault that a reader could meet. The second landing holds the last of the fixes. An older branch can still go red, so read the failing test before you run it again. Four more tests raced a slow machine and now wait for the page instead ([#138](https://github.com/globalens/GlobaLens/pull/138), [#139](https://github.com/globalens/GlobaLens/pull/139)). A merge needs a green `ci-ok`, so a random failure holds it up. Steady the test instead of running it again.
 - **Kernel files:** an independent chat read every changed line of the ledger in #109, #115, #120 and #122, then the fixes, and found it sound. It took four rules out one by one, and a test caught each. On 22 December the owner accepted this in place of their own line-by-line review. Ask again for the next change to a kernel.
 - **Small tasks, next:**
-  - Headlines that name their town early first: measured on 23 December, not built. The order that was picked gained 10 points on 15 places and nothing on 15 others. Today 58 of 100 first-ten headlines are news from the place, and 32 only mention it *(research)*.
+  - Headlines that name their town early first, as an order of the list: measured on 23 December, not built. The order that was picked gained 10 points on 15 places and nothing on 15 others. Today 58 of 100 first-ten headlines are news from the place, and 32 only mention it *(research)*.
   - A headline without a place is on no list, not even in the worldwide search. A title row without a place could bring it back there. That changes the title shards and the search files.
   - GDELT reads single Chinese characters as countries, so the rule ignores 12 countries in Chinese reports. About 45 headlines a day in Chinese or Japanese that are really about such a country lose a witness *(research)*.
   - The page counts at most 100,000 reports. It takes the newest hours first and then any older hour that still fits, so on 10 November five hours in the middle of the day go uncounted.
