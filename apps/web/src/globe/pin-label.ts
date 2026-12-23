@@ -8,7 +8,7 @@ const BESIDE = "pin-beside";
 /** A pin farther than this from a city's middle does not take the city's name. */
 const CITY_KM = 10;
 /** Below this zoom such a pin still covers the city's own name, so the page writes it next to the pin. */
-const CLOSE_ZOOM = 7;
+const CLOSE_ZOOM = 8.5;
 /** A town the site's own list leaves out goes by the name the map has for this very spot. */
 const SAME_SPOT_KM = 2;
 /** Where the map's own names come from: the source, and its layer of places. */
@@ -16,15 +16,20 @@ const NAMES = [["protomaps", "places"], ["openmaptiles", "place"], ["country-nam
 
 interface MapName {name: string; longitude: number; latitude: number; km: number}
 
+/** The map says "New York" where the list says "New York City". Both names are folded. */
+const same = (label: string, shown: string) => !!shown && (shown === label || shown.startsWith(label + " "));
+
 /** What to write at the light, the city it stands beside, and which of the map's names say the same. */
 export function pinNames(longitude: number, latitude: number, near: readonly MapName[]) {
   const spot = near.filter(label => label.km <= SAME_SPOT_KM).sort((a, b) => a.km - b.km)[0]?.name ?? "";
-  const city = nearbyCity(longitude, latitude, CITY_KM);
-  const beside = city ? null : nearbyCity(longitude, latitude);
+  const nearest = nearbyCity(longitude, latitude);
+  // The list and the map can put one large city 12 km apart, as they do Istanbul. When the map writes the
+  // city's name at this very spot, the pin stands in the city.
+  const inCity = !!spot && same(foldPlace(spot), foldPlace(nearest?.city ?? ""));
+  const city = inCity ? nearest : nearbyCity(longitude, latitude, CITY_KM);
+  const beside = city ? null : nearest;
   const name = city?.city ?? spot;
-  // The map says "New York" where the list says "New York City".
   const [own, other] = [foldPlace(name), foldPlace(beside?.city ?? "")];
-  const same = (label: string, shown: string) => !!shown && (shown === label || shown.startsWith(label + " "));
   return {name, beside, again: (zoom: number) => near.filter(label => {
     const folded = foldPlace(label.name);
     return same(folded, own) || zoom < CLOSE_ZOOM && same(folded, other);

@@ -24,8 +24,18 @@ test("a pin beside the city leaves the city its name", () => {
   expect(names.beside).toMatchObject({ city: "London" });
   // From afar the page writes the city beside the pin, and close up the map's own name has room.
   expect(names.again(4).map(({ name }) => name)).toEqual(["London", "Pin Hill"]);
-  expect(names.again(8).map(({ name }) => name)).toEqual(["Pin Hill"]);
+  // At zoom 8 the pin still covers the names of the largest cities.
+  expect(names.again(8).map(({ name }) => name)).toEqual(["London", "Pin Hill"]);
+  expect(names.again(9).map(({ name }) => name)).toEqual(["Pin Hill"]);
   expect(pinNames(LONDON.longitude, LONDON.latitude + 0.16, []).name).toBe("");
+});
+
+test("a city that the map writes at the pin's own spot is written once", () => {
+  // The list has the city's middle 12 km away, as it does for Istanbul, Phoenix and San Diego.
+  const latitude = LONDON.latitude + 12 / 111.2;
+  const names = pinNames(LONDON.longitude, latitude, [{ name: "London", longitude: LONDON.longitude, latitude, km: 0.5 }]);
+  expect(names).toMatchObject({ name: "London", beside: null });
+  for (const zoom of [2, 6, 10]) expect(names.again(zoom)).toHaveLength(1);
 });
 
 test("far from every city a pin has only the map's name for the spot", () => {
