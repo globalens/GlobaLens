@@ -28,6 +28,7 @@ const titles = ({groups}:World) => groups.map(([hit]) => hit?.title);
 
 test("every word has to be there, and only the files with matches are read", async () => {
   const {found,fetcher} = index();
+  expect(await found.find("market synthetic")).toEqual([2,0]);
   expect(titles(await searchWorld(found,"Márket opens"))).toEqual([]);
   expect(titles(await searchWorld(found,"MARKET opens"))).toEqual(["Synthetic market opens"]);
   expect(fetcher.mock.calls.map(([url]) => (url as URL).href.slice(root.length)).filter(file => file.startsWith("rows"))).toEqual(["rows-0.json"]);
@@ -58,6 +59,16 @@ test("one lookup answers for a ring, a country and the world", async () => {
   expect(await area.next(signal)).toMatchObject({more:false,rows:[{title:"National market report"}]});
   // Another ring asked for no word again.
   expect(fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("terms-"))).toHaveLength(1);
+});
+
+test("a headline near the ring's edge is found, also when the middle of its square lies outside", async () => {
+  const {found,files} = index([row("Synthetic market opens",point(30.9,50.9),report(40))],{market:[0]});
+  files["places.json"] = {v:3,chunk:2,parts:4,squares:[140 * 360 + 210,1],areas:[]};
+  const {rows:near} = await new TopicQuery(found,"market",createLensCap(31.2,50.9,30 / 6371),undefined,null).next(signal);
+  expect(near.map(({title,distanceKm}) => [title,distanceKm])).toEqual([["Synthetic market opens",21]]);
+  // Its place comes with it, for the map.
+  expect(near[0]?.place?.longitude).toBeCloseTo(30.9,1);
+  expect(near[0]?.place?.latitude).toBeCloseTo(50.9,1);
 });
 
 test("a long list comes in pages, each from a few files", async () => {

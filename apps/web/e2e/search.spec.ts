@@ -124,6 +124,34 @@ test("words that the whole day lacks say so and offer another word", async ({ pa
   await expect(field).toHaveValue("war");
 });
 
+/** A day with 100 headlines near 20° N 30° E, each in a file of its own, that the index files under "dispatch". */
+async function longDay(page: Page, title: (i: number) => string) {
+  await page.route("**/reader-search/v3/*/places.json", route => route.fulfill({ json: { v: 3, chunk: 1, parts: 1, squares: [110 * 360 + 210, 100], areas: [] } }));
+  await page.route("**/reader-search/v3/*/terms-0.json", route => route.fulfill({ json: { dispatch: Array.from({ length: 100 }, (_, i) => i) } }));
+  await page.route("**/reader-search/v3/*/rows-*.json", route => {
+    const i = Number(/rows-(\d+)/.exec(route.request().url())?.[1]);
+    return route.fulfill({ json: [[title(i), 28, "hash" + i, [26534, 15505, 11368], [[1000 - i, i, 29_000_000, "daily.example", null]]]] });
+  });
+}
+
+test("a list that stopped early says that not all was searched, and that the newest are shown", async ({ page }) => {
+  await longDay(page, i => `Synthetic dispatch ${"abcdefghij"[i % 10]}${"klmnopqrst"[Math.floor(i / 10)]} arrives`);
+  await page.goto("/?ll=20,30&q=dispatch&lang=en");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here so far. Not all of them were searched. These come from the whole world. The newest ones are shown. They are in all languages.");
+  await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("listitem")).toHaveCount(12);
+});
+
+test("a day that was searched in part does not say that it lacks the words", async ({ page }) => {
+  await longDay(page, () => "Synthetic report without the word");
+  await page.goto("/?ll=20,30&q=dispatch");
+  await expect(list(page).getByRole("status")).toHaveText("The newest headlines on this day’s map have no “dispatch”. The older ones were not searched.");
+});
+
+test("one hour of an empty area says that the worldwide headlines are of the whole day", async ({ page }) => {
+  await page.goto("/?ll=-35,140&q=dispatch&at=2026-11-30T00&span=1");
+  await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here at this time, so these come from the whole world and the whole day.");
+});
+
 test("with a language chosen, the page says that the worldwide headlines are in all of them", async ({ page }) => {
   await page.goto("/?ll=-35,140&q=dispatch&lang=en");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here, so these come from the whole world. They are in all languages.");

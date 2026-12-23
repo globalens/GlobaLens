@@ -3,7 +3,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from worker.translation import Gloss
 
+from apps.jobs.reader import search
 from apps.jobs.reader.search import CHUNK, bucket, build_search, headline_words, square
 
 FIXTURE = Path(__file__).resolve().parents[2] / "web/e2e/fixtures/lens-feed"
@@ -49,6 +51,22 @@ def test_the_index_holds_the_headlines_of_towns_and_those_that_name_only_a_count
                 start += count
         else:
             assert ends[place] - places["areas"][place][2] <= number < ends[place]
+
+
+def test_a_headline_is_found_by_its_english_line_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    read_titles = search.shards.read_titles
+    line = Gloss("A quiet harbour", "fixture", rough=True)
+    monkeypatch.setattr(
+        search.shards,
+        "read_titles",
+        lambda data: [title._replace(gloss=line) for title in read_titles(data)],  # type: ignore[reportUnknownLambdaType]
+    )
+    directory = build_search(FIXTURE, tmp_path)
+    found = lookup(directory, "harbour")
+    assert "Synthetic city dispatch" in {row[0] for _, row in found}
+    assert len(found) == len(lookup(directory, "synthetic"))
 
 
 def test_a_word_lists_its_newest_headlines_first(tmp_path: Path):
