@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.worker.chaos import report
-from apps.worker.chaos.control import Options, Result, Run
+from apps.worker.chaos.control import Options, Result, run_one
 from apps.worker.chaos.mutants import MUTANTS
 from apps.worker.chaos.world import World
 
@@ -49,19 +49,6 @@ def _sql_harness() -> Any:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def one(
-    shape: tuple[int, int, int], options: Options, port: int, name: str, folder: Path
-) -> Result:
-    """One run, in a process of its own."""
-
-    def dsn(role: str) -> str:
-        return f"postgresql://{role}@127.0.0.1:{port}/{name}?gssencmode=disable"
-
-    return Run(
-        World(*shape), options, admin_dsn=dsn("postgres"), worker_dsn=dsn("worker"), folder=folder
-    ).run()
 
 
 def _numbers(text: str) -> list[int]:
@@ -139,7 +126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             database = harness.new_database(server)
             database.up()
             place = folder / title.replace(" ", "-").replace(",", "")
-            waiting[title] = pool.submit(one, shape, options, server.port, database.name, place)
+            waiting[title] = pool.submit(run_one, shape, options, server.port, database.name, place)
         for title, future in waiting.items():
             try:
                 results[title] = future.result()
@@ -162,7 +149,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0 if judged.good else 1
 
 
-__all__ = ["main", "one"]
+__all__ = ["main"]
 
 if __name__ == "__main__":
     sys.exit(main())

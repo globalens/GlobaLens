@@ -50,7 +50,7 @@ from apps.worker.chaos.places import Place
 from apps.worker.chaos.verdict import Auditor, Final, Key, read_site, read_tables
 from apps.worker.chaos.world import START, Kind, Server, World
 
-__all__ = ["Options", "Result", "Run", "Stuck"]
+__all__ = ["Options", "Result", "Run", "Stuck", "run_one"]
 
 ROOT = Path(__file__).resolve().parents[3]
 MINUTE = timedelta(minutes=1)
@@ -670,3 +670,17 @@ class Run:
         self._server.close()
         self._admin.close()
         self._trace_file.close()
+
+
+def run_one(
+    shape: tuple[int, int, int], options: Options, port: int, database: str, folder: Path
+) -> Result:
+    """One run in a process of its own, for `__main__`, whose own functions a pool cannot find."""
+
+    def dsn(role: str) -> str:
+        return f"postgresql://{role}@127.0.0.1:{port}/{database}?gssencmode=disable"
+
+    world = World(*shape)
+    return Run(
+        world, options, admin_dsn=dsn("postgres"), worker_dsn=dsn("worker"), folder=folder
+    ).run()
