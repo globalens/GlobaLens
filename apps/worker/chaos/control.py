@@ -132,6 +132,7 @@ class _Process:
     role: str
     name: str
     pid: int
+    log: Path
     line: BufferedRWPair
     sock: socket.socket
     state: str = "waiting"  # waiting, running, blocked, asleep, frozen, gone
@@ -141,6 +142,11 @@ class _Process:
     wake: datetime = START
     slept: datetime = START
     doomed: bool = False  # its connection was cut, or its lock is taken: it must stop by itself
+
+    def holds_pointer(self) -> bool:
+        """True while it is inside the folder store's lock on now.json, held or not."""
+        at = self.at
+        return at.get("site") == "put now.json" and (at["at"] == "wrote" or "file" in at)
 
     def place(self) -> Place | None:
         """The place it stands at, or None if nothing lasting is at stake here."""
@@ -211,6 +217,7 @@ class Run:
         self._logs = folder / "logs"
         self._store.mkdir(parents=True)
         self._logs.mkdir()
+        self._folder = folder
         self._trace_file = (folder / "trace.txt").open("w", encoding="utf-8")
         self._trace = hashlib.sha256()
         self._admin = psycopg.connect(admin_dsn, autocommit=True, options="-c timezone=UTC")
@@ -254,8 +261,9 @@ class Run:
     def _start(self, role: str, name: str) -> _Process:
         """A new process under `name`, as far as its connection, which no other can notice."""
         self._started += 1
-        pid, sock = self._nursery.start(role, self._logs / f"{self._started:03}-{name}.txt")
-        process = _Process(role, name, pid, sock.makefile("rwb"), sock)
+        log = self._logs / f"{self._started:03}-{name}.txt"
+        pid, sock = self._nursery.start(role, log)
+        process = _Process(role, name, pid, log, sock.makefile("rwb"), sock)
         self._live.append(process)
         self._note(process, "starts")
         self._listen(process)
@@ -263,6 +271,14 @@ class Run:
 
     def _listen(self, process: _Process) -> None:
         """Wait until the process says something, stops, or waits for another's lock."""
+        if process.at.get("request") and any(p.holds_pointer() for p in self._live):
+            # The folder store's own lock on now.json. PostgreSQL knows nothing of it, but who
+            # holds it is known here, so there is nothing to wait and see.
+            if process.state != "blocked":
+                self.audit.counts["waits for the lock on now.json"] += 1
+                self._note(process, "waits for now.json")
+            process.state = "blocked"
+            return
         deadline = time.monotonic() + REAL_SECONDS
         while True:
             if select.select([process.sock], [], [], 0.02)[0]:
@@ -283,7 +299,20 @@ class Run:
                     self._note(process, "waits for a lock")
                     return
             if time.monotonic() > deadline:
-                raise Stuck(f"{process.name} does not answer; see its log")
+                raise Stuck(self._why(process))
+
+    def _why(self, process: _Process) -> str:
+        """All there is to say about a process that hangs: its last steps, stack and session."""
+        os.kill(process.pid, signal.SIGUSR1)
+        time.sleep(0.5)
+        self._trace_file.flush()
+        steps = (self._folder / "trace.txt").read_text().splitlines()[-15:]
+        log = process.log.read_text().splitlines()[-40:]
+        session = self._admin.execute(
+            "select state, wait_event_type, wait_event, query from pg_stat_activity where pid = %s",
+            (process.backend,),
+        ).fetchone()
+        return "\n".join([f"{process.name} does not answer", *steps, *log, str(session)])
 
     def _heard(self, process: _Process) -> None:
         at = process.at["at"]
@@ -316,8 +345,7 @@ class Run:
             leased = row["lease_token"] is not None and self.audit.holder(key) == process.backend
             if leased and key in self._watching:
                 self._watching.pop(key)()
-        for blocked in [p for p in self._live if p.state == "blocked"]:
-            self._listen(blocked)
+        self._listen_again()
 
     def _lose(self, key: Key, row: dict[str, Any]) -> None:
         """The store loses what this file's kind says it loses, once."""
@@ -356,6 +384,10 @@ class Run:
         if process.backend:
             self._until_gone(process.backend)
         self.audit.after(None, process.name, self.now)
+        self._listen_again()
+
+    def _listen_again(self) -> None:
+        """Something was let go. Hear those who waited, for this or for something else."""
         for blocked in [p for p in self._live if p.state == "blocked"]:
             self._listen(blocked)
 
@@ -378,7 +410,10 @@ class Run:
         process.state = "running"
         process.line.write(json.dumps({"now": self.now.isoformat()}).encode() + b"\n")
         process.line.flush()
+        held = process.holds_pointer()
         self._listen(process)
+        if held and not process.holds_pointer():
+            self._listen_again()
 
     # --- Faults ---------------------------------------------------------------------------
 

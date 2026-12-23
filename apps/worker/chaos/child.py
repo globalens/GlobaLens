@@ -16,10 +16,12 @@ Started by `control.py` with a socket. Not useful on its own.
 """
 
 import contextlib
+import faulthandler
 import http.client
 import importlib
 import json
 import os
+import signal
 import socket
 import sys
 import threading
@@ -224,6 +226,7 @@ def _be(program: Any, role: str, fd: int, log: str) -> int:
     os.dup2(out, 1)
     os.dup2(out, 2)
     os.setsid()
+    faulthandler.register(signal.SIGUSR1)  # says where it hangs, if it does
     leash = Leash(fd)
     status: int = program.main([role])
     return status
