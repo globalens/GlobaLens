@@ -1066,15 +1066,16 @@ iso = Counter(feature["properties"]["iso_3166_2"] for feature in features)
 
 
 def link_code(units, name):
-    if name in WIDER:
-        return f"XX-{name.upper()}"
     unit = units[0]["properties"]
+    letters = re.sub(r"[^A-Z0-9]+", "-", fold(name).upper()).strip("-")
+    # A region that names no country names none in its link either.
+    if name in WIDER or not country_of(unit):
+        return f"XX-{letters}"
     code = unit["iso_3166_2"] if len(units) == 1 else ""
     if len(units) > 1 and unit["region_cod"] and unit["admin"] in {"France", "Italy", "Spain"}:
         code = unit["region_cod"].strip().replace(".", "-")
     if re.fullmatch(r"[A-Z]{2}-[A-Z0-9]{1,3}", code) and iso[code] < 2:
         return code
-    letters = re.sub(r"[^A-Z0-9]+", "-", fold(name).upper()).strip("-")
     return f"{unit['iso_a2'] if unit['iso_a2'].isalpha() else 'XX'}-{letters}"
 
 

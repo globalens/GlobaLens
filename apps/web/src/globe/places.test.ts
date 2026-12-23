@@ -313,7 +313,7 @@ test("every state has a code of its own that a link can carry", () => {
   expect(new Set(regionFile.code).size).toBe(regionFile.name.length);
   for (const code of regionFile.code) expect(linkedRegion(new URL("https://example.test/?region=" + code)), code).toBe(code);
   const regions = readRegions(regionFile);
-  for (const [code, name] of [["US-FL","Florida, United States"], ["GB-KENT","Kent, United Kingdom"], ["ES-CT","Catalonia, Spain"], ["UA-43","Crimea"]] as const) {
+  for (const [code, name] of [["US-FL","Florida, United States"], ["GB-KENT","Kent, United Kingdom"], ["ES-CT","Catalonia, Spain"], ["XX-CRIMEA","Crimea"]] as const) {
     expect(regionByCode(code, regions)?.name).toBe(name);
   }
   expect(regionByCode("US-ZZ", regions)).toBeNull();
