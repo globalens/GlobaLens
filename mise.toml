@@ -33,6 +33,11 @@ run = [
   "uv run --no-sync pytest deploy/tests/docker",
 ]
 
+[tasks.chaos]
+description = "Kill and freeze the pipeline and compare with an undisturbed run (needs Docker): mise run chaos -- --help"
+depends = ["install"]
+run = "uv run --no-sync python -m apps.worker.chaos"
+
 [tasks."test:db"]
 description = "The SQL tests alone: db/migrations applied to a clean PostgreSQL 18 in a throwaway container."
 depends = ["install"]
