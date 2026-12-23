@@ -17,6 +17,7 @@ from gdelt import (
     parse_gkg,
     parse_line,
 )
+from gdelt.place_tables import OUTLET_COUNTRIES, TOWN_NAMES, Reading
 
 TONE = "-2.5,1.5,4,5.5,21.25,0.5,186"
 LYON = "4#Lyon, Rhone-Alpes, France#FR#FRB9#69#45.75#4.85#-1445171#58"
@@ -242,7 +243,7 @@ def test_themes_are_unique_in_file_order_and_bad_entries_are_counted() -> None:
 def test_malformed_locations_are_counted() -> None:
     issues: Counter[str] = Counter()
     row = parse_line(
-        make_row(locations="0#Georgia, , Georgia#GG#GG##42#.5#1#GG#51;1#France#FR#FR##46#2#FR#301"),
+        make_row(locations="0#Georgia, , Georgia#GG#GG##42#.5#1#GG#51;1#France#FR#FR##46#2#FR#91"),
         issues,
     )
     assert len(row.locations) == 1 and row.primary is not None and row.primary.country == "FR"
@@ -257,6 +258,32 @@ def test_a_centroid_demotion_is_counted() -> None:
     )
     assert row.primary is not None and row.primary.demoted and not row.primary.is_point
     assert issues == {Issue.CENTROID_DEMOTED: 1}
+
+
+def test_the_place_rule_knows_the_outlet(monkeypatch: pytest.MonkeyPatch) -> None:
+    late = make_row(locations=LYON.removesuffix("58") + "900")
+    assert parse_line(late).primary is None
+    monkeypatch.setitem(OUTLET_COUNTRIES, "harbor-gazette.example", "FR")
+    primary = parse_line(late).primary
+    assert primary is not None and primary.name.startswith("Lyon")
+
+
+@pytest.mark.parametrize(
+    ("translation_info", "languages"),
+    [
+        ("srclc:zho;eng:GT-ZHO 1.0", "zho"),
+        ("srclc:zho;eng:GT-ZHO 1.0", "translated"),
+        ("", "translated"),  # nobody knows from which language
+    ],
+)
+def test_the_place_rule_knows_the_language(
+    monkeypatch: pytest.MonkeyPatch, translation_info: str, languages: str
+) -> None:
+    no_place = Reading("", "", None, None, languages)
+    monkeypatch.setitem(TOWN_NAMES, ("Lyon, Rhone-Alpes, France", ""), no_place)
+    translated = {"record_id": "20260301120000-T42", "translation_info": translation_info}
+    assert parse_line(make_row(locations=LYON, **translated)).primary is None
+    assert parse_line(make_row(locations=LYON)).primary is not None
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://files.example/a", "not a url", ""])

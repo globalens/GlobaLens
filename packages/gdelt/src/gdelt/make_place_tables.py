@@ -5,8 +5,9 @@
 WEEK is a folder with GKG files as GDELT publishes them (`.gkg.csv.zip`), English and translated.
 Take a whole week: an outlet writes about other things on a Sunday than on a Monday.
 
-- `outlet_countries.tsv` comes from the files alone. Every outlet gets the country whose share of
-  its reports is furthest above that country's share of all reports.
+- `outlet_countries.tsv` comes from the files. Every outlet gets the country whose share of its
+  reports is furthest above that country's share of all reports. Words that GDELT takes for a
+  country do not count; the other table says which.
 - `town_names.tsv` is a list that people write. This script checks it against the files, and fills
   in the state and the point of a right place that GDELT knows. To add a name, add its line, run
   the script and read the change.
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from gdelt.files import find_gkg_files, read_gkg_bytes
-from gdelt.location import towns_in_text_order
+from gdelt.location import towns_in_text_order, without_misread_countries
 from gdelt.parse import parse_gkg
 
 __all__ = ["ENOUGH", "Counts", "check_towns", "count", "main", "outlet_countries"]
@@ -41,18 +42,21 @@ class Counts(NamedTuple):
     reports: Counter[str]  # by outlet
     naming: Counter[tuple[str, str]]  # reports by outlet and by country that they name
     towns: dict[str, tuple[str, str, str]]  # GDELT's name of a town: its state code and point
+    countries: set[str]  # every name of a country
     states: set[str]  # every state code
 
 
 def count(paths: Iterable[Path]) -> Counts:
     """What the reports in these GKG files name."""
-    counts = Counts(set(), Counter(), Counter(), {}, set())
+    counts = Counts(set(), Counter(), Counter(), {}, set(), set())
     for path in paths:
         for row in parse_gkg(read_gkg_bytes(path)).rows:
             counts.days.add(f"{row.stamp:%Y-%m-%d}")
             counts.reports[row.outlet] += 1
-            for country in {place.country for place in row.locations if place.country}:
+            places = without_misread_countries(row.locations, row.lang.code if row.lang else "")
+            for country in {place.country for place in places if place.country}:
                 counts.naming[row.outlet, country] += 1
+            counts.countries.update(place.name for place in row.locations if place.geo_type == 1)
             counts.states.update(place.adm1 for place in row.locations)
             for town in towns_in_text_order(row.locations):
                 counts.towns[town.name] = (town.adm1, str(town.lat), str(town.lon))
@@ -60,7 +64,7 @@ def count(paths: Iterable[Path]) -> Counts:
 
 
 def _count_all(paths: Sequence[Path], processes: int) -> Counts:
-    total = Counts(set(), Counter(), Counter(), {}, set())
+    total = Counts(set(), Counter(), Counter(), {}, set(), set())
     with ProcessPoolExecutor(processes) as pool:
         for counts in pool.map(count, [[path] for path in paths], chunksize=4):
             for whole, part in zip(total, counts, strict=True):
@@ -88,14 +92,14 @@ def check_towns(lines: Iterable[str], counts: Counts) -> tuple[list[str], list[s
     misread = {name for name, outlets, *_ in rows if not outlets}
     checked: list[str] = []
     look_at: list[str] = []
-    for name, outlets, right, state, lat, lon, why in rows:
-        if name not in counts.towns:
+    for name, outlets, languages, right, state, lat, lon, why in rows:
+        if name not in counts.towns and name not in counts.countries:
             look_at.append(f"{name}: no report names it")
         if right in counts.towns and right not in misread:
             state, lat, lon = counts.towns[right]
         elif right and state not in counts.states:
             look_at.append(f"{name}: GDELT does not know {right}, nor the state code {state!r}")
-        checked.append("\t".join((name, outlets, right, state, lat, lon, why)))
+        checked.append("\t".join((name, outlets, languages, right, state, lat, lon, why)))
     return sorted(checked), look_at
 
 
@@ -120,7 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     header, *lines = towns.read_text(encoding="utf-8").splitlines()
     checked, look_at = check_towns(lines, counts)
     _write(towns, header, checked)
-    print(f"{len(outlets)} outlets, {len(checked)} town names")
+    print(f"{len(outlets)} outlets, {len(checked)} lines about names")
     print("\n".join(look_at), file=sys.stderr)
     return 1 if look_at else 0
 

@@ -226,7 +226,8 @@ def parse_line(raw: bytes, issues: Counter[str] | None = None) -> LeanRow:
     locations, malformed = parse_locations(locations_text)
     if malformed and issues is not None:
         issues[Issue.LOCATION_MALFORMED] += malformed
-    primary = select_primary(locations, usual_country(outlet)) if locations else None
+    language = lang.code if lang else ""
+    primary = select_primary(locations, usual_country(outlet), language) if locations else None
     if primary is not None and primary.demoted and issues is not None:
         issues[Issue.CENTROID_DEMOTED] += 1
 

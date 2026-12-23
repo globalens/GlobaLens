@@ -6,18 +6,23 @@ An entry is `type#name#country#adm1#adm2#lat#lon#featureID#offset`; entries are 
     1 country   2 US state   3 US city   4 world city   5 world state (ADM1)
 
 The primary location of an article (plan section 7, ADR-0048). GDELT finds names in a text, and
-a name can be a person, a newspaper or another town of the same name. So a town needs a witness:
+a name can be a person, a newspaper, an ordinary word or another town of the same name. So a place
+needs a witness:
 
 1. Take the towns (Geo_Type 3 or 4) in the order of the text. Some names GDELT always reads
    wrongly. Our list (`gdelt.place_tables`) says what such a name stands for: the right town, only
-   a state, or no place at all. After a name that is no place, the next town is taken.
+   a state, or no place at all. After a name that is no place, the next town is taken. Words that
+   GDELT takes for a country, such as "Suede" for Sweden, count nowhere.
 2. That town is the article's place if one of these holds:
    - the outlet's reports usually name that country;
    - the text names another place in that country;
    - the town is named in the first 250 characters;
    - the town is Washington or Brussels, which stand for a government everywhere.
-3. Otherwise the article has no place. A headline at a wrong place is worse than one without.
-4. An article without a town gets the first state it names, and failing that the first country.
+3. Otherwise a state or a country has to do, and it needs a witness too. The first state, or
+   failing that the first country, is taken if it is named in the first 250 characters. If it is
+   not, the first one in the outlet's usual country is taken, and then the first one named early.
+4. Otherwise the article has no place. A headline at a wrong place is worse than one without. The
+   country of a town that has no witness never steps in for the town.
 
 Selection is on Geo_Type and never on FeatureID. The codebook says FeatureID is blank for
 types 1, 2 and 5; the live files disagree (types 1 and 2 carry text codes, type 5 carries
@@ -48,6 +53,7 @@ __all__ = [
     "parse_locations",
     "select_primary",
     "towns_in_text_order",
+    "without_misread_countries",
 ]
 
 BLOCKLISTED_CENTROIDS: frozenset[tuple[float, float]] = frozenset(
@@ -57,7 +63,7 @@ BLOCKLISTED_CENTROIDS: frozenset[tuple[float, float]] = frozenset(
 )
 
 EARLY = 250
-"""A town named in this many characters from the start needs no other witness."""
+"""A place named in this many characters from the start needs no other witness."""
 
 SEATS_OF_GOVERNMENT = frozenset({"USDC", "BE11"})
 """Washington and Brussels: reports from every country name them, far from any other mention of
@@ -65,9 +71,14 @@ the United States or Belgium, and mean the place."""
 
 # GDELT writes two codes for one place, or splits places that reports name together: Serbia; Hong
 # Kong and Macau with China; Puerto Rico with the United States; Gaza City and Hebron as Israel,
-# but Ramallah as West Bank. Counting them together only decides whether a town has a witness. A
-# place always keeps the code that GDELT gave it.
+# but Ramallah as West Bank. Counting them together only decides whether a place has a witness. It
+# always keeps the code that GDELT gave it.
 _COUNTED_WITH = {"RB": "RI", "HK": "CH", "MC": "CH", "RQ": "US", "WE": "IS", "GZ": "IS"}
+
+# Dnipro is a city and a river. Reports from the war name the river far more often, except at their
+# very start.
+_CITY_AND_RIVER = "Dnipro, Ukraine (General), Ukraine"
+_CITY_IF_NAMED_IN = 100
 
 _AMERICAN_STATE = re.compile(r"US(?!DC|00)..")  # not Washington, D.C.: every report names it
 
@@ -177,6 +188,22 @@ def towns_in_text_order(locations: Iterable[Location]) -> list[Location]:
     return sorted((place for place in locations if _is_town(place)), key=_text_order)
 
 
+def _listed(name: str, outlets: str, language: str) -> Reading | None:
+    """What our list says about a name in reports in this language."""
+    reading = TOWN_NAMES.get((name, outlets))
+    return reading if reading and reading.is_for(language) else None
+
+
+def without_misread_countries(locations: Iterable[Location], language: str) -> list[Location]:
+    """GDELT takes some words for a country: "ante", the Spanish for before, becomes "Suede" and
+    then Sweden. Our list has these words. They are no place and speak for none."""
+    return [
+        place
+        for place in locations
+        if place.geo_type != 1 or _listed(place.name, "", language) is None
+    ]
+
+
 def counted_as(country: str) -> str:
     """The country that `country` counts as when we look for a witness."""
     return _COUNTED_WITH.get(country, country)
@@ -199,13 +226,15 @@ def _as_written(place: Location) -> PrimaryLocation:
 
 
 def _stands_for(
-    town: Location, usual_country: str, locations: Iterable[Location]
+    town: Location, usual_country: str, language: str, locations: Iterable[Location]
 ) -> PrimaryLocation | None:
     """Step 1: the place that GDELT's name stands for, or None if it is no place."""
-    reading = TOWN_NAMES.get((town.name, ""))
+    if town.name == _CITY_AND_RIVER and town.offset > _CITY_IF_NAMED_IN:
+        return None
+    reading = _listed(town.name, "", language)
     # A line for the outlets of one country, such as Cambridge in American reports. It gives way
     # when the text names another place in the country where GDELT puts the town.
-    theirs = TOWN_NAMES.get((town.name, usual_country)) if usual_country else None
+    theirs = _listed(town.name, usual_country, language) if usual_country else None
     if theirs and not names_another_place(town.country, town, locations):
         reading = _in_a_named_state(theirs, locations) if theirs.adm1[:2] == "US" else theirs
     if reading is None:
@@ -242,33 +271,44 @@ def _has_witness(
     )
 
 
-def _select_area(locations: Iterable[Location]) -> PrimaryLocation | None:
-    """Step 4: the first state, else the first country. A blocklisted centroid is a country."""
-    ordered = sorted(locations, key=_text_order)
-    for place in ordered:
-        if place.geo_type in (2, 5) and place.adm1 and not _on_centroid(place):
-            return _as_written(place)
-    for place in ordered:
+def _as_country(place: Location) -> PrimaryLocation:
+    demoted = place.geo_type != 1
+    return PrimaryLocation(
+        1, place.name, place.country, "", None, None,
+        "" if demoted else place.feature_id, place.offset, demoted,
+    )  # fmt: skip
+
+
+def _select_area(locations: Iterable[Location], usual_country: str) -> PrimaryLocation | None:
+    """Step 3: a state or a country, if something speaks for it. States come before countries. A
+    blocklisted centroid is a country."""
+    states: list[PrimaryLocation] = []
+    countries: list[PrimaryLocation] = []
+    for place in sorted(locations, key=_text_order):
         if place.country and (place.geo_type == 1 or _on_centroid(place)):
-            demoted = place.geo_type != 1
-            return PrimaryLocation(
-                1, place.name, place.country, "", None, None,
-                "" if demoted else place.feature_id, place.offset, demoted,
-            )  # fmt: skip
-    return None
+            countries.append(_as_country(place))
+        elif place.geo_type in (2, 5) and place.adm1:
+            states.append(_as_written(place))
+    areas = states + countries
+    early = [area for area in areas if area.offset <= EARLY]
+    if early[:1] == areas[:1]:  # the first one is named early, or there is none
+        return next(iter(areas), None)
+    at_home = [area for area in areas if counted_as(area.country) == usual_country]
+    return next(iter(at_home + early), None)
 
 
 def select_primary(
-    locations: Sequence[Location], usual_country: str = ""
+    locations: Sequence[Location], usual_country: str = "", language: str = "eng"
 ) -> PrimaryLocation | None:
     """Apply the rule of the module docstring. `usual_country` is the country that the outlet's
-    reports usually name. The rule also works without it."""
-    towns = towns_in_text_order(locations)
-    if not towns:
-        return _select_area(locations)
+    reports usually name; the rule also works without it. `language` is GDELT's code of the
+    language that the report is in, or "" when nobody knows."""
     usual_country = counted_as(usual_country)
-    for town in towns:
-        place = _stands_for(town, usual_country, locations)
+    places = without_misread_countries(locations, language)
+    for town in towns_in_text_order(places):
+        place = _stands_for(town, usual_country, language, places)
         if place is not None:
-            return place if _has_witness(place, town, usual_country, locations) else None
-    return None
+            if _has_witness(place, town, usual_country, places):
+                return place
+            break
+    return _select_area(places, usual_country)

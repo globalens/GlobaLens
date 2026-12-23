@@ -368,7 +368,7 @@ def test_13_place_rule() -> None:
     ]
     assert summary == [
         (4, "Ankara, Ankara, Turkey", 39.9272, 32.8644),
-        None,
+        (1, "Turkey", None, None),
         (5, "Bihar, India", None, None),
         (4, "Shenzhen, Guangdong, China", 22.54, 114.06),
         None,
@@ -376,7 +376,10 @@ def test_13_place_rule() -> None:
         (4, "Lyon, Rhone-Alpes, France", 45.75, 4.85),
         (4, "New Delhi, Delhi, India", 28.6, 77.2),
         (4, "Brussels, Bruxelles-Capitale, Belgium", 50.8333, 4.33333),
+        (2, "Texas, United States", None, None),
+        None,
+        None,
     ]
     # GDELT's own entries stay as they were: only the choice among them changes.
-    assert [len(row.locations) for row in result.rows] == [2, 2, 1, 1, 1, 2, 1, 2, 1]
+    assert [len(row.locations) for row in result.rows] == [2, 2, 1, 1, 1, 2, 1, 2, 1, 2, 1, 2]
     assert result.stats.issues == {}
