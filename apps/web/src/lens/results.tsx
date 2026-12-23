@@ -14,8 +14,8 @@ import type { Listed } from "../reader/world-search";
 import { useSuggestion } from "../reader/use-suggestion";
 import { destinationOf } from "../globe/picked-place";
 import { dismissWorldSearch, worldSearchReturn } from "../reader/world-history";
-import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
-import { EARTH_RADIUS_KM, readableKm } from "../globe/geometry";
+import { coordinatesAt, nearestNewsPoint, newsTown, type Coordinates } from "../globe/news-point";
+import { EARTH_RADIUS_KM, readableKm, SEARCH_RADIUS_KM } from "../globe/geometry";
 import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity, reachOf } from "../globe/places";
 import { findStoryPoint } from "../globe/story-point";
 import { useSettleMoment } from "../globe/settle-moment";
@@ -62,6 +62,16 @@ interface Selection {
 function groundOf({center:[x,y,z], chordSquared}: LensCap) {
   return {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI,
     radiusKm:2*EARTH_RADIUS_KM*Math.asin(Math.min(1, Math.sqrt(chordSquared)/2))};
+}
+
+/** Where a report is, in words, and how far that is from the middle of the ring. */
+function wayTo({longitude, latitude}: Coordinates, anchor: Coordinates) {
+  const city = nearestCity(longitude, latitude);
+  return {name:city.km <= NEARBY_KM ? city.name : (city.km <= NEAR_KM ? strings.globe.nearPlace.replace("Near", "near")
+      : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name),
+    // One distance is enough: from here, or from the only city it can be described by.
+    away:city.km <= NEAR_KM ? ", " + strings.headlines.away.replace("{distance}",
+      readableKm(distanceKm(anchor.longitude, anchor.latitude, longitude, latitude))) : ""};
 }
 
 function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
@@ -253,15 +263,15 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     })) return {here:picked?.name.split(", ")[0] ?? nearbyCity(anchor.longitude, anchor.latitude, reachOf(anchor.radiusKm))?.city ?? null};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
-    if (!point) return null;
-    const city = nearestCity(point.longitude, point.latitude);
-    const where = city.km <= NEARBY_KM ? city.name : (city.km <= NEAR_KM ? strings.globe.nearPlace.replace("Near", "near")
-      : strings.globe.farPlace.replace("{distance}", readableKm(city.km))).replace("{place}", city.name);
-    // One distance is enough: from here, or from the only city it can be described by.
-    const away = strings.headlines.away.replace("{distance}",
-      readableKm(distanceKm(anchor.longitude, anchor.latitude, point.longitude, point.latitude)));
-    return {...point, name:where, away:city.km <= NEAR_KM ? ", " + away : ""};
+    return point && {...point, ...wayTo(point, anchor)};
   }, [empty, cap, area, entries, vectorsFor, language, topic, picked]);
+  // A handful of reports is not what someone turned the globe for.
+  const town = useMemo(() => {
+    if (!cap || area || topic || moving) return null;
+    const found = newsTown(entries.slice(0, sharedEntryCount).map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})), cap, language ?? null);
+    const anchor = groundOf(cap);
+    return found && {...found, ...wayTo(found, anchor), radiusKm:Math.min(anchor.radiusKm, SEARCH_RADIUS_KM)};
+  }, [cap, area, topic, moving, entries, sharedEntryCount, vectorsFor, language]);
 
   // A row names its place only where the heading does not already.
   const places = useMemo(() => {
@@ -305,6 +315,10 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <EnglishLinesNote className={styles.english} />}
       {/* At its end the ring has listed all it has, and what the world adds is not on the map. */}
       {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{listed ? readerStrings.topicScopeRing : readerStrings.topicScope}</p>}
+      {town && display.length > 0 && <div className={styles.actions}><p>{copy.few}</p>
+        <button type="button" onClick={() => goToPlace(town.longitude, town.latitude, {radiusKm:town.radiusKm})}>
+          {interpolate<ReactNode>(copy.town, {place:<bdi key="place">{town.name}</bdi>})} · {copy.townReports.replace("{count}", town.reports.toLocaleString())}{town.away}
+        </button></div>}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (

@@ -67,8 +67,8 @@ export interface GlobeStageApi {
   opening: {longitude: number; latitude: number} | null;
   attachMap(map: ReturnType<typeof mountMap> | null): void;
   /** `name` is what the search called the place. The page keeps it until the globe moves away.
-   * `radiusKm` is the ring that holds a whole state or province. */
-  goToPlace(longitude: number, latitude: number, to?: {name?: string | undefined; region?: PickedPlace["region"]; story?: StoryId; source?: WorldSearchReturn}): void;
+   * `region` has the ring that holds a whole state or province, and `radiusKm` is another one than usual. */
+  goToPlace(longitude: number, latitude: number, to?: {name?: string | undefined; region?: PickedPlace["region"]; radiusKm?: number; story?: StoryId; source?: WorldSearchReturn}): void;
   picked: PickedPlace | null;
   /** A shared link names a state, and its name is being looked up. */
   naming: boolean;
@@ -280,8 +280,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     setPinOrigin(origin => story && origin?.id.iv === story.iv && origin.id.key === story.key ? origin : null);
   }, []);
   const {selectEdition} = coverage;
-  const goToPlace = useCallback((longitude: number, latitude: number, {name, region, story, source}: Parameters<GlobeStageApi["goToPlace"]>[2] = {}) => {
-    const radiusKm = region?.radiusKm ?? SEARCH_RADIUS_KM;
+  const goToPlace = useCallback((longitude: number, latitude: number, {name, region, story, source, radiusKm = region?.radiusKm ?? SEARCH_RADIUS_KM}: Parameters<GlobeStageApi["goToPlace"]>[2] = {}) => {
     // A place search is a new destination. Preserve the outgoing view before clearing its
     // topic or changing editions. Ordinary camera movement continues to replace this entry.
     replaceView(url => withReaderState(url, detent, pickedStory ?? requestedStory?.id ?? null));
