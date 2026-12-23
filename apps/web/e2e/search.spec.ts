@@ -112,7 +112,7 @@ test("words that nothing here has bring the whole world's headlines, said once, 
 
 test("words that the whole day lacks say so and offer another word", async ({ page }) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
-  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” in this day’s news.");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” on this day’s map.");
   // The whole day was searched, so nothing older can be left.
   await expect(list(page).getByRole("button", { name: "Show more headlines" })).toHaveCount(0);
   await expect(list(page).getByRole("button", { name: /^Show all news/ })).toBeAttached();
@@ -131,7 +131,7 @@ test("with a language chosen, the page says that the worldwide headlines are in 
 
 test("a misspelled place without headlines is offered again on the empty page", async ({ page }) => {
   await page.goto("/?ll=20,30&q=Johanesburg");
-  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “Johanesburg” in this day’s news.");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “Johanesburg” on this day’s map.");
   await list(page).getByRole("button", { name: "Did you mean Johannesburg, South Africa?" }).press("Enter");
   await expect.poll(() => at(page).get("ll")).toMatch(/^-26\./);
   expect(at(page).has("q")).toBe(false);

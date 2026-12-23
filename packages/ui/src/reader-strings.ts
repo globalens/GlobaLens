@@ -14,7 +14,7 @@ export const readerStrings = {
   worldInsteadYet:"No headlines with “{topic}” here yet, so these come from the whole world.",
   worldInsteadDay:"No headlines with “{topic}” here at this time, so these come from the whole world and the whole day.",
   worldNewest:"The newest ones are shown.", worldLanguages:"They are in all languages.", otherWord:"Try another word",
-  worldEmpty:"Found no headlines with “{topic}” in this day’s news.", worldError:"Worldwide search could not load.",
+  worldEmpty:"Found no headlines with “{topic}” on this day’s map.", worldError:"Worldwide search could not load.",
   locate:"Show on the map", nearbyReplay:"near", moreCopy:"1 other copy", moreCopies:"{count} other copies",
   openingSearch:"Opening search…", checkingNames:"Checking place names…",
   share:"Share", shareView:"Share this view", shareHelp:"This link includes the map, language, time and topic.", shareLasts:"It works for about a day.",

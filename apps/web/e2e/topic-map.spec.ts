@@ -27,7 +27,7 @@ test("only a listed city headline can be hovered and pinned during a topic searc
   // "patch" occurs within the displayed word "dispatch" only.
   await field.fill("patch");
   await field.press("Enter");
-  await expect(page.getByText("Found no headlines with “patch” in this day’s news.")).toBeAttached();
+  await expect(page.getByText("Found no headlines with “patch” on this day’s map.")).toBeAttached();
   await expect(card).toHaveCount(0);
   await expect.poll(centrePixels).toBe(0);
   await globe.hover();
