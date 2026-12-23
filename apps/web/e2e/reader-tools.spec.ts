@@ -45,7 +45,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
     const hit = rows.find((row:unknown[]) => row[0] === "Synthetic city dispatch");
     const [, lang, hash, place, [[iv, key, t, outlet]]] = hit;
     const others = Array.from({length:11},(_,i) =>
-      ["Synthetic comparison " + i,lang,hash + i,place,[[iv,key + i + 1,t,outlet,"https://comparison.example/" + i]]]);
+      ["Synthetic comparison dispatch " + i,lang,hash + i,place,[[iv,key + i + 1,t,outlet,"https://comparison.example/" + i]]]);
     await route.fulfill({json:[...others,hit]});
   });
   await page.goto("/?ll=-35,140");
@@ -93,7 +93,7 @@ test("Back restores the worldwide search and Forward reopens its collection hour
 });
 
 test("worldwide wire copies keep their sources and return focus to the exact replay", async ({page}) => {
-  await page.route("**/terms-*.json",route => route.fulfill({json:{dispatch:[0,1,2]}}));
+  await page.route("**/terms-*.json",route => route.fulfill({json:{library:[0,1,2]}}));
   const core = "Synthetic council approves new winter library opening plan";
   const path = "/2026/11/30/synthetic-council-approves-new-winter-library-opening-plan/";
   await page.route("**/rows-0.json",async route => {
@@ -109,7 +109,7 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
   });
   await page.goto("/?ll=-35,140");
   await page.getByRole("button",{name:"Search",exact:true}).click();
-  await page.getByRole("searchbox").fill("dispatch");
+  await page.getByRole("searchbox").fill("library");
   await page.getByRole("button",{name:"Search worldwide"}).click();
   const list = page.getByRole("region",{name:"Worldwide headlines"});
   await expect(list.getByRole("link")).toHaveCount(2);
