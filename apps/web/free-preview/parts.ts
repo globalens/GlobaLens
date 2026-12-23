@@ -16,9 +16,9 @@ export const MAX_RANGE_BYTES = 1024 * 1024;
 
 export const partCount = (bytes: number): number => Math.ceil(bytes / PART_BYTES);
 
-/** The address of one part of a map. */
+/** The address of one part of a map. Browsers keep a part for a year, so it names the size too. */
 export function partPath(pin: Pick<PinnedFile, "key">, part: number): string {
-  return `/data/parts/${pin.key}/${String(part).padStart(4, "0")}.bin`;
+  return `/data/parts/${PART_BYTES}/${pin.key}/${String(part).padStart(4, "0")}.bin`;
 }
 
 /** The static address of a file that the day's manifests name: `live/dt=<day>/…` lies in `day/<day>/…`. */
