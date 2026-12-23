@@ -57,6 +57,8 @@ sources:
   #   Natural Earth's vector data, version 4.1.0, through the world-atlas npm package (2.0.2,
   #   ADR-0017), projected when the site is built. The credit line on the map names Natural
   #   Earth and links to its site.
+  # The list of town names that GDELT misreads (ADR-0048) takes some of its points from the
+  # Populated Places named below.
   # Phase 2 also uses Natural Earth 1:10m Populated Places v5.1.2 for offline place
   # search (names, and their other spellings in 25 languages) and regional time-zone
   # hints, and 1:110m Admin 0 v5.1.2 labels for the whole planet. For views without a
