@@ -202,7 +202,11 @@ def _line(
     geo_type = 4 if draw < 0.8 else 1 if draw < 0.92 else 0
     place = ""
     if geo_type == 4:
-        place = f"4#{name}#{country}#{adm1}##{lat}#{lon}#-{1000 + len(name)}#{rng.randrange(900)}"
+        # Near the start of the text. A town that is named late needs another witness (ADR-0048),
+        # and these have none: they would leave the map. `% 250` keeps the draw, so everything
+        # else in a seed's world stays as it was.
+        offset = rng.randrange(900) % 250
+        place = f"4#{name}#{country}#{adm1}##{lat}#{lon}#-{1000 + len(name)}#{offset}"
     elif geo_type == 1:
         place = f"1#{name.rsplit(', ', 1)[-1]}#{country}#{country}##{lat}#{lon}#{country}#20"
     title = None
