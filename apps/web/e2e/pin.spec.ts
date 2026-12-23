@@ -39,17 +39,17 @@ async function ink(page: Page, light: {x: number; y: number}, [left, top, right,
   }, Array.from(png));
 }
 
-async function open(page: Page, zoom: string) {
+async function open(page: Page, zoom: string, feed = "one-city", {longitude, latitude} = LIGHT) {
   await page.clock.setFixedTime(new Date("2026-11-30T00:03:00Z"));
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.route("**/data/now.json", route => route.continue({url:new URL("one-city/now.json", route.request().url()).href}));
+  await page.route("**/data/now.json", route => route.continue({url:new URL(feed + "/now.json", route.request().url()).href}));
   await page.route("https://tiles.openfreemap.org/**", route => {
     const [z, x, y] = (/\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(route.request().url()) ?? []).slice(1).map(Number);
     return z === undefined || x === undefined || y === undefined
       ? route.fulfill({json:{tilejson:"3.0.0", tiles:["https://tiles.openfreemap.org/{z}/{x}/{y}.pbf"]}})
       : route.fulfill({contentType:"application/vnd.mapbox-vector-tile", body:tile(z, x, y)});
   });
-  await page.goto(`/?ll=${LIGHT.latitude},${LIGHT.longitude}${zoom}`);
+  await page.goto(`/?ll=${latitude},${longitude}${zoom}`);
   await expect(page.locator("[data-lens-readout]")).toContainText("40 reports", {timeout:20_000});
   const ring = await page.locator("[data-lens-ring]").boundingBox();
   if (!ring) throw new Error("the map has no Lens ring");
@@ -91,4 +91,14 @@ test("close up the city's own label and a name behind the pin give way, and othe
   await expectClear(page, light);
   await expect.poll(() => ink(page, light, city)).toBe(0);
   expect(await ink(page, light, hamlet)).toBeGreaterThan(40);
+});
+
+test("a pin beside the city leaves the city its name, next to the pin", async ({page}) => {
+  // London is 18 km south of the light, about 12 pixels below it at this zoom.
+  const light = await open(page, "&z=5", "beside-city", {longitude:-0.1167, latitude:51.66});
+  await page.mouse.click(light.x, light.y);
+  await expect(page.locator(".maplibregl-marker")).toBeVisible();
+  await expect.poll(() => ink(page, light, [16, 2, 70, 24]), {timeout:15_000}).toBeGreaterThan(40);
+  // Written under the light it would read as the pin's own name.
+  await expect.poll(() => ink(page, light, [-34, 10, 8, 30])).toBe(0);
 });
