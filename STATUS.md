@@ -1,6 +1,6 @@
 # Phase 2 · The GlobaLens reader
 
-## Resume here · 22 December
+## Resume here · 23 December
 
 On 21 December the owner asked the lead chat to take control of the project as its orchestrator. It plans, writes briefs and checks results; separate chats build, one track each. [The implementation plan](docs/3.0/implementation-plan.md) lists the tracks, the files each one owns and what each gate asks for. Claude has led since 19 December, with the authority Codex had: it pushes branches and opens pull requests, and merging stays with the owner. Codex's unfinished local work is saved outside the repository, in the owner's private fixtures folder (`codex-backup-2026-12-19`), with a README that explains how to restore it.
 
@@ -16,11 +16,14 @@ The merge ran `images.yml` for the first time. It built the server's four progra
 
 It also holds [#139](https://github.com/globalens/GlobaLens/pull/139): on a saved day every time on the page is UTC, while the live site keeps the reader's own clock. With it came [#137](https://github.com/globalens/GlobaLens/pull/137), where "Show more headlines" only adds rows below the ones already shown and Back returns to the same list, and [#138](https://github.com/globalens/GlobaLens/pull/138), which steadies browser tests.
 
+**The third landing, [#145](https://github.com/globalens/GlobaLens/pull/145), joins what was built while the preview waited:** a checked model of the lease ([#140](https://github.com/globalens/GlobaLens/pull/140)), tests that kill the real pipeline on purpose ([#141](https://github.com/globalens/GlobaLens/pull/141)), a search over the whole day that also finds states and provinces ([#142](https://github.com/globalens/GlobaLens/pull/142)), a city that keeps its name beside a pin ([#143](https://github.com/globalens/GlobaLens/pull/143)), and a rule that keeps a headline off a town when nothing speaks for it ([#144](https://github.com/globalens/GlobaLens/pull/144)). **The saved day has to be packed again before this landing goes online,** because #142 and #144 change what the pack holds. That means a new release in `globalens/editions` and its fingerprint in `edition.json`. The preview refuses to build with the old pack.
+
 **Next, in this order:**
 
 1. **The free preview,** at `globalens-preview.newsglobe.workers.dev`. The newest run of the `free-preview` workflow says whether it is up. The owner has made the accounts, the private repository `globalens/editions` and the two keys, which end on 22 March 2027. `docs/runbooks/free-preview.md` says how to change the preview and how to take it down.
-2. **The server,** by the steps in `docs/runbooks/README.md`, once the owner wants one.
-3. **The rest of Wave 1:** track 1G (a model of the lease, and tests that break things on purpose) and the frame rate, measured while the Mac is quiet. Then Gate 1.
+2. **The third landing and the preview's first update:** finish the reviews, pack the day once, then ask the owner once for both.
+3. **The server,** by the steps in `docs/runbooks/README.md`, once the owner wants one.
+4. **The rest of Wave 1:** the frame rate, measured while the Mac is quiet. Then Gate 1.
 
 Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would tag `v3.0.0-p1` before Phase 1 has closed.
 
@@ -31,7 +34,7 @@ Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would
 - **The old pull requests are closed.** On 21 December the owner agreed to close the 60 that newer work had replaced (#16 to #81, except [#30](https://github.com/globalens/GlobaLens/pull/30), whose monthly map rebuild waits for a decision). [#89](https://github.com/globalens/GlobaLens/pull/89) maps each one to the pull request that landed its work. Their branches still exist.
 - **Wave 1:**
 
-| Track | Pull requests | State on 22 December |
+| Track | Pull requests | State on 23 December |
 |---|---|---|
 | 1A · Server path | [#101](https://github.com/globalens/GlobaLens/pull/101), [#105](https://github.com/globalens/GlobaLens/pull/105), [#112](https://github.com/globalens/GlobaLens/pull/112), [#118](https://github.com/globalens/GlobaLens/pull/118), [#121](https://github.com/globalens/GlobaLens/pull/121) | Merged. Rehearsed end to end in CI on x64 and arm64 |
 | 1B · Site and storage path | [#104](https://github.com/globalens/GlobaLens/pull/104), [#110](https://github.com/globalens/GlobaLens/pull/110), [#113](https://github.com/globalens/GlobaLens/pull/113), [#116](https://github.com/globalens/GlobaLens/pull/116), [#119](https://github.com/globalens/GlobaLens/pull/119) | Merged. The free preview is set up ([#126](https://github.com/globalens/GlobaLens/pull/126)); storage and the live site stay switched off |
@@ -47,16 +50,22 @@ Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would
 | Right places | [#129](https://github.com/globalens/GlobaLens/pull/129) | In the second landing, reviewed. The search knows 7,375 places instead of 1,251 *(research)*, from Natural Earth's larger city list (public domain; the owner approved the download on 22 December). It stays silent instead of suggesting a wrong place, and the page takes the name of the place someone picks |
 | A phone's map files | [#131](https://github.com/globalens/GlobaLens/pull/131) | In the second landing, reviewed. A phone starts its decoding worker only when there is a file to decode, which also ends a random red test |
 | 1J · Faster answers | [#135](https://github.com/globalens/GlobaLens/pull/135) | In the second landing. The browser suite runs in four parts with the same tests, so a pull request has its answer in about 12 minutes instead of about 25 *(research)*. `ci-ok` now also fails when a part is skipped |
+| 1G · Proof of the pipeline | [#140](https://github.com/globalens/GlobaLens/pull/140), [#141](https://github.com/globalens/GlobaLens/pull/141) | In the third landing, not reviewed yet. TLC checks a model of the ledger's lease (ADR-0047), and eight broken versions of it fail as they should. The chaos harness kills and freezes the real programs: briefly on pull requests that touch the pipeline, and over a day of files every night. Its first full run found no fault |
+| The search | [#142](https://github.com/globalens/GlobaLens/pull/142), [#143](https://github.com/globalens/GlobaLens/pull/143) | In the third landing, reviewed once, and the fixes are being checked. One search looks at every headline of the day and shows the ring's own first. States, provinces and a few wider areas are places. Enter finds the right place for 741 of 884 tries, 445 before *(research)* |
+| The right spot | [#144](https://github.com/globalens/GlobaLens/pull/144) | In the third landing, its review is under way. A headline stands at a town only when something in GDELT's record speaks for that town (ADR-0048). On a day the rule had not seen, 79 of 100 are in the right state, 72 before *(research)*. The master plan asks for 85 |
 
 - **Random browser failures.** Five browser tests went red at random until 22 December, each for a fault that a reader could meet. The second landing holds the last of the fixes. An older branch can still go red, so read the failing test before you run it again. Four more tests raced a slow machine and now wait for the page instead ([#138](https://github.com/globalens/GlobaLens/pull/138), [#139](https://github.com/globalens/GlobaLens/pull/139)). A merge needs a green `ci-ok`, so a random failure holds it up. Steady the test instead of running it again.
 - **Kernel files:** an independent chat read every changed line of the ledger in #109, #115, #120 and #122, then the fixes, and found it sound. It took four rules out one by one, and a test caught each. On 22 December the owner accepted this in place of their own line-by-line review. Ask again for the next change to a kernel.
 - **Small tasks, next:**
-  - A search that finds nothing in the ring stops there and offers "Search worldwide"; it could go on by itself. The search offers no states or provinces, so "Florida" finds only a town in Uruguay.
-  - GDELT mixes up towns with the same name: news from Cambridge in Maryland shows near London. The outlet's own country could settle many of these.
+  - Headlines that name their town early are far more often in the right state: 92 of 100 against 38, after the new rule *(research, few late ones judged)*. The list could show them first.
+  - The page counts at most 100,000 reports. It takes the newest hours first and then any older hour that still fits, so on 10 November five hours in the middle of the day go uncounted.
+  - The outlet table and the list of misread town names come from one week, 9 to 15 November. When they are a month old, make them again (`python -m gdelt.make_place_tables`) and read the list.
+  - Before a standby server is promoted (Phase 2), the ledger's epoch must be in the commits of `fence.py`, `aside.py` and `publish.py`, and in the comparison of `now.json`. The start-up guard does not stop a process that already runs.
+  - A publisher that hangs without dying holds up publishing until someone stops it.
+  - The chaos harness does not cover enrichment jobs and tier 2 yet, and its nightly traces are not kept in storage.
   - One big story still takes several rows. In the preview's trial run, London's first eight rows told six stories *(research)*.
   - The page's first layout is slow on a slow phone.
   - Two builds of one commit can differ in `404.html`, so `mise run web:repro` fails now and then.
-  - Zoomed out, a pin just outside a big city takes the city's name, and the city then has none. Name the pin only when the city is within about 10 km.
   - 33 province names in the city list are damaged. No reader sees one today.
 
 ### Still open from the 10 December goal
