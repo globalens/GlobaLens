@@ -112,7 +112,7 @@ test("words that nothing here has bring the whole world's headlines, said once, 
 
 test("words that the whole day lacks say so and offer another word", async ({ page }) => {
   await page.goto("/?ll=20,30&q=nothing-like-this");
-  await expect(list(page).getByRole("status")).toHaveText("No headlines with “nothing-like-this” anywhere in this day’s news.");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “nothing-like-this” in this day’s news.");
   await expect(list(page).getByRole("button", { name: /^Show all news/ })).toBeAttached();
   await list(page).getByRole("button", { name: "Try another word" }).press("Enter");
   const field = page.getByRole("searchbox");
@@ -123,12 +123,52 @@ test("words that the whole day lacks say so and offer another word", async ({ pa
 });
 
 test("a worldwide search that fails says so and can be tried again", async ({ page }) => {
-  await page.route("**/reader-search/v1/*/terms-*.json", route => route.abort());
+  await page.route("**/reader-search/v2/*/terms-*.json", route => route.abort());
   await page.goto("/?ll=-35,140&q=dispatch");
   await expect(list(page).getByRole("status")).toHaveText("No headlines with “dispatch” here. Worldwide search could not load.");
-  await page.unroute("**/reader-search/v1/*/terms-*.json");
+  await page.unroute("**/reader-search/v2/*/terms-*.json");
   await list(page).getByRole("button", { name: "Search worldwide" }).press("Enter");
-  await expect(list(page).getByRole("link", { name: "Synthetic city dispatch" }).first()).toBeAttached();
+  // The button is gone, and the keyboard goes on at the first thing that it brought.
+  await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("link").first()).toBeFocused();
+});
+
+test("a headline that names only a country is found in the world, says so, and has no map button", async ({ page }) => {
+  await page.goto("/?ll=-35,140&q=country%20dispatch");
+  const row = list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("listitem");
+  await expect(row.getByRole("link", { name: "Synthetic country dispatch" })).toBeVisible();
+  await expect(row.first()).toContainText("Spain");
+  await expect(row.getByRole("button", { name: /Show on map/ })).toHaveCount(0);
+});
+
+test("without the index, the ring still finds its headlines", async ({ page }) => {
+  await page.route("**/reader-search/v2/*/*.json", route => route.abort());
+  await page.goto("/?ll=20,30&q=dispatch");
+  await expect(list(page).getByRole("link", { name: "Synthetic city dispatch" })).toBeVisible();
+  await expect(list(page).getByRole("list", { name: "Worldwide headlines" })).toHaveCount(0);
+});
+
+test("turning the globe over an empty sea says the sentence once", async ({ page }) => {
+  await page.goto("/?ll=-35,140&q=dispatch");
+  const world = list(page).getByRole("list", { name: "Worldwide headlines" });
+  await expect(world).toBeVisible();
+  const said = await heard(page);
+  const globe = page.getByRole("application").or(page.locator("canvas")).first();
+  await globe.focus();
+  for (let i = 0; i < 3; i++) {
+    const before = at(page).get("ll");
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => at(page).get("ll")).not.toBe(before);
+  }
+  await page.waitForTimeout(500);
+  await expect(world).toBeVisible();
+  expect((await said()).length).toBeLessThanOrEqual(1);
+});
+
+test("the map headline of a worldwide result takes the keyboard", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone has no keyboard here");
+  await page.goto("/?ll=-35,140&q=city%20dispatch");
+  await list(page).getByRole("button", { name: /Show on map/ }).first().press("Enter");
+  await expect(page.getByRole("button", { name: "Close map headline" })).toBeFocused();
 });
 
 test("Florida goes to the state, with a ring around all of it", async ({ page }) => {

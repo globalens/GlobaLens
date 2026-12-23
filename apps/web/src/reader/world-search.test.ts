@@ -1,38 +1,96 @@
+import {createLensCap} from "@globalens/lens/cap";
 import {expect,test,vi} from "vitest";
-import {bucket, searchWorld} from "./world-search";
-const root = "https://example.test/reader-search/v1/" + "0".repeat(32) + "/";
-const row = {title:"Synthetic market opens",language:0,latitude:50,longitude:30,outlet:"weekly.example",url:null,iv:40,key:1};
-test("intersects literal terms and only reads the matching row chunk", async () => {
-  const pages:Record<string,unknown> = {["terms-"+bucket("market")+".json"]:{market:[0,100]},
-    ["terms-"+bucket("opens")+".json"]:{opens:[0]}, "rows-0.json":[row]};
-  const fetcher = vi.fn<typeof fetch>(async url => new Response(JSON.stringify(pages[String(url).slice(root.length)])));
-  expect(await searchWorld(root,"Márket opens",new AbortController().signal,fetcher)).toEqual([row]);
-  expect(fetcher).toHaveBeenCalledTimes(3);
-});
-test.each([{url:"javascript:alert(1)"},{iv:Number.MAX_SAFE_INTEGER}])("search rejects unusable story metadata %j", async invalid => {
-  const fetcher:typeof fetch = async url => new Response(JSON.stringify(String(url).includes("terms-") ?
-    {market:[0]} : [{...row,...invalid}]));
-  await expect(searchWorld(root,"market",new AbortController().signal,fetcher)).rejects.toThrow("Invalid topic result");
+import {TopicQuery} from "../lens/topic-query";
+import {bucket,SearchIndex} from "./search-index";
+import {groupWorldHits,searchWorld} from "./world-search";
+
+const root = "https://example.test/reader-search/v2/" + "0".repeat(32) + "/";
+const signal = new AbortController().signal;
+type Row = [title:string, language:number, hash:string, place:number | number[], reports:unknown[][]];
+const point = (longitude:number, latitude:number) => createLensCap(longitude,latitude,0).center.map(n => Math.round(n * 32767));
+const report = (iv:number, outlet = "weekly.example", url:string | null = null) => [iv,1,iv * 15,outlet,url];
+const row = (title:string, place:number | number[], ...reports:unknown[][]): Row => [title,0,title,place,reports];
+// Two squares, one at 30° E 50° N and one at 100° W 40° N, then one country without a town.
+const kyiv = point(30.5,50.4), kansas = point(-99.5,40.5);
+const rows = [row("Synthetic market opens",kyiv,report(40),report(39,"daily.example")), row("Synthetic harbour",kyiv,report(30)),
+  row("Synthetic market closes",kansas,report(50)), row("National market report",0,report(60))];
+
+/** The index as the job writes it, two headlines to a file and four parts. */
+function index(headlines:Row[] = rows, terms:Record<string,number[]> = {market:[3,2,0],opens:[0],harbour:[1],synthetic:[2,0,1]}) {
+  const files:Record<string,unknown> = {"places.json":{v:2,chunk:2,parts:4,squares:[140 * 360 + 210,2,130 * 360 + 80,1],
+    areas:[[1,"UP",1,"Ukraine"]]}};
+  for (let part = 0; part < 4; part++) files[`terms-${part}.json`] = Object.fromEntries(Object.entries(terms).filter(([word]) => bucket(word,4) === part));
+  for (let i = 0; i < headlines.length; i += 2) files[`rows-${i / 2}.json`] = headlines.slice(i,i + 2);
+  const fetcher = vi.fn<typeof fetch>(async url => new Response(JSON.stringify(files[(url as URL).href.slice(root.length)])));
+  return {found:new SearchIndex(root,fetcher),fetcher,files};
+}
+const titles = ({hits}:{hits:{title:string}[]}) => [...new Set(hits.map(hit => hit.title))];
+
+test("every word has to be there, and only the files with matches are read", async () => {
+  const {found,fetcher} = index();
+  expect(titles(await searchWorld(found,"Márket opens"))).toEqual([]);
+  expect(titles(await searchWorld(found,"MARKET opens"))).toEqual(["Synthetic market opens"]);
+  expect(fetcher.mock.calls.map(([url]) => (url as URL).href.slice(root.length)).filter(file => file.startsWith("rows"))).toEqual(["rows-0.json"]);
 });
 
-test("search ignores archived title templates but keeps articles discussing template variables", async () => {
-  const article = {...row,title:"Market editors investigate the %%title%% publishing bug",key:2};
-  const fetcher:typeof fetch = async url => new Response(JSON.stringify(String(url).includes("terms-") ?
-    {market:[0,1]} : [{...row,title:"%%title%% | Synthetic Market"}, article]));
-  expect(await searchWorld(root,"market",new AbortController().signal,fetcher)).toEqual([article]);
+test("the world comes newest first, and a headline without a town says what it names", async () => {
+  const {hits,more} = await searchWorld(index().found,"market");
+  expect(more).toBe(false);
+  expect(hits.map(hit => [hit.title,hit.outlet,hit.area])).toEqual([["National market report","weekly.example","Ukraine"],
+    ["Synthetic market closes","weekly.example",undefined],["Synthetic market opens","weekly.example",undefined],["Synthetic market opens","daily.example",undefined]]);
+  expect(hits[0]?.place).toBeUndefined();
+  expect(hits[1]?.place?.latitude).toBeCloseTo(40.5,1);
+  expect(groupWorldHits(hits).map(group => group.length)).toEqual([1,1,2]);
 });
 
-test("intersects the entire query before limiting results and accepts a marked English line", async () => {
-  const words = "one two three four five six seven eight ninth".split(" ");
-  const posts:Record<string,Record<string,number[]>> = {};
-  for (const word of words) {
-    const name = "terms-"+bucket(word)+".json";
-    (posts[name] ??= {})[word] = word === "ninth" ? [12] : Array.from({length:13},(_,i)=>i);
-  }
-  const gloss = {text:"A synthetic English title",model:"fixture",rough:false};
-  const fetcher:typeof fetch = async url => {
-    const name = String(url).slice(root.length);
-    return new Response(JSON.stringify(name.startsWith("rows") ? Array.from({length:13},()=>({...row,gloss})) : posts[name]));
-  };
-  expect(await searchWorld(root,words.join(" "),new AbortController().signal,fetcher)).toEqual([{...row,gloss}]);
+test("one lookup answers for a ring, a country and the world", async () => {
+  const {found,fetcher} = index();
+  const ring = (longitude:number,latitude:number,km:number,language:number | null = null) =>
+    new TopicQuery(found,"market",createLensCap(longitude,latitude,km / 6371),undefined,language).next(signal);
+  const near = await ring(30,50,200);
+  expect(near).toMatchObject({more:false,rows:[{title:"Synthetic market opens",copies:1,outlets:2,proximity:0}]});
+  expect(near.rows[0]?.distanceKm).toBeGreaterThan(40);
+  expect((await ring(30,50,20)).rows).toEqual([]);
+  expect((await ring(30,50,200,3)).rows).toEqual([]);
+  expect((await ring(0,45,9000)).rows).toHaveLength(2);
+  const area = new TopicQuery(found,"market",createLensCap(0,0,1),{kind:1,code:"UP",name:"Ukraine"},null);
+  expect(await area.next(signal)).toMatchObject({more:false,rows:[{title:"National market report"}]});
+  // Another ring asked for no word again.
+  expect(fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("terms-"))).toHaveLength(1);
+});
+
+test("a long list comes in pages, each from a few files", async () => {
+  const many = Array.from({length:120},(_,i) => row(`Synthetic item ${i} ${String.fromCharCode(97 + i % 26)}${i}`,kyiv,report(1000 - i)));
+  const {found,fetcher,files} = index(many,{synthetic:many.map((_,i) => i)});
+  files["places.json"] = {v:2,chunk:2,parts:4,squares:[140 * 360 + 210,120],areas:[]};
+  const query = new TopicQuery(found,"synthetic",createLensCap(30.5,50.4,0.1),undefined,null);
+  const first = await query.next(signal);
+  expect(first).toMatchObject({more:true});
+  expect(first.rows).toHaveLength(48);
+  expect(fetcher.mock.calls.filter(([url]) => (url as URL).href.includes("rows-"))).toHaveLength(24);
+  expect((await query.next(signal)).rows).toHaveLength(96);
+  expect(await query.next(signal)).toMatchObject({more:false,rows:{length:120}});
+});
+
+test("titles that no list shows are not an answer", async () => {
+  const {found} = index([row("%%title%% | Synthetic Market",kyiv,report(40)),row("Editors investigate the %%title%% publishing bug",kyiv,report(30))],{market:[0],title:[0,1]});
+  expect(await searchWorld(found,"market")).toEqual({hits:[],more:false});
+  expect(titles(await searchWorld(found,"title"))).toEqual(["Editors investigate the %%title%% publishing bug"]);
+});
+
+test.each([[60,1,900,"weekly.example","javascript:alert(1)"],[Number.MAX_SAFE_INTEGER,1,900,"weekly.example",null],
+  [60,1,900,"weekly.example",null,["","model",false]]])("an unusable report is refused: %j", async (...broken) => {
+  await expect(searchWorld(index([row("Synthetic market opens",kyiv,broken)],{market:[0]}).found,"market")).rejects.toThrow("Invalid search result");
+});
+
+test("an English line is found and stays with its report", async () => {
+  const {found} = index([row("Mercado sintético",kyiv,[...report(40),["A synthetic market","fixture",true]])],{market:[0]});
+  expect((await searchWorld(found,"market")).hits[0]?.gloss).toEqual({text:"A synthetic market",source:"mt",model:"fixture",rough:true});
+});
+
+test("a file that failed is asked for again", async () => {
+  const {found,fetcher} = index();
+  fetcher.mockRejectedValueOnce(new TypeError("offline"));
+  await expect(searchWorld(found,"market")).rejects.toThrow("offline");
+  expect((await searchWorld(found,"market")).hits).toHaveLength(4);
 });

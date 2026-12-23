@@ -2,8 +2,10 @@
 
 public/place-names/regions.json holds the name, the country, and the smallest ring that fits each
 region. The search box reads it when it opens. Other spellings are in regions-<script>.json, read
-when someone first types in that script. The place names themselves are made by gen-places.py, whose
-two lists tell this script which regions share a name with a city or a town. Run that one first.
+when someone first types in that script. apps/jobs/reader/area-names.json names GDELT's codes for
+countries and regions, for the headlines in the worldwide search that name no town. The place names
+themselves are made by gen-places.py, whose two lists tell this script which regions share a name
+with a city or a town. Run that one first.
 
 Input: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson
 It is the file that packages/basemap/build/sources.json pins for the map.
@@ -1044,3 +1046,73 @@ write(
 found = [other_names(row, taken) for row in rows]
 for script in sorted(set(SCRIPTS.values())):
     write("regions-" + script, ["|".join(spelled.get(script, [])) for spelled in found])
+
+# ------------------------------------------------------------------------------------- GDELT codes
+
+# Codes that Natural Earth's states and provinces do not carry (packages/basemap/build/keys.ts has
+# the same exceptions for the map).
+AREAS = {
+    **{"AA": "Aruba", "AY": "Antarctica", "BD": "Bermuda", "CJ": "Cayman Islands"},
+    **{
+        "CW": "Cook Islands",
+        "FK": "Falkland Islands",
+        "FO": "Faroe Islands",
+        "FP": "French Polynesia",
+        "GI": "Gibraltar",
+    },
+    **{"GK": "Guernsey", "GP": "Guadeloupe", "GQ": "Guam", "GZ": "Gaza Strip", "HK": "Hong Kong"},
+    **{"IM": "Isle of Man", "JE": "Jersey", "MB": "Martinique", "MC": "Macao", "MF": "Mayotte"},
+    **{"MN": "Monaco", "MV": "Maldives", "NC": "New Caledonia", "NF": "Norfolk Island"},
+    **{
+        "NU": "Nicaragua",
+        "RB": "Serbia",
+        "RE": "Réunion",
+        "RI": "Serbia",
+        "RM": "Marshall Islands",
+    },
+    **{"RN": "Saint Martin", "RQ": "Puerto Rico", "SH": "Saint Helena", "SN": "Singapore"},
+    **{
+        "SV": "Svalbard",
+        "TN": "Tonga",
+        "TV": "Tuvalu",
+        "USPR": "Puerto Rico",
+        "VI": "British Virgin Islands",
+    },
+    **{"VQ": "United States Virgin Islands", "WI": "Western Sahara"},
+    **{"VT": "Vatican City", "WE": "West Bank", "YI": "Serbia and Montenegro"},
+}
+SPAIN = {
+    **{"Islas Baleares": "SP07", "La Rioja": "SP27", "Madrid": "SP29", "Murcia": "SP31"},
+    **{"Foral de Navarra": "SP32", "Asturias": "SP34", "Cantabria": "SP39", "Andalucía": "SP51"},
+    **{"Aragón": "SP52", "Canary Is.": "SP53", "Castilla-La Mancha": "SP54"},
+    **{"Castilla y León": "SP55", "Cataluña": "SP56", "Extremadura": "SP57", "Galicia": "SP58"},
+    **{"País Vasco": "SP59", "Valenciana": "SP60"},
+}
+in_english = {
+    (country, value): name for country, column, value, name, _ in REGIONS if column == "region"
+}
+owners = defaultdict(Counter)
+carried = defaultdict(set)
+for feature in features:
+    unit = feature["properties"]
+    if owner := code_of(unit):
+        owners[owner][country_names.get(unit["iso_a2"])] += 1
+    if not unit["name"]:
+        continue
+    name, country = english(unit), country_of(unit)
+    code = unit["gns_adm1"] or unit["fips"]
+    if unit["admin"] == "United States of America":
+        code = "US" + unit["postal"]
+    elif unit["admin"] == "Spain":
+        code = SPAIN.get(unit["region"])
+    if unit["admin"] in {"Spain", "Italy"}:
+        name = in_english.get((unit["admin"], unit["region"]), unit["region"])
+    if code:
+        carried[code].add(f"{name}, {country}" if country else name)
+area_names = {code: name for code, names in owners.items() if (name := names.most_common(1)[0][0])}
+# A code that several of today's regions share is an older, larger region: its country says enough.
+area_names |= {code: min(names) for code, names in carried.items() if len(names) == 1}
+area_names |= AREAS
+(web.parent / "jobs/reader/area-names.json").write_text(
+    json.dumps(area_names, ensure_ascii=False, indent=0, sort_keys=True) + "\n"
+)

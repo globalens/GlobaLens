@@ -1,5 +1,6 @@
 import {readerStrings as copy, strings} from "@globalens/ui";
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
+import {SEARCH_FOLDER} from "../data/now";
 import {useGlobeStage} from "../globe/provider";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
@@ -21,7 +22,7 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
   // The words that are searched already are selected, so typing replaces them.
   useEffect(() => {if (!resume) {field.current?.focus(); field.current?.select();}}, [resume]);
   const [position,setPosition] = useState(resume);
-  const ref = position ? "reader-search/v1/" + position.edition + "/" : coverage.shownNow?.search;
+  const ref = position ? SEARCH_FOLDER + position.edition + "/" : coverage.shownNow?.search;
   const searchRoot = ref && coverage.windowData ? new URL(ref,coverage.windowData.base).href : null;
   const topic = useTopic();
   const [query,setQuery] = useState(resume?.query ?? topic);

@@ -1,21 +1,25 @@
+import {readFileSync} from "node:fs";
 import {expect,test} from "vitest";
-import {topicMatcher} from "./topic";
+import {headlineWords,searchWords,topicMatcher} from "./topic";
 
-test("words match across punctuation and case but not inside longer names", () => {
-  const match = topicMatcher("weather");
-  expect(match("Mayweather opens a boxing gym")).toBe(false);
-  expect(match("Weekend weatherproofing workshop")).toBe(false);
-  expect(match("Wet-weather warning")).toBe(true);
-  expect(match("WEATHER: Friday outlook")).toBe(true);
-  expect(topicMatcher("mayweather")("Mayweather opens a boxing gym")).toBe(true);
+const {cases} = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/search-words.json", import.meta.url), "utf8")) as
+  {cases: {topic:string; asks:string[]; title:string; found:boolean}[]};
+
+test.each(cases)("$topic in “$title”: $found", ({topic,asks,title,found}) => {
+  expect(searchWords(topic)).toEqual(asks);
+  expect(topicMatcher(topic)(title)).toBe(found);
 });
 
-test("Unicode words, original headlines without spaces and English glosses stay searchable", () => {
-  expect(topicMatcher("погода")("Погода: прогноз на п’ятницю")).toBe(true);
-  expect(topicMatcher("سلام")("السلام")).toBe(false);
-  expect(topicMatcher("سلام")("سلام، باران")).toBe(true);
-  expect(topicMatcher("地震")("東京地震速報")).toBe(true);
-  expect(topicMatcher("ฝน")("กรุงเทพฝนตก")).toBe(true);
-  expect(topicMatcher("forecast Français")("Point météo français", "Friday forecast")).toBe(true);
-  expect(topicMatcher("C++")("Introduction to C++17")).toBe(true);
+test("words may stand in any order, and in the English line", () => {
+  expect(topicMatcher("forecast Français")("Point météo français", "Friday forecast")).toBe(true);
+  expect(topicMatcher("friday rain")("Rain on Friday")).toBe(true);
+  expect(topicMatcher("friday snow")("Rain on Friday")).toBe(false);
+});
+
+test("no topic takes every headline", () => {
+  expect(topicMatcher("  ")("Rain on Friday")).toBe(true);
+});
+
+test("a headline is filed with and without its accents", () => {
+  expect([...headlineWords("Çalışma, 大雪")]).toEqual(["çalışma", "calisma", "大", "雪", "大雪"]);
 });

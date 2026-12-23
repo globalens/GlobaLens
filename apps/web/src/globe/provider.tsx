@@ -78,6 +78,8 @@ export interface GlobeStageApi {
   answerStory(story: StoryId): boolean;
   showStoryOnMap(story: StoryId, button: HTMLButtonElement): void;
   newspaperPinOpen: boolean;
+  /** The pin was asked for in the worldwide list, whose button has gone. */
+  pinFromList: boolean;
   returnToNewspaper(): boolean;
   navigationRevision: number;
   pickedStory: StoryId | null;
@@ -207,6 +209,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
   const [topicPage, setTopicPage] = useState<TopicPage | null>(null);
   const [pickedStory, storePickedStory] = useState<StoryId | null>(null);
+  const [pinFromList, setPinFromList] = useState(false);
   const [pinOrigin, setPinOrigin] = useState<NewspaperPin | null>(null);
   const returning = useRef<NewspaperPosition | null>(null);
   const suspendNewspaper = useCallback(() => {
@@ -249,6 +252,7 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     }
     const place = name ? {name, longitude, latitude, ...(regionKm && {isRegion:true})} : null;
     pushPlace(next, source, place);
+    setPinFromList(!!story && !!source?.inList);
     choose(place, [longitude, latitude], radiusKm);
 
     selectTopic("");
@@ -330,9 +334,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, newspaperPinOpen: !!pinOrigin, pinFromList, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, flying, setFlying, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
-    [topicPage, lon, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
+    [topicPage, lon, opening, attachMap, goToPlace, picked, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, pinOrigin, pinFromList, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (
