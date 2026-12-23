@@ -1,9 +1,9 @@
 {
   "$comment": "The one saved day the free preview may show (ADR-0037). Merging a change to this file is the owner's approval of that day. The values come from the receipt of apps/jobs/reader/edition.py; the news itself is never committed. While day is null the workflow stops with a message.",
   "day": "2026-11-10",
-  "sha256": "4a64e513eaab6d92e6e8057b909ef15c9fce5675aff360c5acd0156a8a293dc6",
-  "bytes": 104244970,
-  "headlines": 268429,
-  "outlets": 10646,
+  "sha256": "134aeb64c44bcbc14b09ac5e64b07888d395642b1d356ce20c8afc9ef4b08d94",
+  "bytes": 116664978,
+  "headlines": 248448,
+  "outlets": 10424,
   "english_lines": 0
 }
