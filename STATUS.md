@@ -30,7 +30,7 @@ The saved day came with [#126](https://github.com/globalens/GlobaLens/pull/126),
 
 - A whole walk worked in Chromium at 390, 1,440 and 2,560 pixels, in WebKit, the engine inside Safari, on a phone's screen upright and sideways, and in Firefox at 1,440: opening, a place, a word, "Show on map", Back and the four other pages. In each browser a stranger could open a copied address. The deploy's own checks from outside passed.
 - The first headline came after 2.2 to 3.7 seconds at desktop size. About 1.7 of them go to the hours of the day, which the reader fetches one after another (`admit` in `apps/web/src/data/point-window.ts`).
-- An opening counts 28 reads on a phone and 49 on a computer. Someone who searches twice, jumps to a headline's place and goes back counts 131 to 181, most of them pieces of the two maps. So the 100,000 free reads a day are about 550 to 760 such visitors.
+- An opening counts 27 reads on a phone and 48 on a computer. Someone who searches twice, jumps to a headline's place and goes back counts 110 to 160, most of them pieces of the two maps. The search's own files are free. So the 100,000 free reads a day are about 600 to 900 such visitors.
 
 Do not merge [#82](https://github.com/globalens/GlobaLens/pull/82) yet. It would tag `v3.0.0-p1` before Phase 1 has closed.
 
