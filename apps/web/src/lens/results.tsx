@@ -10,6 +10,8 @@ import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { openSearch, selectTopic, useTopic } from "../reader/use-topic";
 import { reportedAt, useWorld, worldCopies } from "../reader/use-world";
+import { useSuggestion } from "../reader/use-suggestion";
+import { destinationOf } from "../globe/picked-place";
 import { dismissWorldSearch, worldSearchReturn } from "../reader/world-history";
 import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
 import { readableKm } from "../globe/geometry";
@@ -188,6 +190,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const worldRows = world && world !== "failed" ? world.groups : [];
   // The index holds every headline that the site shows, so nothing is left to look for.
   const nowhere = !!world && world !== "failed" && !world.groups.length;
+  const suggestion = useSuggestion(topic, nowhere);
   const worldEnd = useRef<HTMLDivElement>(null);
   const worldList = useRef<HTMLUListElement>(null);
   // The button for another try goes away with what it brought. The keyboard goes on there.
@@ -294,7 +297,10 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           {world === "failed" && " " + readerStrings.worldError}</>}</p>
         {(world === "failed" || (attempt > 0 && index && !world)) && <div className={styles.actions}><button type="button" className={styles.first} aria-disabled={!world}
           onClick={() => { if (world) { tried.current = true; setAttempt(n => n + 1); } }}>{readerStrings.searchWorld}</button></div>}
-        {nowhere && <div ref={worldEnd} className={styles.actions}><button type="button" className={styles.first} onClick={openSearch}>{readerStrings.otherWord}</button></div>}
+        {nowhere && <div ref={worldEnd} className={styles.actions}>
+          {suggestion && <button type="button" className={styles.first} onClick={() => goToPlace(suggestion.longitude, suggestion.latitude, destinationOf(suggestion))}>
+            {interpolate<ReactNode>(readerStrings.meantPlace, {place:<bdi key="place">{suggestion.name}</bdi>})}</button>}
+          <button type="button" className={suggestion ? undefined : styles.first} onClick={openSearch}>{readerStrings.otherWord}</button></div>}
       </> : <p role="status" className={styles.none}>{page.more ? copy.continue : area ? copy.areaEmpty : limited ? copy.limitedEmpty : copy.empty}</p>
       )}
       {nearby && <div className={styles.actions}>{"here" in nearby ? <button type="button" onClick={() => selectTopic("")}>

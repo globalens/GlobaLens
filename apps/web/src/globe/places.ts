@@ -1,7 +1,9 @@
+import { isDisputed } from "./disputed";
 import index from "./place-index.json";
 
-/** A country stands at its capital. A state has the ring that fits it; everything else, the usual one. */
-export interface Place { name: string; latitude: number; longitude: number; isCountry?: true; radiusKm?: number }
+/** A country stands at its capital. A state has the ring that fits it, and a code that a link can carry;
+ * everything else has the usual ring. */
+export interface Place { name: string; latitude: number; longitude: number; isCountry?: true; radiusKm?: number; code?: string }
 type City = readonly [city: string, country: string, lon: number, lat: number, zone: string, capital: number, area: string | undefined];
 const areas: Readonly<Record<string, string>> = index.areas;
 const regions = index.regions as [country:string, zone:string][];
@@ -56,7 +58,7 @@ const fold = foldPlace;
 const foldAll = (list: readonly string[]) => list.length ? fold(list.join(";")).split(";").map(name => name.trim()) : [];
 const short = (country: string) => country === "United States of America" ? "United States" : country;
 function display([city, country, longitude, latitude, , , area]: City): Place {
-  const shortCountry = short(country);
+  const shortCountry = isDisputed(city) ? city : short(country);
   return {name: !country || city === shortCountry ? city : city + ", " + (area ? area + ", " : "") + shortCountry, longitude, latitude};
 }
 
@@ -100,22 +102,25 @@ export function readTowns(file: TownFile): Towns {
  * tells one from a city of the same name: "Kharkiv Oblast". */
 export interface RegionFile {
   countries: readonly string[]; words: readonly string[]; major: number; known: number; name: readonly string[]; kind: readonly string[];
+  /** A name of several places, and the one that people mean by it. */
+  meant: Readonly<Record<string, number>>;
+  code: readonly string[];
   country: readonly number[]; longitude: readonly number[]; latitude: readonly number[]; radius: readonly number[];
 }
 /** `sharesName`: a town of its name lies in it, and people who type the name mean the town. */
-interface Region { place: Place & {radiusKm: number}; sharesName: boolean; country: string; names: readonly string[]; countryKey: string }
-export interface Regions { rows: readonly Region[]; major: number; known: number; words: ReadonlySet<string>; labels: ReadonlySet<string> }
+interface Region { place: Place & {radiusKm: number; code: string}; sharesName: boolean; country: string; names: readonly string[]; countryKey: string }
+export interface Regions { rows: readonly Region[]; major: number; known: number; words: ReadonlySet<string>; meant: ReadonlyMap<string, number>; labels: ReadonlySet<string> }
 
 export function readRegions(file: RegionFile): Regions {
   const names = foldAll(file.name), kinds = foldAll(file.kind), countries = foldAll(file.countries);
   const rows = file.name.map((name, i): Region => {
     const at = file.country[i] ?? -1, country = file.countries[at] ?? "", kind = file.kind[i], key = names[i];
-    const longitude = file.longitude[i], latitude = file.latitude[i], radiusKm = file.radius[i];
-    if (!key || longitude === undefined || latitude === undefined || radiusKm === undefined) throw new Error("Incomplete region in the place catalogue");
-    return {place: {name: name + (kind ? " " + kind : "") + (country && ", " + short(country)), longitude: longitude / 100, latitude: latitude / 100, radiusKm},
+    const longitude = file.longitude[i], latitude = file.latitude[i], radiusKm = file.radius[i], code = file.code[i];
+    if (!key || longitude === undefined || latitude === undefined || radiusKm === undefined || !code) throw new Error("Incomplete region in the place catalogue");
+    return {place: {name: name + (kind ? " " + kind : "") + (country && ", " + short(country)), longitude: longitude / 100, latitude: latitude / 100, radiusKm, code},
       sharesName: !!kind, country, names: kind ? [key, key + " " + (kinds[i] ?? "")] : [key], countryKey: countries[at] ?? ""};
   });
-  return {rows, major: file.major, known: file.known, words: new Set(file.words), labels: new Set(rows.map(({place}) => place.name))};
+  return {rows, major: file.major, known: file.known, words: new Set(file.words), meant: new Map(Object.entries(file.meant)), labels: new Set(rows.map(({place}) => place.name))};
 }
 
 const spellings = new WeakMap<object, string[][]>();
@@ -157,7 +162,11 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
   const isWord = everyday.has(typed), isTownWord = isWord || !!towns?.words.has(typed);
   const citySpellings = names && foldedRows(names.cities), townSpellings = names?.towns && foldedRows(names.towns);
   const countryNames = names && foldedCountries(names.countries);
+  // One rule: how much of the name was typed, then whether the row shows the name that was typed, then
+  // what is better known. 0 country, 1 city, 2 well-known state, 3 smaller city (only the start was
+  // typed), 4 town, 5 state, 6 town whose name is a word, 7 lesser state.
   const found: {place: PlaceHit; rank: number}[] = [];
+  const order = (match: number, other: boolean, kind: number) => match * 100 + (match && other ? 10 : 0) + kind;
   const countries = new Set<string>();
   // 0 a whole name, 1 the start of a name, 2 the start of a later word.
   const rankOf = (keys: readonly string[]) => keys.includes(term) ? 0
@@ -177,8 +186,7 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
       const rank = rankOf([key.country, ...countryNames?.get(country) ?? []]);
       if (rank !== null) {
         // Like a city below, a country listed for a spelling the row does not show comes later.
-        const shown = rank && rankOf([key.country]) === null ? 0.7 : 0;
-        found.push({place: {name: country, longitude, latitude, isCountry: true, exact: rank === 0}, rank: rank + shown});
+        found.push({place: {name: country, longitude, latitude, isCountry: true, exact: rank === 0}, rank: order(rank, rankOf([key.country]) === null, rank ? 0 : 1)});
         countries.add(country);
       }
     }
@@ -190,15 +198,14 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
       const rest = term.slice(name.length + 1), inCountry = (text: string) => text === key.country || !!countryNames?.get(country)?.includes(text);
       return inCountry(rest) || (key.area !== "" && (rest === key.area || (rest.startsWith(key.area + " ") && inCountry(rest.slice(key.area.length + 1)))));
     });
-    if (qualified) found.push({place: {...show(city, i), exact: true}, rank: isTown ? 0.2 : 0});
+    if (qualified) found.push({place: {...show(city, i), exact: true}, rank: order(0, false, isTown ? 4 : 1)});
     else if (rank !== null) {
       // The list shows the English name, so a place that begins like another spelling follows those that begin like it.
-      const shown = rankOf([key.name]) === null ? 0.75 : isTown ? 0.65 : i < LARGEST ? 0.5 : 0.55;
-      found.push({place: {...show(city, i), exact: rank === 0 && !(isTown ? isTownWord : isWord)}, rank: rank === 0 ? !isTown ? 0 : key.name !== term ? 0.3 : isTownWord ? 0.24 : 0.2 : rank + shown});
+      found.push({place: {...show(city, i), exact: rank === 0 && !(isTown ? isTownWord : isWord)}, rank: order(rank, rankOf([key.name]) === null, isTown ? isTownWord ? 6 : 4 : rank && i >= LARGEST ? 3 : 1)});
     }
     else if (rankOf([key.country]) !== null || (term.includes(" ") &&
       ((key.name + " " + key.country).startsWith(term) || (key.area !== "" && (key.name + " " + key.area + " " + key.country).startsWith(term))))) {
-      found.push({place: {...show(city, i), exact: false}, rank: 3});
+      found.push({place: {...show(city, i), exact: false}, rank: order(3, false, isTown ? 4 : 1)});
     }
   });
   const regionSpellings = regions && names?.regions && foldedRows(names.regions);
@@ -207,19 +214,25 @@ export function searchPlaces(input: string, names?: PlaceNames | null, towns?: T
     const inCountry = (text: string) => text === countryKey || !!countryNames?.get(country)?.includes(text);
     // The best-known states come before a town of the same name, the next ones only before a town that
     // is hardly meant (Cornwall in Canada), and all others after it. An English name comes first.
-    const isMajor = i < regions.major;
-    const whole = sharesName || !isKnown || (!isMajor && !own.includes(term)) ? 0.35 : !own.includes(term) ? 0.25 : isMajor ? 0.1 : 0.22;
+    const isMajor = i < regions.major, isMeant = regions.meant.get(term) === i;
+    const kind = sharesName || !isKnown ? 7 : isMajor ? 2 : 5;
     if (rank !== 0 && known.some(name => term.startsWith(name + " ") && inCountry(term.slice(name.length + 1)))) {
-      found.push({place: {...place, exact: true}, rank: sharesName || !isKnown ? 0.35 : 0.1});
+      found.push({place: {...place, exact: true}, rank: order(0, false, kind)});
+    } else if (isMeant) {
+      found.push({place: {...place, exact: true}, rank: -1});
     } else if (rank !== null) {
-      const shown = rankOf(own) === null ? 0.76 : isMajor ? 0.52 : isKnown ? 0.6 : 0.66;
       const isRegionWord = regions.words.has(typed);
-      found.push({place: {...place, exact: rank === 0 && !isWord && !isRegionWord && !(sharesName && isTownWord)}, rank: rank === 0 && (isKnown || !isRegionWord) ? whole : Math.max(rank, 1) + shown});
+      found.push({place: {...place, exact: rank === 0 && !isWord && !isRegionWord && !(sharesName && isTownWord)}, rank: order(rank === 0 && !isKnown && isRegionWord ? 1 : rank, rankOf(own) === null, kind)});
     } else if (term.includes(" ") && own.some(name => (name + " " + countryKey).startsWith(term))) {
-      found.push({place: {...place, exact: false}, rank: 2.9});
+      found.push({place: {...place, exact: false}, rank: order(2, true, kind)});
     }
   });
   return found.sort((a,b) => a.rank-b.rank).slice(0,8).map(hit => hit.place);
+}
+
+/** The state that a shared link names. The link carries only the code; the name comes from our own list. */
+export function regionByCode(code: string, regions: Regions): Region["place"] | null {
+  return regions.rows.find(({place}) => place.code === code)?.place ?? null;
 }
 
 /** One letter wrong, missing, extra, or swapped with the next. */

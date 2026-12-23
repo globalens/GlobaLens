@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { createLensCap } from "@globalens/lens/cap";
-import { distanceKm, nearestCity, nearestPlace, readTowns, searchPlaces, zoneAnchor, nearbyCity, type TownFile } from "./places";
+import { distanceKm, nearestCity, nearestPlace, readRegions, readTowns, regionByCode, searchPlaces, zoneAnchor, nearbyCity, type TownFile } from "./places";
 import { MAX_APERTURE_KM, MIN_APERTURE_KM } from "./geometry";
+import { linkedRegion } from "./picked-place";
 import { formatCoordinates, nearestNewsPoint } from "./news-point";
 import index from "./place-index.json";
 import townFile from "../../public/place-names/towns.json";
@@ -112,12 +113,14 @@ test("a real place that is not in the list gets no other place offered", () => {
 });
 
 test("a city carries the country that GDELT gives it, so that the heading and the headlines agree", () => {
-  for (const [longitude, latitude, name] of [[33.46,44.6,"Sevastopol, Ukraine"], [34.17,44.5,"Yalta, Ukraine"], [36.47,45.36,"Kerch, Ukraine"],
+  for (const [longitude, latitude, name] of [[34.17,44.5,"Yalta, Ukraine"], [36.47,45.36,"Kerch, Ukraine"],
     [-13.2,27.15,"Laayoune, Western Sahara"], [44.07,9.56,"Hargeisa, Somalia"], [35.21,31.78,"Jerusalem, Israel"],
     // The one exception to the rule: Palestinian cities say Palestine, as the United Nations lists them.
     [34.45,31.5,"Gaza City, Palestine"], [35.1,31.53,"Hebron, Palestine"],
     // GDELT names no place at these two, so they stand alone.
     [45.02,10.44,"Berbera"], [-9.65,26.12,"Bir Lehlou"],
+    // This city is also a region of its own, and our two sources disagree about its country.
+    [33.46,44.6,"Sevastopol"],
     // Natural Earth says Senegal and France.
     [-13.5,16.15,"Kaédi, Mauritania"], [55.45,-20.88,"Saint-Denis, Réunion"]] as const) {
     expect(nearbyCity(longitude,latitude)?.name).toBe(name);
@@ -294,8 +297,8 @@ test("the towns' files have one row per town and stay small", () => {
 });
 
 test("the states' files have one row per state, stay small and give every ring a size the globe can show", () => {
-  for (const column of ["kind","country","longitude","latitude","radius"] as const) expect(regionFile[column], column).toHaveLength(regionFile.name.length);
-  expect(gzipSync(JSON.stringify(regionFile)).length).toBeLessThan(35_000);
+  for (const column of ["kind","code","country","longitude","latitude","radius"] as const) expect(regionFile[column], column).toHaveLength(regionFile.name.length);
+  expect(gzipSync(JSON.stringify(regionFile)).length).toBeLessThan(40_000);
   for (const script of scripts) {
     expect(read("regions-" + script), script).toHaveLength(regionFile.name.length);
     expect(gzipSync(JSON.stringify(read("regions-" + script))).length, script).toBeLessThan(55_000);
@@ -304,6 +307,30 @@ test("the states' files have one row per state, stay small and give every ring a
     expect(radius).toBeGreaterThanOrEqual(MIN_APERTURE_KM);
     expect(radius).toBeLessThanOrEqual(MAX_APERTURE_KM);
   }
+});
+
+test("every state has a code of its own that a link can carry", () => {
+  expect(new Set(regionFile.code).size).toBe(regionFile.name.length);
+  for (const code of regionFile.code) expect(linkedRegion(new URL("https://example.test/?region=" + code)), code).toBe(code);
+  const regions = readRegions(regionFile);
+  for (const [code, name] of [["US-FL","Florida, United States"], ["GB-KENT","Kent, United Kingdom"], ["ES-CT","Catalonia, Spain"], ["UA-43","Crimea"]] as const) {
+    expect(regionByCode(code, regions)?.name).toBe(name);
+  }
+  expect(regionByCode("US-ZZ", regions)).toBeNull();
+});
+
+test("the towns lie in the ring of their own state", () => {
+  // Both files are made apart. A wrong name or a wrong ring for a state shows here.
+  const rows = new Map(readRegions(regionFile).rows.map(({place, country}, i) => [regionFile.name[i] + "/" + country, place]));
+  let known = 0, inside = 0;
+  townFile.name.forEach((_, i) => {
+    const place = rows.get((townFile.areas[townFile.area[i] ?? -1] ?? "") + "/" + (townFile.countries[townFile.country[i] ?? -1] ?? ""));
+    if (!place) return;
+    known++;
+    if (distanceKm(place.longitude, place.latitude, (townFile.longitude[i] ?? 0) / 1000, (townFile.latitude[i] ?? 0) / 1000) <= place.radiusKm) inside++;
+  });
+  expect(known).toBeGreaterThan(3_000);
+  expect(inside / known).toBeGreaterThan(.99);
 });
 
 test("no province name is damaged", () => {

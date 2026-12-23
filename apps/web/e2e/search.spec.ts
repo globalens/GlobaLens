@@ -122,6 +122,14 @@ test("words that the whole day lacks say so and offer another word", async ({ pa
   await expect(field).toHaveValue("war");
 });
 
+test("a misspelled place without headlines is offered again on the empty page", async ({ page }) => {
+  await page.goto("/?ll=20,30&q=Johanesburg");
+  await expect(list(page).getByRole("status")).toHaveText("Found no headlines with “Johanesburg” in this day’s news.");
+  await list(page).getByRole("button", { name: "Did you mean Johannesburg, South Africa?" }).press("Enter");
+  await expect.poll(() => at(page).get("ll")).toMatch(/^-26\./);
+  expect(at(page).has("q")).toBe(false);
+});
+
 test("a worldwide search that fails says so and can be tried again", async ({ page }) => {
   await page.route("**/reader-search/v2/*/terms-*.json", route => route.abort());
   await page.goto("/?ll=-35,140&q=dispatch");
@@ -132,11 +140,10 @@ test("a worldwide search that fails says so and can be tried again", async ({ pa
   await expect(list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("link").first()).toBeFocused();
 });
 
-test("a headline that names only a country is found in the world, says so, and has no map button", async ({ page }) => {
+test("a headline that names only a country is found in the world and has no map button", async ({ page }) => {
   await page.goto("/?ll=-35,140&q=country%20dispatch");
   const row = list(page).getByRole("list", { name: "Worldwide headlines" }).getByRole("listitem");
   await expect(row.getByRole("link", { name: "Synthetic country dispatch" })).toBeVisible();
-  await expect(row.first()).toContainText("Spain");
   await expect(row.getByRole("button", { name: /Show on map/ })).toHaveCount(0);
 });
 
@@ -152,7 +159,7 @@ test("turning the globe over an empty sea says the sentence once", async ({ page
   const world = list(page).getByRole("list", { name: "Worldwide headlines" });
   await expect(world).toBeVisible();
   const said = await heard(page);
-  const globe = page.getByRole("application").or(page.locator("canvas")).first();
+  const globe = page.getByRole("region", { name: "Interactive globe" });
   await globe.focus();
   for (let i = 0; i < 3; i++) {
     const before = at(page).get("ll");

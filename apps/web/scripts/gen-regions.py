@@ -72,7 +72,7 @@ SKIPPED_TYPES = {
 # Slices of Vietnam that the file holds beside the provinces, one town of Manila, a base in
 # Greenland, and small islands.
 SKIPPED_UNITS = {
-    *("Mandaluyong", "Neutral Zone"),
+    *("Mandaluyong City", "Neutral Zone"),
     *("Đông Bắc", "Đồng Bằng Sông Hồng", "Đông Nam Bộ", "Pituffik", "Macquarie Island"),
     *("Jervis Bay Territory", "Nationalparken", "Lord Howe Island", "Dependencias Federales"),
 }
@@ -352,6 +352,18 @@ TERRITORIES = {"Gaza Strip": "Palestine", "West Bank": "Palestine", "Somaliland"
 NO_COUNTRY = {"Laâyoune - Boujdour - Sakia El Hamra"}
 # Three districts of Puducherry are towns far away on other coasts.
 LARGEST_PART = {"Puducherry"}
+
+# One name, several places, and people mean this one. Without the entry Antioquia is Antakya in
+# Turkey, Nara a town in Mali and Huila a province of Angola. In Arabic letters Punjab is the
+# Pakistani one, because India writes its own in another script.
+MEANT = {
+    "Antioquia": ("Antioquia", "Colombia"),
+    "Ararat": ("Ararat", "Armenia"),
+    "Huila": ("Huila", "Colombia"),
+    "Nara": ("Nara", "Japan"),
+    "Zabul": ("Zabul", "Afghanistan"),
+    "پنجاب": ("Punjab", "Pakistan"),
+}
 
 # Spellings that Natural Earth lacks. The regions made from smaller units have only these.
 BY_HAND = {
@@ -908,6 +920,23 @@ for name, country, area_name, *spot in zip(
     places[fold(name), towns["countries"][country]].append((*spot, area_name))
 
 
+# A shared link names a state by a code: ISO 3166-2 where the file has one for this unit alone, and
+# else the country's letters with our name. The page looks the code up here, so a link can write no
+# text into it.
+iso = Counter(feature["properties"]["iso_3166_2"] for feature in features)
+
+
+def link_code(units, name):
+    unit = units[0]["properties"]
+    code = unit["iso_3166_2"] if len(units) == 1 else ""
+    if len(units) > 1 and unit["region_cod"] and unit["admin"] in {"France", "Italy", "Spain"}:
+        code = unit["region_cod"].strip().replace(".", "-")
+    if re.fullmatch(r"[A-Z]{2}-[A-Z0-9]{1,3}", code) and iso[code] < 2:
+        return code
+    letters = re.sub(r"[^A-Z0-9]+", "-", fold(name).upper()).strip("-")
+    return f"{unit['iso_a2'] if unit['iso_a2'].isalpha() else 'XX'}-{letters}"
+
+
 def apart(a, b):
     return 6371 * math.acos(max(-1, min(1, sum(x * y for x, y in zip(a, b, strict=True)))))
 
@@ -947,6 +976,7 @@ for (admin, name), (label, units, by_hand) in groups.items():
         {
             "name": name,
             "kind": kind,
+            "code": link_code(units, name),
             "country": country,
             "longitude": round(longitude, 2),
             "latitude": round(latitude, 2),
@@ -963,6 +993,8 @@ rows.sort(
 shown = Counter((row["name"], row["kind"], row["country"]) for row in rows)
 if twice := [row for row, count in shown.items() if count > 1]:
     raise SystemExit(f"listed twice: {twice}")
+if twice := [code for code, count in Counter(row["code"] for row in rows).items() if count > 1]:
+    raise SystemExit(f"one code for two regions: {twice}")
 
 TYPE_WORDS = re.compile(
     r"^(?:ولاية|محافظة|مقاطعة|إقليم|منطقة|إمارة|استان|ایالت|ولایت|صوبہ|جمهورية|מחוז|מדינת|נפת|штат|провинция|провінція|"
@@ -1022,21 +1054,31 @@ if unused := set(BY_HAND) - {row["name"] for row in rows}:
     raise SystemExit(f"no region has the name {sorted(unused)}")
 taken = {fold(name) for name in [*index["name"], *index["countries"]]} | names
 countries = sorted({row["country"] for row in rows if row["country"]})
+at = {(row["name"], row["country"]): i for i, row in enumerate(rows)}
 write(
     "regions",
     {
         "countries": countries,
-        # "Eastern Province" is in five countries, so Enter goes to none of them.
+        # "Eastern Province" is in five countries, so Enter goes to none of them. There is only one
+        # Rivers State.
         "words": sorted(
             {word.casefold() for word in WORDS}
-            | {row["name"].casefold() for row in rows if row["generic"]}
+            | {
+                name
+                for name, count in Counter(row["name"].casefold() for row in rows).items()
+                if count > 1 and any(row["name"].casefold() == name for row in rows if row["generic"])
+            }
         ),
+        "meant": {
+            fold(typed): at[place] for typed, place in MEANT.items()
+        },
         # The first ones are as well known as a large city, and the list shows them beside those.
         "major": sum(row["label"] <= 5 for row in rows),
         # The next ones, a third of all, still come before a town of the same name.
         "known": sum(row["label"] <= 6.6 for row in rows),
         "name": [row["name"] for row in rows],
         "kind": [row["kind"] for row in rows],
+        "code": [row["code"] for row in rows],
         "country": [countries.index(row["country"]) if row["country"] else -1 for row in rows],
         "longitude": [round(row["longitude"] * 100) for row in rows],
         "latitude": [round(row["latitude"] * 100) for row in rows],

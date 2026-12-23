@@ -43,6 +43,11 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["Floride", "Florida, United States"], ["Québec", "Quebec City, Canada", "Quebec, Canada"], ["フロリダ", "Florida, United States"], ["フロリダ州", "Florida, United States"],
   ["Флорида", "Florida, United States"], ["广东", "Guangdong, China"], ["Бавария", "Bavaria, Germany"], ["كاليفورنيا", "California, United States"],
   ["पंजाब", "Punjab, India", "Punjab, Pakistan"], ["캘리포니아", "California, United States"], ["Βαυαρία", "Bavaria, Germany"],
+  // The full name of a state that shares it with no other one.
+  ["Rivers State", "Rivers State, Nigeria"], ["Delta State", "Delta State, Nigeria"], ["Red Sea State", "Red Sea State, Sudan"], ["Upper East Region", "Upper East Region, Ghana"],
+  // Several places have the name, and this one is meant.
+  ["Antioquia", "Antioquia, Colombia"], ["Nara", "Nara, Japan"], ["Zabul", "Zabul, Afghanistan"], ["Ararat", "Ararat, Armenia"], ["Huila", "Huila, Colombia"],
+  ["پنجاب", "Punjab, Pakistan"],
   // Disputed land: no country where our two sources disagree.
   ["Crimea", "Crimea"], ["Somaliland", "Somaliland"], ["Gaza Strip", "Gaza Strip, Palestine"], ["West Bank", "West Bank, Palestine"],
   // Right before there were states, and still right.
@@ -50,7 +55,7 @@ const goesTo: readonly (readonly [typed: string, ...answers: string[]])[] = [
   ["Mexico", "Mexico"], ["Berlin", "Berlin, Germany"], ["Hamburg", "Hamburg, Germany"], ["Madrid", "Madrid, Spain"], ["Delhi", "Delhi, India"],
   ["Valencia, Spain", "Valencia, Spain"], ["Córdoba", "Córdoba, Argentina"], ["Santiago", "Santiago, Chile"], ["Birmingham", "Birmingham, United Kingdom"],
   ["York", "York, United Kingdom"], ["Portland, Maine", "Portland, Maine, United States"], ["Florida, Uruguay", "Florida, Uruguay"],
-  ["Niger", "Niger"], ["Hong Kong", "Hong Kong, Hong Kong S.A.R."], ["Sevastopol", "Sevastopol, Ukraine"], ["Donetsk", "Donetsk, Ukraine"], ["Cologne", "Cologne, Germany"],
+  ["Niger", "Niger"], ["Hong Kong", "Hong Kong, Hong Kong S.A.R."], ["Sevastopol", "Sevastopol"], ["Donetsk", "Donetsk, Ukraine"], ["Cologne", "Cologne, Germany"],
   ["UK", "United Kingdom"], ["Holland", "Netherlands"], ["Key West", "Key West, United States"], ["Guadalajara", "Guadalajara, Mexico"],
 ];
 

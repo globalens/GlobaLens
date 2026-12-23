@@ -39,18 +39,13 @@ test("a place search moves the camera and the timeline updates the shared URL", 
 
 test("Back restores the worldwide search and Forward reopens its collection hour and pin", async ({page}) => {
   // Put the real fixture hit last in a full, bounded page so Back must restore a scroll offset.
-  let dispatch = 0;
-  await page.route("**/terms-*.json",async route => {
-    const terms = await (await route.fetch()).json();
-    dispatch = terms.dispatch[0];
-    await route.fulfill({json:{dispatch:Array.from({length:12},(_,i) => i)}});
-  });
+  await page.route("**/terms-*.json",route => route.fulfill({json:{dispatch:Array.from({length:12},(_,i) => i)}}));
   await page.route("**/rows-0.json",async route => {
     const rows = await (await route.fetch()).json();
-    const hit = rows[dispatch];
-    const others = Array.from({length:11},(_,i) => ({
-      ...hit,title:"Synthetic comparison " + i,key:hit.key + i + 1,url:"https://comparison.example/" + i,
-    }));
+    const hit = rows.find((row:unknown[]) => row[0] === "Synthetic city dispatch");
+    const [, lang, hash, place, [[iv, key, t, outlet]]] = hit;
+    const others = Array.from({length:11},(_,i) =>
+      ["Synthetic comparison " + i,lang,hash + i,place,[[iv,key + i + 1,t,outlet,"https://comparison.example/" + i]]]);
     await route.fulfill({json:[...others,hit]});
   });
   await page.goto("/?ll=-35,140");
@@ -98,22 +93,18 @@ test("Back restores the worldwide search and Forward reopens its collection hour
 });
 
 test("worldwide wire copies keep their sources and return focus to the exact replay", async ({page}) => {
-  let dispatch = 0;
-  await page.route("**/terms-*.json",async route => {
-    const terms = await (await route.fetch()).json();
-    dispatch = terms.dispatch[0];
-    await route.fulfill({json:{dispatch:[0,1,2]}});
-  });
+  await page.route("**/terms-*.json",route => route.fulfill({json:{dispatch:[0,1,2]}}));
   const core = "Synthetic council approves new winter library opening plan";
   const path = "/2026/11/30/synthetic-council-approves-new-winter-library-opening-plan/";
   await page.route("**/rows-0.json",async route => {
     const rows = await (await route.fetch()).json();
-    const hit = rows[dispatch];
+    const hit = rows.find((row:unknown[]) => row[0] === "Synthetic city dispatch");
+    const [, lang, hash, place, [[iv, key, t, outlet, url]]] = hit;
+    const london = [20398, -43, 25643];
     await route.fulfill({json:[
-      {...hit,title:core + " – Harbor Daily",url:"https://harbordaily.example"+path,outlet:"harbordaily.example",
-        key:hit.key+1,iv:hit.iv+4,latitude:51.5,longitude:-0.12},
-      {...hit,title:core.replace("approves","rejects") + " – Harbor Daily",key:hit.key+2},
-      {...hit,title:core + " – Valley Register",url:"https://valleyregister.example"+path,outlet:"valleyregister.example"},
+      [core + " – Harbor Daily",lang,hash + 1,london,[[iv + 4,key + 1,t,"harbordaily.example","https://harbordaily.example" + path]]],
+      [core.replace("approves","rejects") + " – Harbor Daily",lang,hash + 2,place,[[iv,key + 2,t,outlet,url]]],
+      [core + " – Valley Register",lang,hash + 3,place,[[iv,key,t,"valleyregister.example","https://valleyregister.example" + path]]],
     ]});
   });
   await page.goto("/?ll=-35,140");

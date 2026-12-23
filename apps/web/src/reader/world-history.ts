@@ -1,4 +1,4 @@
-import {PICKED_PLACE, type PickedPlace} from "../globe/picked-place";
+import {PICKED_PLACE, withRegion, type PickedPlace} from "../globe/picked-place";
 
 // Only the return address for a worldwide result belongs to its history entry.
 // The URL remains a shareable lens, and publisher text stays out of browser history.
@@ -52,7 +52,14 @@ export function dismissListPlace() {
 export function dismissPickedPlace() {
   const current = history.state;
   const next = without(current,PICKED_PLACE);
-  if (next !== current) history.replaceState(next,"");
+  const url = new URL(location.href);
+  withRegion(url,undefined);
+  if (next !== current || url.href !== location.href) history.replaceState(next,"",url);
+}
+
+/** The state that a shared link names. From here on it is a place like one chosen in the search. */
+export function keepPickedPlace(place:PickedPlace) {
+  history.replaceState({...history.state as object | null,[PICKED_PLACE]:place},"");
 }
 
 /** Without `picked` the view stays where it is, and so does the name of a chosen place. */

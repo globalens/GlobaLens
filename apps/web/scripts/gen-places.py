@@ -76,6 +76,8 @@ ORDINARY = {
     # And of towns.
     *("bogue", "circa", "come", "duma", "formerly proven", "hincha", "hive", "human", "magnesia"),
     *("polack", "proven", "rada", "rosette", "save", "soar", "sour", "tars", "tongue", "uranium"),
+    # The Spanish name of Antakya. People mean the department in Colombia.
+    "antioquia",
 }
 # Natural Earth lists these as other spellings of a city, but each is a town of its own.
 OWN_TOWNS = {

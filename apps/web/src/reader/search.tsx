@@ -2,6 +2,7 @@ import {readerStrings as copy, strings} from "@globalens/ui";
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from "react";
 import {SEARCH_FOLDER} from "../data/now";
 import {useGlobeStage} from "../globe/provider";
+import {destinationOf} from "../globe/picked-place";
 import {dismissWorldSearch, type WorldSearchReturn} from "./world-history";
 import {WorldResults} from "./world-results";
 import {nearbyCity, nearestPlace, searchPlaces, type Place, type PlaceNames, type Regions, type Towns} from "../globe/places";
@@ -53,8 +54,7 @@ export function Search({done,resume}: {done:()=>void; resume:WorldSearchReturn |
   const guess = useMemo(() => !places.length && names && settled === text ? nearestPlace(text,regions) : null, [places,text,names,regions,settled]);
   const destination = places[0]?.exact ? places[0] : null;
   function choosePlace(place: Place) {
-    // A country leads to its capital, and the news around that is not "within 150 km of Japan".
-    goToPlace(place.longitude,place.latitude,{name:place.isCountry ? undefined : place.name, radiusKm:place.radiusKm}); done();
+    goToPlace(place.longitude,place.latitude,destinationOf(place)); done();
   }
   function locateCity() {
     const request = ++locationRequest.current;
