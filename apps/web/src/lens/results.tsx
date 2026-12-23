@@ -71,7 +71,7 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
 
 function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null}) {
-  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,replayListed,goToPlace,webgl,coverage,picked} = useGlobeStage();
+  const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,replayListed,goToPlace,webgl,coverage,picked,returnedTo,clearReturn} = useGlobeStage();
   const topic = useTopic();
   // The index holds the whole day. Another hour is read from its own titles.
   const {at, span} = coverage.windowData?.selection ?? coverage.selection;
@@ -214,6 +214,16 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     }, 200);
     return () => window.clearTimeout(rest);
   }, [world, display]);
+  useEffect(() => {
+    // Back from a headline's pin. The list has found its own place again, and the keyboard goes on there.
+    if (area || !returnedTo || !display.length) return;
+    const rest = window.setTimeout(() => {
+      const item = list.current?.children[display.findIndex(row => row.iv + "." + row.key === returnedTo)];
+      if (document.activeElement === document.body) (item?.querySelector<HTMLElement>("[data-show-on-map]") ?? item?.querySelector("a"))?.focus({preventScroll:true});
+      clearReturn();
+    }, 200);
+    return () => window.clearTimeout(rest);
+  }, [returnedTo, display]);
   const nearby = useMemo(() => {
     if (!empty || !cap || area) return null;
     const [x,y,z] = cap.center;

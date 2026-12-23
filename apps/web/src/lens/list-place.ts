@@ -3,7 +3,7 @@
 import {useEffect, useLayoutEffect, useRef, type RefObject} from "react";
 import {useGlobeStage, type Detent} from "../globe/provider";
 import {pressedGround} from "../globe/first-paint";
-import {dismissListPlace, LIST_PLACE, without} from "../reader/world-history";
+import {areaOf, dismissListPlace, LIST_PLACE, sameArea, without} from "../reader/world-history";
 
 interface Row { iv: number; key: number }
 export interface ListPlace {
@@ -19,18 +19,6 @@ export interface ListPlace {
   drawer: Detent;
 }
 const DRAWERS = ["peek","half","full"];
-
-/** The centre and the radius of the Lens in an address. */
-export function areaOf(search: string): string {
-  const address = new URLSearchParams(search);
-  return (address.get("ll") ?? "") + "/" + (address.get("r") ?? "");
-}
-/** An address without a radius gets one when the layout changes, so a missing one says nothing. The
- * map itself is exact to a few metres. */
-function sameArea(a: string, b: string): boolean {
-  const [center, radius] = a.split("/"), [otherCenter, otherRadius] = b.split("/");
-  return center === otherCenter && (!radius || !otherRadius || Math.abs(Number(radius) - Number(otherRadius)) <= 0.01);
-}
 
 export function savedPlace(state: unknown, view: string, area: string): ListPlace | null {
   if (!state || typeof state !== "object" || !(LIST_PLACE in state)) return null;

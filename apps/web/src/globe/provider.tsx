@@ -10,11 +10,11 @@ import type { BasemapMode } from "@globalens/basemap";
 import type { LensCap } from "@globalens/lens/cap";
 
 import { useNowFeed } from "../data/use-now";
-import { dropCamera, readView, replaceView, withCamera, withLanguage } from "./view-state";
+import { dropCamera, flushCamera, readView, replaceView, withCamera, withLanguage } from "./view-state";
 import { nearestNewsPoint } from "./news-point";
 import type { StoryId, UnloadedStory } from "./story-point";
 import {linkedRegion, pickedPlace, staysAt, withRegion, type PickedPlace} from "./picked-place";
-import {dismissPickedPlace, keepPickedPlace, pushPlace, type WorldSearchReturn} from "../reader/world-history";
+import {areaOf, dismissPickedPlace, enterPin, keepPickedPlace, leavePin, pinnedFrom, pinStep, pushPlace, sameArea, type WorldSearchReturn} from "../reader/world-history";
 import {storyCollectionHour, writeEdition} from "../reader/edition";
 import {selectTopic} from "../reader/use-topic";
 import {storyId as sharedStory, withReaderState} from "../reader/share";
@@ -86,6 +86,11 @@ export interface GlobeStageApi {
   /** The pin was asked for in the worldwide list, whose button has gone. */
   pinFromList: boolean;
   returnToNewspaper(): boolean;
+  /** A light was pressed, and its pin comes next. */
+  stepToLight(story: StoryId): void;
+  /** Back closed the pin of this headline. The list puts the keyboard on it. */
+  returnedTo: string | null;
+  clearReturn(): void;
   navigationRevision: number;
   pickedStory: StoryId | null;
   setPickedStory(story: StoryId | null): void;
@@ -172,6 +177,13 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       if (asked.current === request) setNaming(false);
     });
   }, [choose]);
+  const [topicPage, setTopicPage] = useState<TopicPage | null>(null);
+  // The pin that belongs to the current history entry of a phone.
+  const step = useRef<string | null>(null);
+  // Back and Forward put the pin away as well, but it stays in its entry.
+  const traversing = useRef(false);
+  const [returnedTo, setReturnedTo] = useState<string | null>(null);
+  const clearReturn = useCallback(() => setReturnedTo(null), []);
   const drawerRevision = useRef(0);
   const setDetent = useCallback((next: Detent) => {
     drawerRevision.current++;
@@ -206,7 +218,11 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       setDetent(drawer === "half" || drawer === "full" ? drawer : "peek");
     };
     restore();
+    step.current = pinStep(history.state)?.story ?? null;
     const navigate = () => {
+      const left = step.current, pin = pinStep(history.state);
+      step.current = pin?.story ?? null;
+      traversing.current = true;
       dropCamera();
       forgetPress(document);
       // The map answers at once with the new view, which must not count as leaving the old place.
@@ -215,6 +231,11 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
       map.current?.restoreHistory();
       setNavigationRevision(revision => revision + 1);
       restore();
+      // The list is made anew. A pin that waits for a topic's list must not take the old one for it.
+      setTopicPage(null);
+      traversing.current = false;
+      if (pin) setPinFromList(true);
+      setReturnedTo(!pin && pinnedFrom(history.state) === left ? left : null);
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
@@ -231,7 +252,6 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   const [lon, setLon] = useState(0);
   const [opening, setOpening] = useState<{longitude:number;latitude:number} | null>(null);
   const attachMap = useCallback((next: ReturnType<typeof mountMap> | null) => { map.current = next; }, []);
-  const [topicPage, setTopicPage] = useState<TopicPage | null>(null);
   const [pickedStory, storePickedStory] = useState<StoryId | null>(null);
   const [pinFromList, setPinFromList] = useState(false);
   const [pinOrigin, setPinOrigin] = useState<NewspaperPin | null>(null);
@@ -252,6 +272,10 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
     };
   }, [detent, setDetent]);
   const setPickedStory = useCallback((story: StoryId | null) => {
+    if (!story && !traversing.current && pinStep(history.state)) {
+      leavePin();
+      step.current = null;
+    }
     storePickedStory(story);
     setPinOrigin(origin => story && origin?.id.iv === story.iv && origin.id.key === story.key ? origin : null);
   }, []);
@@ -319,15 +343,36 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, [coverage.windowData, language, opening, navigationRevision]);
   const [webgl, setWebGLState] = useState<WebGLStatus>("pending");
   const [webglContainer, setWebglContainer] = useState<HTMLDivElement | null>(null);
+  const stepToPin = useCallback((id: StoryId, light: boolean) => {
+    const story = id.iv + "." + id.key, open = pinStep(history.state);
+    if (light && open?.story === story) return;
+    replaceView(url => withReaderState(url, detent, open ? null : pickedStory ?? requestedStory?.id ?? null));
+    const next = new URL(location.href);
+    if (lastSettled.current) withCamera(next, lastSettled.current);
+    withReaderState(next, light ? detent : "peek", id);
+    enterPin(next, {story, area:areaOf(next.search), light});
+    step.current = story;
+  }, [detent, pickedStory, requestedStory]);
+  const stepToLight = useCallback((id: StoryId) => { if (isPhone()) stepToPin(id, true); }, [stepToPin]);
   const showStoryOnMap = useCallback((id: StoryId, button: HTMLButtonElement) => {
     // This headline is already inside the Lens, so pin it in the current view.
     const origin = newspaperPin(id, detent, button);
     if (!map.current?.showStory(id, true)) return;
     setPinOrigin(origin);
-    if (origin && isPhone()) setDetent("peek");
-  }, [detent, setDetent]);
+    if (!origin || !isPhone()) return;
+    stepToPin(id, false);
+    setDetent("peek");
+  }, [detent, setDetent, stepToPin]);
   const returnToNewspaper = useCallback(() => {
-    if (!pinOrigin) return false;
+    const pin = pinStep(history.state);
+    if (pin) flushCamera();
+    // A pressed light may have moved the globe. Then this is a place to stay at, and only the pin goes.
+    if (pin && (!pin.light || sameArea(pin.area, areaOf(location.search)))) {
+      traversing.current = true;
+      history.back();
+      return !pin.light;
+    }
+    if (pin || !pinOrigin) return false;
     returning.current = pinOrigin;
     setDetent(pinOrigin.detent);
     setPinOrigin(null);
@@ -368,9 +413,9 @@ export function GlobeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<GlobeStageApi>(
-    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, picked, naming, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, replayListed, newspaperPinOpen: !!pinOrigin, pinFromList, returnToNewspaper, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
+    () => ({ topicPage, setTopicPage, view: { lon: opening?.longitude ?? lon, lat: opening?.latitude ?? GLOBE_LATITUDE }, opening, attachMap, goToPlace, picked, naming, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, replayListed, newspaperPinOpen: !!pinOrigin, pinFromList, returnToNewspaper, stepToLight, returnedTo, clearReturn, pickedStory, setPickedStory, webgl, setWebGL: setWebGLState, webglContainer, setWebglContainer,
       detent, setDetent, suspendNewspaper, reading, peeking: phone && detent === "peek", settled, moving, flying, setFlying, onCamera, mapMode, setMapMode, feed, coverage, areaCodes, setAreaCodes, place, setPlace, language, selectLanguage, shared, sharedRadiusKm }),
-    [topicPage, lon, opening, attachMap, goToPlace, picked, naming, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, replayListed, pinOrigin, pinFromList, returnToNewspaper, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
+    [topicPage, lon, opening, attachMap, goToPlace, picked, naming, goHome, requestedStory, clearStoryRequest, navigationRevision, highlightStory, answerStory, showStoryOnMap, replayListed, pinOrigin, pinFromList, returnToNewspaper, stepToLight, returnedTo, clearReturn, pickedStory, setPickedStory, webgl, webglContainer, detent, setDetent, suspendNewspaper, reading, phone, settled, moving, flying, onCamera, mapMode, feed, coverage, areaCodes, setAreaCodes, place, language, selectLanguage, shared, sharedRadiusKm],
   );
 
   return (

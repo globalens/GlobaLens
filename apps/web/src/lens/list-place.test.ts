@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
-import {LIST_PLACE, without} from "../reader/world-history";
-import {areaOf, firstInView, savedPlace} from "./list-place";
+import {areaOf, LIST_PLACE, without} from "../reader/world-history";
+import {firstInView, savedPlace} from "./list-place";
 
 const place = {story:"2000000.17", top:-12, pages:1, view:"/", area:"20,30/900", drawer:"half"};
 const here = areaOf("?ll=20,30&z=3&r=900");
