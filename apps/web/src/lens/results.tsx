@@ -69,8 +69,9 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null}:
-  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null}) {
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null, onNowhere}:
+  Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null;
+    /** Whether the whole day was searched and has no headline with the words. */ onNowhere?: (nowhere: boolean) => void}) {
   const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,replayListed,goToPlace,webgl,coverage,picked,returnedTo,clearReturn} = useGlobeStage();
   const topic = useTopic();
   // The index holds the whole day. Another hour is read from its own titles.
@@ -191,6 +192,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   // The index holds every headline that the map shows, so nothing is left to look for.
   const nowhere = !!world && world !== "failed" && !world.groups.length;
   const suggestion = useSuggestion(topic, nowhere);
+  const searchedAll = nowhere && !world.more;
+  useLayoutEffect(() => {
+    onNowhere?.(searchedAll);
+    return () => onNowhere?.(false);
+  }, [searchedAll, onNowhere]);
   const worldEnd = useRef<HTMLDivElement>(null);
   const worldList = useRef<HTMLUListElement>(null);
   // The button for another try goes away with what it brought. The keyboard goes on there.
@@ -386,7 +392,10 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const cache = useMemo(() => new TitleCache(view.base), [view.base]);
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
-  const groups = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
+  const areas = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
+  // The index holds the reports of the countries and regions too. Words that it does not have are in none of them.
+  const [nowhere, setNowhere] = useState(false);
+  const groups = nowhere ? [] : areas;
   const countRange = useMemo(() => countCollectionRange(view.entries,view.sharedEntryCount), [view.entries,view.sharedEntryCount]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
@@ -403,7 +412,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
         </button>}
       </div>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
-        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} />
+        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} onNowhere={setNowhere} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope}, {countRange}</p>}
       {groups.map(group => {

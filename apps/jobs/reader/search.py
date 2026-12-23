@@ -66,6 +66,13 @@ _HAN = (
 )
 _THAI = r"\u0e01-\u0e4e\u0e81-\u0ece\u1000-\u103f\u1050-\u109f\u1780-\u17d3"
 _WORDS = re.compile(rf"([{_HAN}]+)|([{_THAI}]+)|((?:(?![{_HAN}{_THAI}])[{_ranges('LMN')}])+)")
+# "U.S.", "D.C." and "भा.ज.पा." are one word, written without the dots. The letters touch, and a
+# word that follows directly is a name of its own: "A.I.Matics". Thai dates and the like, "พ.ย.",
+# stay two letters, because writing without spaces would hold the joined ones inside other words.
+_LETTER = rf"(?![{_HAN}{_THAI}])[{_ranges('L')}][{_ranges('M')}]*"
+_INITIALS = re.compile(
+    rf"(?<![{_ranges('LMN')}]){_LETTER}(?:\.{_LETTER})+(?!\.?[{_ranges('LMN')}])"
+)
 # Accents that writers leave out, or that capitals never carry, count nowhere: Greek accents, Hebrew
 # and Arabic vowel signs, hamza.
 _OPTIONAL = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff\u0590-\u06ff\u0300-\u036f]+")
@@ -94,17 +101,36 @@ def _bare(word: str) -> str:
     return _LATIN.sub(lambda letter: _unmarked(letter[0]).translate(_LETTERS), word)
 
 
+# These six are everyday words as well: "un homme", "who", the Italian "ai". Written in capitals or
+# with dots they are the abbreviation, filed as a word of its own that keeps its capitals.
+_ABBREVIATIONS = frozenset({"AI", "UN", "US", "IT", "WHO", "ICE"})
+
+
+def _join(letters: re.Match[str]) -> str:
+    word = letters[0].replace(".", "")
+    return word.upper() if word.upper() in _ABBREVIATIONS else word
+
+
 def headline_words(text: str) -> set[str]:
     """Everything one line, a title or its gloss, can be found by.
 
     A word with accents is there twice, as written and without them: whoever types none finds both.
     Writing without spaces is there by its single letters, its pairs and, in Thai, its threes. Two
-    neighbours of a letter or two are there together as well, for "A.I.", "9/11" and "1-1"."""
-    lowered = unicodedata.normalize("NFKC", _DOTTED.sub("i", text)).lower()
+    neighbours of a letter or two are there together as well, for "9/11", "1-1" and "AT&T".
+    In a headline all in capitals they say nothing about an abbreviation."""
+    loud = not any(unicodedata.category(c) in ("Ll", "Lo") and c not in "ªº" for c in text)
+    plain = unicodedata.normalize("NFKC", _DOTTED.sub("i", text))
     found: set[str] = set()
     before: tuple[str, str] | None = None
-    for han, thai, word in _WORDS.findall(_OPTIONAL.sub(_optional, lowered).translate(_SAME)):
+    for han, thai, written in _WORDS.findall(
+        _INITIALS.sub(_join, plain.lower() if loud else plain)
+    ):
         short = None
+        if written in _ABBREVIATIONS:
+            found.add(written)
+        word = _OPTIONAL.sub(_optional, written.lower()).translate(_SAME)
+        if written and not word:
+            continue  # a mark alone
         if word:
             spellings = (word, _bare(word))
             found.update(spellings)
