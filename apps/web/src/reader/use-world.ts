@@ -1,29 +1,29 @@
 import {useEffect,useState} from "react";
 import {headlineLanguage,langByIndex,type OutletCopies} from "@globalens/ui";
-import type {World,WorldHit} from "./world-search";
+import type {Listed,World,WorldHit} from "./world-search";
 
 type Found = World | "failed";
 // The day's index never changes, so a ring that moves on over an empty sea asks for nothing twice.
-let last: {root:string; topic:string; found:World} | null = null;
+let last: {root:string; topic:string; listed:Listed | null; found:World} | null = null;
 
-/** The whole world's headlines with these words, for a list that found none in its ring. Null while
- * they load, or without a `root`. */
-export function useWorld(root: string | null, topic: string, attempt: number): Found | null {
-  const [found,setFound] = useState<{root:string; topic:string; attempt:number; result:Found} | null>(null);
-  const known = last?.root === root && last?.topic === topic ? last.found : null;
+/** The whole world's headlines with these words, for a list that found none in its ring, or that
+ * is at its end with those that are `listed`. Null while they load, or without a `root`. */
+export function useWorld(root: string | null, topic: string, attempt: number, listed: Listed | null): Found | null {
+  const [found,setFound] = useState<{root:string; topic:string; listed:Listed | null; attempt:number; result:Found} | null>(null);
+  const known = last?.root === root && last?.topic === topic && last.listed === listed ? last.found : null;
   useEffect(() => {
     if (!root || known) return;
     const abort = new AbortController();
     Promise.all([import("./world-search"),import("./search-index")]).then(async ([{searchWorld},{searchIndex}]) => {
-      const world = await searchWorld(searchIndex(root),topic);
+      const world = await searchWorld(searchIndex(root),topic,listed);
       if (abort.signal.aborted) return;
-      last = {root,topic,found:world};
-      setFound({root,topic,attempt,result:world});
-    }).catch(() => {if (!abort.signal.aborted) setFound({root,topic,attempt,result:"failed"});});
+      last = {root,topic,listed,found:world};
+      setFound({root,topic,listed,attempt,result:world});
+    }).catch(() => {if (!abort.signal.aborted) setFound({root,topic,listed,attempt,result:"failed"});});
     return () => abort.abort();
-  },[root,topic,attempt,known]);
+  },[root,topic,listed,attempt,known]);
   if (!root) return null;
-  return known ?? (found?.root === root && found.topic === topic && found.attempt === attempt ? found.result : null);
+  return known ?? (found?.root === root && found.topic === topic && found.listed === listed && found.attempt === attempt ? found.result : null);
 }
 
 /** When a report was published. Some outlets state a time that lies ahead of GDELT's collecting it. */

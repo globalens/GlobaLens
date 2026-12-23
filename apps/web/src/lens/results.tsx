@@ -10,6 +10,7 @@ import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { openSearch, selectTopic, useTopic } from "../reader/use-topic";
 import { reportedAt, useWorld, worldCopies } from "../reader/use-world";
+import type { Listed } from "../reader/world-search";
 import { useSuggestion } from "../reader/use-suggestion";
 import { destinationOf } from "../globe/picked-place";
 import { dismissWorldSearch, worldSearchReturn } from "../reader/world-history";
@@ -69,9 +70,9 @@ function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
   }
 }
 
-function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null, onNowhere}:
+function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, moving, limited, language, area, cache, spatial, onCopiesOpen, sharedEntryCount, section, place = null, onEverything}:
   Omit<LensResultsProps<T>, "areaCodes"> & {area?: AreaCode; cache: TitleCache; spatial: SpatialReader; section: RefObject<HTMLElement | null>; place?: string | null;
-    /** Whether the whole day was searched and has no headline with the words. */ onNowhere?: (nowhere: boolean) => void}) {
+    /** Whether every headline of the whole day with the words is listed. */ onEverything?: (everything: boolean) => void}) {
   const {topicPage,answerStory,flying,setTopicPage,highlightStory,pickedStory,showStoryOnMap,replayListed,goToPlace,webgl,coverage,picked,returnedTo,clearReturn} = useGlobeStage();
   const topic = useTopic();
   // The index holds the whole day. Another hour is read from its own titles.
@@ -80,7 +81,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   const search = topic ? coverage.shownNow?.search : undefined;
   const index = search ? new URL(search, base).href : null;
   const active = useRef<Selection | null>(null);
-  const [page, setPage] = useState<LensPage & {pages: number} | null>(null);
+  const [page, setPage] = useState<LensPage & Listed & {pages: number} | null>(null);
   const display = useMemo(() => (page?.rows ?? []).filter(row =>
     language == null || row.lang === language), [page, language]);
   const [status, setStatus] = useState<"busy" | "ready" | "error" | "limit">("busy");
@@ -126,7 +127,8 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
       shown.current = {cap, entries};
       // The last page takes the button away. The keyboard goes on at the first headline that came with it.
       if (!next.more && older.current?.matches(":focus-visible")) goOn.current = displayed.current.length;
-      setPage({...next, pages:selection.pages});
+      const {query} = selection;
+      setPage({...next, pages:selection.pages, has:row => query.has(row)});
       if (!area && cap) setTopicPage({topic, entries, language:language ?? null, cap, rows:next.rows, stories:selection.query.loadedStories});
       setClock(Date.now());
       setStatus("ready");
@@ -187,16 +189,19 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   // Words that no headline in the ring has are looked up in the whole day. They got here by Enter, a
   // press or a link, never by typing. The index holds every language.
   const [attempt, setAttempt] = useState(0);
-  const world = useWorld(noTopic ? index : null, topic, attempt);
+  // A ring's own list that is at its end goes on with the rest of the world.
+  const listed = topic && !area && display.length > 0 && !page?.more ? page : null;
+  const worldRoot = noTopic || listed ? index : null;
+  const world = useWorld(worldRoot, topic, attempt, listed);
   const worldRows = world && world !== "failed" ? world.groups : [];
   // The index holds every headline that the map shows, so nothing is left to look for.
-  const nowhere = !!world && world !== "failed" && !world.groups.length;
+  const nowhere = noTopic && !!world && world !== "failed" && !world.groups.length;
   const suggestion = useSuggestion(topic, nowhere);
-  const searchedAll = nowhere && !world.more;
+  const everything = !!world && world !== "failed" && !world.more;
   useLayoutEffect(() => {
-    onNowhere?.(searchedAll);
-    return () => onNowhere?.(false);
-  }, [searchedAll, onNowhere]);
+    onEverything?.(everything);
+    return () => onEverything?.(false);
+  }, [everything, onEverything]);
   const worldEnd = useRef<HTMLDivElement>(null);
   const worldList = useRef<HTMLUListElement>(null);
   // The button for another try goes away with what it brought. The keyboard goes on there.
@@ -210,9 +215,11 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
     // Back from another hour's headline to the one that was opened.
     const saved = worldSearchReturn(history.state);
     if (area || !(worldRows.length || topic && display.length) || !saved?.inList) return;
+    const opened = (row: {iv: number; key: number}) => row.iv + "." + row.key === saved.story;
+    // It can be one of the world's, which come after the ring's own.
+    if (worldRoot && !world && !display.some(opened)) return;
     // The list shows for an instant before the globe turns back, and again when the globe rests.
     const rest = window.setTimeout(() => {
-      const opened = (row: {iv: number; key: number}) => row.iv + "." + row.key === saved.story;
       const item = worldList.current?.children[worldRows.findIndex(group => group.some(opened))] ?? list.current?.children[display.findIndex(opened)];
       dismissWorldSearch();
       // The list's own place was found again already.
@@ -282,11 +289,14 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   // Said once. It is as true of a later story that names the place itself.
   const firstMention = display.findIndex(row => !row.namesPlace);
   const copy = strings.headlines;
+  const newest = !!world && world !== "failed" && world.more;
+  const again = (world === "failed" || (attempt > 0 && index && !world)) && <div className={styles.actions}><button type="button" className={styles.first} aria-disabled={!world}
+    onClick={() => { if (world) { tried.current = true; setAttempt(n => n + 1); } }}>{readerStrings.searchWorld}</button></div>;
   return (
     <div className={styles.results} aria-busy={moving || status === "busy"}>
       {!area && display.some(row => !row.gloss && isKnownForeign(langByIndex(row.lang)?.tag ?? "")) &&
         <EnglishLinesNote className={styles.english} />}
-      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{readerStrings.topicScope}</p>}
+      {topic && !area && display.length > 0 && webgl === "ready" && <p className={styles.topicScope}>{worldRows.length ? readerStrings.topicScopeRing : readerStrings.topicScope}</p>}
       {display.length > 0 && (
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
@@ -320,11 +330,10 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           {interpolate<ReactNode>(worldRows.length ? (!wholeDay ? readerStrings.worldInsteadDay : page.more ? readerStrings.worldInsteadYet : readerStrings.worldInstead)
             : nowhere ? world.more ? readerStrings.worldEmptyYet : readerStrings.worldEmpty : page.more ? readerStrings.noTopicYet : readerStrings.noTopic,
           {topic:<bdi key="topic">{topic}</bdi>})}
-          {worldRows.length > 0 && world && world !== "failed" && world.more && " " + readerStrings.worldNewest}
+          {worldRows.length > 0 && newest && " " + readerStrings.worldNewest}
           {worldRows.length > 0 && language != null && " " + readerStrings.worldLanguages}
           {world === "failed" && " " + readerStrings.worldError}</>}</p>
-        {(world === "failed" || (attempt > 0 && index && !world)) && <div className={styles.actions}><button type="button" className={styles.first} aria-disabled={!world}
-          onClick={() => { if (world) { tried.current = true; setAttempt(n => n + 1); } }}>{readerStrings.searchWorld}</button></div>}
+        {again}
         {nowhere && <div ref={worldEnd} className={styles.actions}>
           {suggestion && <button type="button" className={styles.first} onClick={() => goToPlace(suggestion.longitude, suggestion.latitude, destinationOf(suggestion))}>
             {interpolate<ReactNode>(readerStrings.meantPlace, {place:<bdi key="place">{suggestion.name}</bdi>})}</button>}
@@ -344,6 +353,10 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           }}>{copy.older}</button>
         </div>
       )}
+      {listed && worldRoot && (worldRows.length ? <div className={styles.world}>
+        <h3>{wholeDay ? readerStrings.worldMore : readerStrings.worldMoreDay}</h3>
+        {(newest || language != null) && <p>{[newest && readerStrings.worldNewest, language != null && readerStrings.worldLanguages].filter(Boolean).join(" ")}</p>}
+      </div> : world === "failed" ? <><p role="status">{readerStrings.worldError}</p>{again}</> : !world && <><p>{readerStrings.searchingMore}</p>{again}</>)}
       {worldRows.length > 0 && <ul ref={worldList} className={styles.rows} aria-label={readerStrings.worldwide} onKeyDown={focusHeadline}>
         {worldRows.map(group => {
           const [row] = group;
@@ -393,9 +406,9 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
   const spatial = useMemo(() => new SpatialReader(), []);
   useEffect(() => () => spatial.close(), [spatial]);
   const areas = useMemo(() => areaGroups(view.entries, areaCodes, view.language,view.sharedEntryCount), [view.entries, areaCodes, view.language,view.sharedEntryCount]);
-  // The index holds the reports of the countries and regions too. Words that it does not have are in none of them.
-  const [nowhere, setNowhere] = useState(false);
-  const groups = nowhere ? [] : areas;
+  // The index holds the reports of the countries and regions too. When all of its headlines are listed, they have no others.
+  const [everything, setEverything] = useState(false);
+  const groups = everything ? [] : areas;
   const countRange = useMemo(() => countCollectionRange(view.entries,view.sharedEntryCount), [view.entries,view.sharedEntryCount]);
   const [opened, setOpened] = useState<{cap: LensCap; language: number | null; group: AreaCode} | null>(null);
   const copy = strings.headlines;
@@ -412,7 +425,7 @@ export function LensResults<T extends TitleEntry & {stamps: readonly string[]}>(
         </button>}
       </div>}
       <ResultsPage key={[view.language, topic, navigationRevision].join("/")} {...view} cache={cache} spatial={spatial} section={section}
-        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} onNowhere={setNowhere} />
+        place={[view.language ?? "all", selection.at, selection.span, topic].join("/")} onEverything={setEverything} />
       {topic && groups.length > 0 && <p className={styles.broader}>{readerStrings.searchBroader}</p>}
       {!topic && groups.length > 0 && countRange && <p className={styles.broader}>{strings.countScope}, {countRange}</p>}
       {groups.map(group => {
