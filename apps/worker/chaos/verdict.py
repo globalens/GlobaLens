@@ -10,7 +10,10 @@ lasting effect it checks:
 - published rows and their finished pass appear together, and only the newest pass finishes;
 - a row never names an object that is not in the store;
 - `now.json` never goes back to an older pass, and everything it leads to is there and is the hash
-  of its name.
+  of its name;
+- every new page is right by itself: each file that was published when its pass began is on it once,
+  no other file but those the pass publishes, and behind them exactly the feed's articles, each at
+  its place.
 
 **At the end** `Final` is read twice: the site's files when the day has settled, and the tables when
 the last gap is recorded. Two runs over the same feed must give the same digests, and each must
@@ -20,8 +23,9 @@ agree with what the feed says should be there, article by article.
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +34,15 @@ from gdelt import Stream
 from worker import shards
 from worker.dataplane import cold_start
 from worker.ledger import keys
-from worker.manifest import read_hour_manifest, read_now, read_pass_manifest, read_title_index
+from worker.manifest import (
+    Hour,
+    Now,
+    StreamClock,
+    read_hour_manifest,
+    read_now,
+    read_pass_manifest,
+    read_title_index,
+)
 
 from apps.worker.chaos.world import File, Kind, World
 
@@ -53,6 +65,94 @@ def _time(text: str | None) -> datetime | None:
     return None if text is None else datetime.fromisoformat(text)
 
 
+@dataclass(frozen=True)
+class _Entry:
+    """One entry of the hourly manifest, with every object that it names."""
+
+    hour: datetime
+    files: list[Key]
+    points: list[shards.PointRow]
+    areas: list[shards.AreaRow]
+    titles: list[tuple[shards.TitleRow, frozenset[int] | None]]  # and the cells it is listed for
+    objects: list[tuple[str, str]]  # each name, and the hash of the bytes
+
+    def misplaced(self) -> int:
+        """Headlines that a reader who opens their town would not find."""
+        cell = {(point.iv, point.key): point.cell for point in self.points}
+        return sum(
+            cells is not None and cell.get((title.iv, title.key)) not in cells
+            for title, cells in self.titles
+        )
+
+
+def _read_entry(get: Callable[[str], bytes | None], hour: Hour) -> _Entry:
+    objects: list[tuple[str, str]] = []
+
+    def fetch(ref: str) -> bytes:
+        data = get(f"cdn/{ref}")
+        if data is None:
+            raise LookupError(f"{ref} is named and missing")
+        objects.append((ref, hashlib.sha256(data).hexdigest()))
+        return data
+
+    points = fetch(hour.points.ref.key)
+    _, index = read_title_index(fetch(hour.titles.key))
+    cells: dict[str, set[int]] = {}
+    for cell, ref in index.cells.items():
+        cells.setdefault(ref.key, set()).add(cell)
+    titles: list[tuple[shards.TitleRow, frozenset[int] | None]] = []
+    for ref in sorted(cells):
+        titles += [(title, frozenset(cells[ref])) for title in shards.read_titles(fetch(ref))]
+    if index.country is not None:
+        titles += [(title, None) for title in shards.read_titles(fetch(index.country.key))]
+    return _Entry(
+        hour.hour,
+        [(stream, stamp) for stream, stamps in hour.stamps.items() for stamp in stamps],
+        shards.read_points(points, hour.points.points),
+        shards.read_areas(points, hour.points.areas),
+        titles,
+        objects,
+    )
+
+
+def _against_feed(entry: _Entry, world: World) -> list[str]:
+    """What is wrong with the articles behind one entry, held against the feed one by one."""
+    mapped: Counter[object] = Counter((point.iv, point.key) for point in entry.points)
+    counted: Counter[object] = Counter()
+    for area in entry.areas:
+        counted[area.kind, area.code] += area.n
+    titled: Counter[object] = Counter(
+        (title.iv, title.key, title.code or "", title.title) for title, _ in entry.titles
+    )
+    want_mapped: Counter[object] = Counter()
+    want_counted: Counter[object] = Counter()
+    want_titled: Counter[object] = Counter()
+    for stream, stamp in entry.files:
+        iv = shards.interval_index(stamp)
+        for article in world.files[stream, stamp].articles:
+            key = shards.make_key(stream, article.record)
+            if article.geo_type == 4:
+                want_mapped[iv, key] += 1
+            else:
+                want_counted[article.geo_type, article.country] += 1
+            if article.title is not None and article.geo_type in (1, 4):
+                want_titled[iv, key, article.country, article.title] += 1
+    wrong: list[str] = []
+    for what, found, want in (
+        ("articles on the map", mapped, want_mapped),
+        ("articles counted for a country or for none", counted, want_counted),
+        ("headlines", titled, want_titled),
+    ):
+        if found != want:
+            wrong.append(
+                f"{what} of {entry.hour:%H:%M}: {(want - found).total()} missing, "
+                f"{(found - want).total()} too many"
+            )
+    if lost := entry.misplaced():
+        wrong.append(f"headlines of {entry.hour:%H:%M}: {lost} listed under another town")
+    return wrong
+
+
 @dataclass
 class _Lease:
     session: int
@@ -72,6 +172,8 @@ class Auditor:
         self._newest = 0
         self._pointer = b""
         self._sound: set[str] = set()  # objects whose bytes were checked against their name
+        self._due: dict[int, frozenset[Key]] = {}  # what was published when a pass began
+        self._entries: dict[str, list[str]] = {}  # what was wrong with each entry read so far
         self.seq = 0
         self.violations: list[str] = []
         self.counts: Counter[str] = Counter()
@@ -118,6 +220,10 @@ class Auditor:
             if seq <= self._newest:
                 self.wrong(f"pass number {seq} was taken after {self._newest}")
             self._newest = max(self._newest, seq)
+            self._due[seq] = frozenset(
+                key for key, row in self.rows.items()
+                if row["state"] == "published" and row["aside_at"] is None
+            )  # fmt: skip
         if new["finished_at"] is not None:
             if old is not None and old["finished_at"] is not None:
                 self.wrong(f"pass {seq} was finished twice")
@@ -185,6 +291,56 @@ class Auditor:
         missing = [key for key in self._reach(data) if not self._named_well(key)]
         for key in missing[:3]:
             self.wrong(f"{who}: now.json of pass {now.seq} leads to {key}, which is not there")
+        if missing:
+            return
+        self.counts["pages held against the feed"] += 1
+        try:
+            wrong = self._page(now)
+        except (LookupError, ValueError) as error:
+            wrong = [f"cannot be read: {type(error).__name__}: {error}"]
+        for what in wrong:
+            self.wrong(f"{who}: the page of pass {now.seq}: {what}")
+
+    def _page(self, now: Now) -> list[str]:
+        """What a visitor sees at this moment, against the ledger and the feed."""
+        data = self._get(f"cdn/{now.manifest}")
+        assert data is not None
+        manifest = read_pass_manifest(data)
+        shown = Counter((stream, unit.stamp) for unit in manifest.open for stream in unit.streams)
+        wrong = ["still holds units of the old layout"] if manifest.open else []
+        if manifest.hour is not None:
+            data = self._get(f"cdn/{manifest.hour}")
+            assert data is not None
+            for hour in read_hour_manifest(data).hours:
+                name = json.dumps(hour.json(), sort_keys=True)
+                if name not in self._entries:
+                    entry = _read_entry(self._get, hour)
+                    self._entries[name] = _against_feed(entry, self._world)
+                wrong += self._entries[name]
+                shown.update(
+                    (stream, stamp) for stream, stamps in hour.stamps.items() for stamp in stamps
+                )
+        # The page reaches back over the 24 hours before the last hourly cut, at 15 past.
+        cut = now.written_at - timedelta(minutes=15)
+        start = cut.replace(minute=0, second=0, microsecond=0) - timedelta(hours=24)
+        due = {key for key in self._due.get(now.seq, frozenset[Key]()) if key[1] >= start}
+        for key in sorted(due - set(shown)):
+            wrong.append(f"{key[0].value} {key[1]:%H:%M} is published and is not on it")
+        for key, times in sorted(shown.items()):
+            row, name = self.rows.get(key), f"{key[0].value} {key[1]:%H:%M}"
+            if times > 1:
+                wrong.append(f"{name} is on it {times} times")
+            if row is None or row["state"] not in ("loaded", "published") or key[1] < start:
+                wrong.append(f"{name} has no business on it")
+        for stream in Stream:
+            newest = max((key for key in shown if key[0] is stream), default=None)
+            clock = None
+            if newest is not None and newest in self.rows:
+                listed = datetime.fromisoformat(self.rows[newest]["listed_at"])
+                clock = StreamClock(newest[1], listed.replace(microsecond=0))
+            if now.streams.get(stream) != clock:
+                wrong.append(f"it gives a wrong time for the newest {stream.value} file")
+        return wrong
 
     def _named_well(self, key: str) -> bool:
         if key in self._sound:
@@ -262,43 +418,34 @@ def read_site(store: Path, world: World) -> Site:
     found: Counter[tuple[int, int]] = Counter()  # articles with a place on the map
     titled: Counter[tuple[int, int]] = Counter()
     rows: list[object] = []
+    areas: Counter[str] = Counter()  # an hour may be packed in one entry or in several
     covered: Counter[Key] = Counter()
     elsewhere_missing = elsewhere_extra = objects = 0
     hours = [] if cold.hourly is None else list(cold.hourly.hours)
     if cold.manifest.open:
         problems.append("the pass manifest still holds units of the old layout")
     for hour in hours:
-        points = get(f"cdn/{hour.points.ref.key}")
-        index_bytes = get(f"cdn/{hour.titles.key}")
-        assert points is not None and index_bytes is not None
-        _, index = read_title_index(index_bytes)
-        files = [key for stream, stamps in hour.stamps.items() for key in
-                 ((stream, stamp) for stamp in stamps)]  # fmt: skip
-        covered.update(files)
-        packed.append([hour.json(), hashlib.sha256(points).hexdigest(),
-                       hashlib.sha256(index_bytes).hexdigest()])  # fmt: skip
-        objects += 2
-        for point in shards.read_points(points, hour.points.points):
+        entry = _read_entry(get, hour)
+        covered.update(entry.files)
+        packed.append([hour.json(), entry.objects])
+        objects += len(entry.objects)
+        for point in entry.points:
             found[point.iv, point.key] += 1
             rows.append(list(point))
-        areas = shards.read_areas(points, hour.points.areas)
-        counted = sum(area.n for area in areas)
+        for area in entry.areas:
+            areas[f"{hour.hour} {area.kind} {area.code} {area.lang}"] += area.n
+        counted = sum(area.n for area in entry.areas)
         expected = sum(
-            article.geo_type != 4 for key in files for article in _file(world, key).articles
+            article.geo_type != 4 for key in entry.files for article in _file(world, key).articles
         )
         elsewhere_missing += max(0, expected - counted)
         elsewhere_extra += max(0, counted - expected)
-        refs = {ref.key for ref in index.cells.values()}
-        if index.country is not None:
-            refs.add(index.country.key)
-        for ref in sorted(refs):
-            data = get(f"cdn/{ref}")
-            assert data is not None
-            objects += 1
-            packed.append([ref, hashlib.sha256(data).hexdigest()])
-            for title in shards.read_titles(data):
-                titled[title.iv, title.key] += 1
-                rows.append([title.iv, title.key, title.title, title.url, title.outlet, title.kind])
+        for title, _ in entry.titles:
+            titled[title.iv, title.key] += 1
+            rows.append([title.iv, title.key, title.title, title.url, title.outlet, title.kind,
+                         title.code])  # fmt: skip
+        if lost := entry.misplaced():
+            problems.append(f"{lost} headlines of {hour.hour:%H:%M} are listed under another town")
     want_found: set[tuple[int, int]] = set()
     want_titled: set[tuple[int, int]] = set()
     for (stream, stamp), file in world.files.items():
@@ -333,9 +480,11 @@ def read_site(store: Path, world: World) -> Site:
             f"{sum(n - 1 for n in titled.values()) + len(set(titled) - want_titled)} doubled"
         )
     cut = None if cold.hourly is None else cold.hourly.cut
+    clocks = sorted(f"{s.value} {c and c.stamp}" for s, c in cold.now.streams.items())
     return Site(
-        digest=_hash([str(cut), packed]),
+        digest=_hash([str(cut), clocks, packed]),
         content=_hash([sorted(json.dumps(row, default=str) for row in rows),
+                       sorted(areas.items()), clocks,
                        sorted(f"{s.value} {t}" for s, t in covered.elements())]),
         objects=objects,
         articles=sum(len(file.articles) for file in world.files.values()),

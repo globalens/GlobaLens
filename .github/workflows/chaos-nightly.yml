@@ -99,6 +99,7 @@ jobs:
           [[ "${night}" =~ ^[0-9]{8}$ ]] || { echo "::error::not a date: YYYYMMDD"; exit 1; }
           mise run chaos -- --full --jobs 4 --world "${night}" \
             --seeds "${night}01-${night}12" --outages "${night}01-${night}04" \
+            --mutant-seeds 1,2 \
             --folder "${RUNNER_TEMP}/chaos" --summary "${GITHUB_STEP_SUMMARY}" \
             --json "${RUNNER_TEMP}/chaos/figures.json"
 

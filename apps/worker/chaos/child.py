@@ -34,7 +34,7 @@ from typing import Any
 
 import psycopg
 
-from apps.worker.chaos import mutants
+from apps.worker.chaos import mutants, places
 
 Reply = dict[str, Any]
 
@@ -59,6 +59,18 @@ class Leash:
 
 leash: Leash
 
+UNLISTED = 71
+"""The exit status of a process that was about to do something the harness knows nothing about."""
+
+
+def _writes(query: Any) -> bool:
+    try:
+        return places.writes(query if isinstance(query, str) else "")
+    except places.Unlisted as error:
+        # Not an exception: the program would log it as a failed walk and go on.
+        print(f"UNLISTED: {error}", file=sys.stderr, flush=True)
+        os._exit(UNLISTED)
+
 
 def _site(*skip: str) -> tuple[str, Any]:
     """The function of the worker that is doing this, as `module.function`, and its frame."""
@@ -82,8 +94,7 @@ class Connection(psycopg.Connection[tuple[Any, ...]]):
     _changed = 0  # rows they changed
 
     def execute(self, query: Any, params: Any = None, **options: Any) -> Any:
-        verb = str(query).split(None, 1)[0].lower()
-        writes = verb in ("insert", "update", "delete")
+        writes = _writes(query)
         site, _ = _site("_commit", "_write")
         if self._open:
             if writes:

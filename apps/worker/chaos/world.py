@@ -64,8 +64,6 @@ class Kind(StrEnum):
 
 GAPS = {Kind.MISSING, Kind.UNLISTED, Kind.STAYS_BAD}
 DEAD = {Kind.NOT_A_ZIP, Kind.TWO_IN_ONE, Kind.TOO_BROKEN}
-SPLIT = {Kind.LATE, Kind.VERY_LATE, Kind.LISTED_LATE, *GAPS}
-"""The other stream of such a file waits its 15 minutes and is published alone."""
 
 # How many of each a day holds. A shorter run has at least one of each.
 _PER_DAY = {
@@ -116,6 +114,7 @@ class Article:
     record: int
     title: str | None
     geo_type: int  # 4 a city, 1 a country, 0 nowhere
+    country: str  # the country it counts for; empty unless geo_type is 1
 
 
 @dataclass
@@ -202,11 +201,13 @@ def _line(
     geo_type = 4 if draw < 0.8 else 1 if draw < 0.92 else 0
     place = ""
     if geo_type == 4:
-        # Near the start of the text. A town that is named late needs another witness (ADR-0048),
-        # and these have none: they would leave the map. `% 250` keeps the draw, so everything
-        # else in a seed's world stays as it was.
-        offset = rng.randrange(900) % 250
+        # A town in the first 250 characters is the article's place. One that is named later needs
+        # another witness (ADR-0048), and one in nine here is and has none: it is nowhere.
+        draw = rng.randrange(900)
+        offset = draw % 251 if draw < 800 else draw - 549  # from 251 on
         place = f"4#{name}#{country}#{adm1}##{lat}#{lon}#-{1000 + len(name)}#{offset}"
+        if offset > 250:
+            geo_type = 0
     elif geo_type == 1:
         place = f"1#{name.rsplit(', ', 1)[-1]}#{country}#{country}##{lat}#{lon}#{country}#20"
     title = None
@@ -224,7 +225,9 @@ def _line(
     columns[15] = f"{rng.randrange(-60, 60) / 10},1.5,4,5.5,20,0.5,{rng.randrange(90, 900)}"
     columns[25] = f"srclc:{srclc};eng:GT-{srclc.upper()} 1.0" if translated else ""
     columns[26] = "" if title is None else f"<PAGE_TITLE>{title}</PAGE_TITLE>"
-    return "\t".join(columns).encode(), Article(record, title, geo_type)
+    return "\t".join(columns).encode(), Article(
+        record, title, geo_type, country if geo_type == 1 else ""
+    )
 
 
 def _zipped(name: str, text: bytes, members: int) -> bytes:
