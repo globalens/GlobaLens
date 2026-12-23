@@ -57,11 +57,15 @@ sources:
   #   Natural Earth's vector data, version 4.1.0, through the world-atlas npm package (2.0.2,
   #   ADR-0017), projected when the site is built. The credit line on the map names Natural
   #   Earth and links to its site.
+  # The list of town names that GDELT misreads (ADR-0048) takes some of its points from the
+  # Populated Places named below.
   # Phase 2 also uses Natural Earth 1:10m Populated Places v5.1.2 for offline place
   # search (names, and their other spellings in 25 languages) and regional time-zone
   # hints, and 1:110m Admin 0 v5.1.2 labels for the whole planet. For views without a
   # city or a named admin tile, the offline reader uses v5.1.2 1:10m Admin 0 countries, 1:50m marine areas and lakes.
-  # gen-places.py, gen-country-labels.py and gen-geographic-names.py pin the source bytes.
+  # The search also finds states and provinces, from v5.1.2 1:10m Admin 1 states and provinces
+  # (their names in 25 languages, and the ring that holds each one).
+  # gen-places.py, gen-regions.py, gen-country-labels.py and gen-geographic-names.py pin the source bytes.
   - source_id: natural-earth
     name: Natural Earth, country and first-level administrative boundaries
     terms_url: https://www.naturalearthdata.com/about/terms-of-use/

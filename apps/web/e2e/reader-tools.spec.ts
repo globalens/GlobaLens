@@ -39,18 +39,13 @@ test("a place search moves the camera and the timeline updates the shared URL", 
 
 test("Back restores the worldwide search and Forward reopens its collection hour and pin", async ({page}) => {
   // Put the real fixture hit last in a full, bounded page so Back must restore a scroll offset.
-  let dispatch = 0;
-  await page.route("**/terms-*.json",async route => {
-    const terms = await (await route.fetch()).json();
-    dispatch = terms.dispatch[0];
-    await route.fulfill({json:{dispatch:Array.from({length:12},(_,i) => i)}});
-  });
+  await page.route("**/terms-*.json",route => route.fulfill({json:{dispatch:Array.from({length:12},(_,i) => i)}}));
   await page.route("**/rows-0.json",async route => {
     const rows = await (await route.fetch()).json();
-    const hit = rows[dispatch];
-    const others = Array.from({length:11},(_,i) => ({
-      ...hit,title:"Synthetic comparison " + i,key:hit.key + i + 1,url:"https://comparison.example/" + i,
-    }));
+    const hit = rows.find((row:unknown[]) => row[0] === "Synthetic city dispatch");
+    const [, lang, hash, place, [[iv, key, t, outlet]]] = hit;
+    const others = Array.from({length:11},(_,i) =>
+      ["Synthetic comparison dispatch " + i,lang,hash + i,place,[[iv,key + i + 1,t,outlet,"https://comparison.example/" + i]]]);
     await route.fulfill({json:[...others,hit]});
   });
   await page.goto("/?ll=-35,140");
@@ -64,20 +59,20 @@ test("Back restores the worldwide search and Forward reopens its collection hour
   // On the reader's clock, day first, like every other moment on the page.
   await expect(explore.locator("time")).toContainText(/30 Nov \d\d:\d\d/);
   await expect(explore.locator("time")).toHaveAttribute("title",/UTC$/);
-  const collectionHour = (await selected.locator("time").getAttribute("datetime"))?.slice(0,13);
+  const collectionHour = (await explore.locator("time").getAttribute("datetime"))?.slice(0,13);
   await explore.scrollIntoViewIfNeeded();
   const scrollTop = await page.getByRole("dialog").evaluate(dialog => dialog.scrollTop);
   expect(scrollTop).toBeGreaterThan(0);
   await explore.click();
   await expect.poll(() => Number(new URL(page.url()).searchParams.get("ll")?.split(",")[0])).toBeCloseTo(20,2);
-  const pinned = page.getByRole("complementary",{name:"Place tagged by GDELT"})
+  const pinned = page.getByRole("complementary",{name:"Placed using GDELT data"})
     .getByRole("link",{name:"Synthetic city dispatch"});
   await expect(pinned).toBeVisible();
   const destination = page.url();
   expect(new URL(destination).searchParams.get("at")).toBe(collectionHour);
   expect(new URL(destination).searchParams.get("span")).toBe("1");
   // The prior immutable list is already in this tab.
-  await page.route("**/reader-search/v1/*/terms-*.json",route => route.abort());
+  await page.route("**/reader-search/v3/*/terms-*.json",route => route.abort());
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.get("ll")).toBe("-35,140");
   await expect(pinned).toHaveCount(0);
@@ -98,27 +93,23 @@ test("Back restores the worldwide search and Forward reopens its collection hour
 });
 
 test("worldwide wire copies keep their sources and return focus to the exact replay", async ({page}) => {
-  let dispatch = 0;
-  await page.route("**/terms-*.json",async route => {
-    const terms = await (await route.fetch()).json();
-    dispatch = terms.dispatch[0];
-    await route.fulfill({json:{dispatch:[0,1,2]}});
-  });
+  await page.route("**/terms-*.json",route => route.fulfill({json:{library:[0,1,2]}}));
   const core = "Synthetic council approves new winter library opening plan";
   const path = "/2026/11/30/synthetic-council-approves-new-winter-library-opening-plan/";
   await page.route("**/rows-0.json",async route => {
     const rows = await (await route.fetch()).json();
-    const hit = rows[dispatch];
+    const hit = rows.find((row:unknown[]) => row[0] === "Synthetic city dispatch");
+    const [, lang, hash, place, [[iv, key, t, outlet, url]]] = hit;
+    const london = [20398, -43, 25643];
     await route.fulfill({json:[
-      {...hit,title:core + " – Harbor Daily",url:"https://harbordaily.example"+path,outlet:"harbordaily.example",
-        key:hit.key+1,iv:hit.iv+4,latitude:51.5,longitude:-0.12},
-      {...hit,title:core.replace("approves","rejects") + " – Harbor Daily",key:hit.key+2},
-      {...hit,title:core + " – Valley Register",url:"https://valleyregister.example"+path,outlet:"valleyregister.example"},
+      [core + " – Harbor Daily",lang,hash + 1,london,[[iv + 4,key + 1,t,"harbordaily.example","https://harbordaily.example" + path]]],
+      [core.replace("approves","rejects") + " – Harbor Daily",lang,hash + 2,place,[[iv,key + 2,t,outlet,url]]],
+      [core + " – Valley Register",lang,hash + 3,place,[[iv,key,t,"valleyregister.example","https://valleyregister.example" + path]]],
     ]});
   });
   await page.goto("/?ll=-35,140");
   await page.getByRole("button",{name:"Search",exact:true}).click();
-  await page.getByRole("searchbox").fill("dispatch");
+  await page.getByRole("searchbox").fill("library");
   await page.getByRole("button",{name:"Search worldwide"}).click();
   const list = page.getByRole("region",{name:"Worldwide headlines"});
   await expect(list.getByRole("link")).toHaveCount(2);
@@ -133,7 +124,7 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
   const time = await replay.locator("time").getAttribute("datetime");
   await expect(leadTime).not.toHaveAttribute("datetime",time ?? "");
   await replay.click();
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
   expect(new URL(page.url()).searchParams.get("at")).toBe(time?.slice(0,13));
   await page.goBack();
   await expect(disclosure).toHaveAttribute("open","");
@@ -143,14 +134,14 @@ test("worldwide wire copies keep their sources and return focus to the exact rep
 test("shared links reopen the same edition and pinned story without consulting the live pointer", async ({page}) => {
   await page.goto("/?ll=20,30");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"})).toBeVisible();
   await page.getByRole("button",{name:"Share",exact:true}).click();
   const url = new URL(await page.getByRole("textbox",{name:"View link"}).inputValue());
   expect(url.searchParams.get("edition")).toMatch(/^[a-f0-9]{32}$/);
   expect(url.searchParams.get("story")).toMatch(/^\d+\.\d+$/);
   await page.route("**/data/now.json",route => route.abort());
   await page.goto(url.href);
-  await expect(page.getByRole("complementary",{name:"Place tagged by GDELT"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
+  await expect(page.getByRole("complementary",{name:"Placed using GDELT data"}).getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
 });
 
 test("a newly selected city never inherits headlines from the previous location", async ({page}) => {
@@ -495,7 +486,7 @@ test("phone map pins keep their location note visible when the newspaper expands
   await page.setViewportSize({width:390,height:844});
   await page.goto("/?ll=20,30&z=5");
   await page.getByRole("button",{name:/Show on map/}).first().click();
-  const card = page.getByRole("complementary",{name:"Place tagged by GDELT"});
+  const card = page.getByRole("complementary",{name:"Placed using GDELT data"});
   await expect(card.getByRole("link",{name:"Synthetic city dispatch"})).toBeVisible();
   await page.getByRole("button",{name: "More news", exact: true}).click();
   await expect(page.locator('[data-detent="half"]')).toBeVisible();

@@ -41,7 +41,7 @@ test("an empty partial page clears the prior language and resumes into matching 
   await expect(region).toHaveAttribute("data-language","ar");
   await expect(region.getByRole("status")).toHaveText("No headlines found here yet.");
   await expect(region.locator("li a")).toHaveCount(0);
-  await region.getByRole("button",{name:"Show older headlines"}).click();
+  await region.getByRole("button",{name:"Show more headlines"}).click();
   await expect(region.getByRole("link",{name:"تقرير تجريبي"})).toHaveAttribute("lang","ar");
   const title = region.getByRole("link", {name:"تقرير تجريبي"}).and(region.locator("li > a"));
   await expect(title).toHaveAttribute("dir", "rtl");

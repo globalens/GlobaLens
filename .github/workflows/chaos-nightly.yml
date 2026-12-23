@@ -1,0 +1,116 @@
+# The long chaos run: a day of invented files in both streams, with new seeds every night, against
+# the real poller, workers and publisher (P2 task 9, apps/worker/chaos/README.md). The seeds come
+# from the date, so a night can be run again: start it by hand with that date.
+#
+# The plan also stores each night's traces in R2. That stays off until the storage exists: a trace
+# is an artifact of the run here, and nothing leaves GitHub.
+#
+# A pull request that changes this file runs it too, because a schedule only ever runs what is
+# already on main.
+name: chaos-nightly
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      night:
+        description: The night to run again, as YYYYMMDD (empty means today)
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/chaos-nightly.yml
+
+permissions: {}
+
+concurrency:
+  group: chaos-nightly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The devcontainer's mise, as in ci.yml.
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.11.4
+  # No usage statistics from the tools: mise (its download counts), Turborepo, and the rest.
+  DO_NOT_TRACK: "1"
+  MISE_USE_VERSIONS_HOST_TRACK: "false"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  day:
+    name: a day of files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            api.github.com:443
+            api.npmjs.org:443
+            api.osv.dev:443
+            auth.docker.io:443
+            deb.debian.org:80
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            endevco.github.io:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            mise-versions.jdx.dev:443
+            mise.jdx.dev:443
+            nodejs.org:443
+            npm.jsr.io:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            pypi.org:443
+            registry-1.docker.io:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+            tuf-repo-cdn.sigstore.dev:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise and the tools pinned in mise.toml
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
+      - name: Install the dependencies exactly as locked (pnpm --frozen-lockfile, uv sync --locked)
+        run: mise run install
+
+      - name: A day of files, a dozen seeds, long outages, and the broken versions
+        env:
+          NIGHT: ${{ inputs.night }}
+        run: |
+          night="${NIGHT:-$(date -u +%Y%m%d)}"
+          [[ "${night}" =~ ^[0-9]{8}$ ]] || { echo "::error::not a date: YYYYMMDD"; exit 1; }
+          mise run chaos -- --full --jobs 4 --world "${night}" \
+            --seeds "${night}01-${night}12" --outages "${night}01-${night}04" \
+            --mutant-seeds 1,2 \
+            --folder "${RUNNER_TEMP}/chaos" --summary "${GITHUB_STEP_SUMMARY}" \
+            --json "${RUNNER_TEMP}/chaos/figures.json"
+
+      - name: Keep the traces, logs and figures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-nightly
+          path: |
+            ${{ runner.temp }}/chaos/figures.json
+            ${{ runner.temp }}/chaos/*/trace.txt
+            ${{ runner.temp }}/chaos/*/logs
+          if-no-files-found: ignore
+          retention-days: 30

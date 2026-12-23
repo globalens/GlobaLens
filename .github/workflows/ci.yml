@@ -338,10 +338,51 @@ jobs:
           --lockfile "${GITHUB_WORKSPACE}/uv.lock"
           --lockfile "${GITHUB_WORKSPACE}/pnpm-lock.yaml"
 
+  lease-model:
+    # The TLA+ model of the ledger's lease protocol: every order of events within small bounds, and
+    # variants with one rule removed that must fail (ADR-0047). It has no path filter, because
+    # ci-ok fails when a part is skipped. The runner's own Java 17 is used.
+    name: lease model (TLC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # No `# renovate:` line: a new version needs a new checksum, and upstream still replaces the
+      # files of 1.8.0 (ADR-0047).
+      TLA_TOOLS_VERSION: 1.7.4
+      TLA_TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-telemetry: true
+          allowed-endpoints: >-
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the pinned model checker and compare its checksum
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 \
+            --output "${RUNNER_TEMP}/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_TOOLS_VERSION}/tla2tools.jar"
+          echo "${TLA_TOOLS_SHA256}  ${RUNNER_TEMP}/tla2tools.jar" | sha256sum --check --strict
+
+      - name: Check the model, and that each broken variant fails
+        run: python3 apps/worker/src/worker/ledger/spec/check.py --jar "${RUNNER_TEMP}/tla2tools.jar"
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [check, browser, test, zizmor, osv-scanner]
+    needs: [check, browser, test, zizmor, osv-scanner, lease-model]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

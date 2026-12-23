@@ -44,6 +44,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The word index of a day. An older one lacks the headlines without a town, so it is not used. */
+export const SEARCH_FOLDER = "reader-search/v3/";
+
 /** Read a parsed now.json, or null if it is not a version 1 document. */
 export function parseNow(value: unknown): NowDoc | null {
   if (!isRecord(value) || value["v"] !== NOW_VERSION) return null;
@@ -67,7 +70,7 @@ export function parseNow(value: unknown): NowDoc | null {
     clocks[name] = { stamp, listedAt };
   }
   const hash = /^live\/dt=\d{4}-\d{2}-\d{2}\/manifest\/([a-f0-9]{32})\.json$/.exec(manifest)?.[1];
-  const search = hash ? "reader-search/v1/" + hash + "/" : null;
+  const search = hash ? SEARCH_FOLDER + hash + "/" : null;
   return { seq, writtenAt, manifest, streams: clocks, ...(search && value["reader_search"] === search && {search}) };
 }
 

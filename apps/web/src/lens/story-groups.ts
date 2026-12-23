@@ -1,6 +1,7 @@
 import type { CityTitle } from "@globalens/lens/title-table";
 import { headlineLanguage, LANGS, langByIndex, publisherUrl, type OutletCopies } from "@globalens/ui";
 
+import type {Coordinates} from "../globe/news-point";
 import {addedWords, eventMarks, eventStem, headlineCore, isPageName, mainPart, markWeight, sameEvent, turned, wording} from "./story-identity";
 import {articleUrl, headlineWords} from "./syndicated";
 
@@ -8,6 +9,8 @@ export interface RankedTitle extends CityTitle {
   namesPlace?: boolean;
   proximity: number;
   distanceKm?: number;
+  /** Where it is, for a report whose hour the map has not loaded. */
+  place?: Coordinates;
   copies: number;
   outlets: number;
   languages: readonly number[];
@@ -105,22 +108,24 @@ function eventsOf(rows: readonly {marks: readonly string[]; outlet: string; outl
 }
 
 /** The same rows in a new order: the third row about an event waits until other stories have had
- * their turn. A wrong guess only moves a row down, so shared words are enough to tell. */
-function manyStories<T extends {marks: () => string[]; row: {outlet: string; outlets: number}}>(rows: readonly T[]): T[] {
-  const events = eventsOf(rows.slice(0,LOOK).map(item => ({marks:item.marks(), outlet:item.row.outlet, outlets:item.row.outlets})));
+ * their turn. A wrong guess only moves a row down, so shared words are enough to tell.
+ * `above` are the rows on the page already, and `rows` go below them. */
+function manyStories<T extends {marks: () => string[]; row: {outlet: string; outlets: number}}>(rows: readonly T[], above: readonly T[]): T[] {
+  const last = above.slice(1 - SCREEN);
+  const events = eventsOf([...last, ...rows.slice(0,LOOK)].map(item => ({marks:item.marks(), outlet:item.row.outlet, outlets:item.row.outlets})));
+  const screen = events.splice(0,last.length);
+  for (const told of screen) told.shown++;
   const waiting = [...events.keys()];
   const ordered: number[] = [];
-  let screen: Told[] = [];
-  while (waiting.length && ordered.length < LISTED) {
+  while (waiting.length && ordered.length < (above.length ? LOOK : LISTED)) {
     // When nothing else is left to tell, the event goes on.
     const [row] = waiting.splice(Math.max(0, waiting.findIndex(at => (events[at] as Told).shown < PER_EVENT)),1) as [number];
     const event = events[row] as Told;
     event.shown++;
     ordered.push(row);
     screen.push(event);
-    if (screen.length < SCREEN) continue;
-    for (const told of screen) told.shown = 0;
-    screen = [];
+    // The opening counts its rows in eights. A row added later counts with the seven above it.
+    if (screen.length === SCREEN) for (const told of screen.splice(0, above.length ? 1 : SCREEN)) told.shown--;
   }
   return [...[...ordered, ...waiting].map(at => rows[at] as T), ...rows.slice(LOOK)];
 }
@@ -136,16 +141,24 @@ export class StoryGroups {
   readonly #identities = new Set<string>();
   readonly #exact = new Map<string, Group>();
   readonly #phrases = new Map<string, Group[]>();
+  /** The rows on the page, from the top down, each by the hash of its title. */
+  readonly #kept = new Set<string>();
   /** The latest report left out because its title only names a page. */
   leftOut: CityTitle | null = null;
 
   get size() { return this.#groups.size; }
 
-  add(found: CityTitle, proximity = 0, distanceKm?: number) {
+  /** These rows are on the page now. Each keeps its title and its place there, and later ones go below. */
+  keep(rows: readonly RankedTitle[]) {
+    for (const {hash} of rows) this.#kept.add(hash);
+  }
+
+  /** Gives the story that the report belongs to, the same object for each of its copies. */
+  add(found: CityTitle & {place?: Coordinates}, proximity = 0, distanceKm?: number): object | null {
     const id = found.iv + "/" + found.key;
-    if (this.#identities.has(id)) return;
+    if (this.#identities.has(id)) return null;
     this.#identities.add(id);
-    if (isPageName(found)) { this.leftOut = found; return; }
+    if (isPageName(found)) { this.leftOut = found; return null; }
     // Some outlets state a time that lies ahead. Nothing was published after GDELT collected it.
     const row = found.t > found.iv * 15 ? {...found, t:found.iv * 15} : found;
     const published = publisherUrl(row.url);
@@ -181,7 +194,8 @@ export class StoryGroups {
     if (glossKey) this.#exact.set(glossKey, group);
     group.count++;
     group.languages.add(row.lang);
-    if (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0)) {
+    if (!this.#kept.has(group.representative.hash) &&
+        (proximity < group.proximity || (proximity === group.proximity && newest(row, group.representative) < 0))) {
       group.representative = row;
       group.proximity = proximity;
       group.distanceKm = distanceKm;
@@ -196,6 +210,7 @@ export class StoryGroups {
       firstAt:Math.min(previous?.firstAt ?? Infinity, row.t * 60_000),
       ...(linked && {linked}),
     });
+    return group;
   }
 
   /** The group whose first title is this one, up to a few added words. The closest wins. */
@@ -256,11 +271,16 @@ export class StoryGroups {
       }
       ranked.sort((a,b) => byPlace(a,b) || Number(b.readable) - Number(a.readable) || a.previous - b.previous);
     }
+    if (this.#kept.size) {
+      const items = new Map(ranked.map(item => [item.row.hash, item]));
+      const above = [...this.#kept].flatMap(hash => items.get(hash) ?? []);
+      return [...above, ...manyStories(ranked.filter(item => !this.#kept.has(item.row.hash)), above)].map(item => item.row);
+    }
     // The first row is the one a visitor reads: it names the city or the country, if it can in a
     // language they know. A country's name is weak evidence for a city, so it moves no other row.
     const readableLead = ranked.findIndex(item => item.readable && item.supported);
     const lead = readableLead < 0 ? ranked.findIndex(item => item.supported) : readableLead;
     if (lead > 0) ranked.unshift(...ranked.splice(lead,1));
-    return manyStories(ranked).map(item => item.row);
+    return manyStories(ranked,[]).map(item => item.row);
   }
 }

@@ -1,6 +1,6 @@
 import { containsRow, type LensCap } from "@globalens/lens/cap";
 
-type Coordinates = { latitude: number; longitude: number };
+export type Coordinates = { latitude: number; longitude: number };
 type Batch = { vectors: Float32Array; languages: Uint8Array };
 
 export function formatCoordinates(latitude: number, longitude: number): string {

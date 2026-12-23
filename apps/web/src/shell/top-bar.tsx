@@ -3,6 +3,7 @@ import Link from "next/link";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
 import {collectionRange} from "../reader/edition";
+import {pageZone, pageZoneName} from "../data/zone";
 import {lastDataTime, type NowDoc} from "../data/now";
 import { useGlobeStage } from "../globe/provider";
 import { languageIndex, SHORTCUT_TAGS } from "../globe/view-state";
@@ -70,8 +71,8 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
   // Two different things: a site that is one saved day, and a shared link to an edition of the live site.
   const day = savedDay === null ? null : utcDay(savedDay);
   const savedView = !day && !!doc?.frozen;
-  // On the reader's own clock, like the headlines and the Timeline. A phone has room for the day only.
-  const moment = clock.latest === null ? "" : formatMoment(clock.latest);
+  // On the same clock as the headlines and the Timeline. A phone has room for the day only.
+  const moment = clock.latest === null ? "" : formatMoment(clock.latest, pageZone(savedDay));
   const dateLabel = day ? day.short : oldEdition ? <>{moment.slice(0, -6)}<span className={styles.hour}>{moment.slice(-6)}</span></> : null;
   const warning = warnings[0];
   let notice: string | undefined;
@@ -121,7 +122,7 @@ export function TopBar({ref, savedDay, doc, nowMs, cached, children, warnings, r
           {day && <p><strong>{interpolate(copy.savedHelp, {day: day.long})}</strong></p>}
           {clock.latest !== null && <p>{copy.through} <time dateTime={new Date(clock.latest).toISOString()} title={formatUtc(clock.latest)}>
             {moment}
-          </time>, {readerStrings.yourTime}</p>}
+          </time>, {pageZoneName(savedDay)}</p>}
           {warning && <StateBlocks blocks={warnings} announce={false} onRetry={() => retryFromClock(retry)} onLatest={onLatest} />}
           {coverageFailed && <CoverageWarning cached atLimit={coverage.atLimit} announce={false} onRetry={() => retryFromClock(retryCoverage)} />}
           {!day && <p>{copy.typical.replace("{lag}", clock.stream === "all" ? copy.lagAll : clock.stream === "english" ? copy.lagEnglish : copy.lagTranslated)}</p>}

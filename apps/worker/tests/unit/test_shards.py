@@ -364,10 +364,10 @@ LOCATIONS = [
     "4#Kyiv, Kyiv, Ukraine#UP#UP12#80247#50.4333#30.5167#-1044367#40",
     "1#Ukraine#UP#UP##49#32#UP#10",
     "5#Kyiv, Ukraine#UP#UP12##50.4333#30.5167#-1044367#40",
-    "2#Texas, United States#US#USTX##31.106#-97.6475#TX#1120",
+    "2#Texas, United States#US#USTX##31.106#-97.6475#TX#112",
     "",
     "4#Kansas#US#USKS#KS#39.828175#-98.5795#KS#12",  # the blocklisted centroid: country-level
-    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#977",
+    "3#Austin, Texas, United States#US#USTX#TX453#30.2672#-97.7431#1384879#97",
 ]
 
 

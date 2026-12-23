@@ -6,7 +6,7 @@ import {withCamera} from "../globe/view-state";
 import {passKey, withReaderState} from "./share";
 import {dismissWorldSearch,worldSearchReturn,type WorldSearchReturn} from "./world-history";
 import {Timeline,useDayPlayback} from "./timeline";
-import {WORLDWIDE_SEARCH} from "./use-topic";
+import {OPEN_SEARCH} from "./use-topic";
 import styles from "./tools.module.css";
 
 const Search = lazy(() => import("./search").then(m => ({default:m.Search})));
@@ -20,7 +20,6 @@ export function ReaderTools() {
   const {setPlaying} = playback;
   const [tool,setTool] = useState<Tool | null>(null);
   const [resume,setResume] = useState<WorldSearchReturn | null>(null);
-  const [worldwide,setWorldwide] = useState(false);
   const [ready,setReady] = useState(false);
   const pending = useRef<Tool | null>(null);
   const [url,setUrl] = useState("");
@@ -90,12 +89,11 @@ export function ReaderTools() {
   useEffect(() => {
     const show = () => {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setPlaying(false); setResume(null); setWorldwide(true); setTool("search");
+      setPlaying(false); setResume(null); setTool("search");
     };
-    window.addEventListener(WORLDWIDE_SEARCH,show);
-    return () => window.removeEventListener(WORLDWIDE_SEARCH,show);
+    window.addEventListener(OPEN_SEARCH,show);
+    return () => window.removeEventListener(OPEN_SEARCH,show);
   },[setPlaying]);
-  useEffect(() => {if (!tool) setWorldwide(false);},[tool]);
   useEffect(() => {
     setReady(true);
     const key = (event:KeyboardEvent) => {
@@ -123,7 +121,9 @@ export function ReaderTools() {
   useEffect(() => {
     const restore = (event:PopStateEvent) => {
       timelineReturn.current = null;
-      const saved = worldSearchReturn(event.state);
+      const found = worldSearchReturn(event.state);
+      // A result that was opened from the headline list is found again there, not in the search box.
+      const saved = found?.inList ? null : found;
       setResume(saved);
       if (saved) {
         setPlaying(false);
@@ -160,7 +160,7 @@ export function ReaderTools() {
       }}>
       {tool && <>
         <header><h2 id="reader-tool-title">{names[tool]}</h2><button type="button" onClick={close} aria-label={copy.close}>×</button></header>
-        {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} worldwide={worldwide} done={close}/></Suspense>}
+        {tool === "search" && <Suspense fallback={<p role="status">{copy.openingSearch}</p>}><Search key={resume ? [resume.edition,resume.query,resume.story].join("/") : "new"} resume={resume} done={close}/></Suspense>}
         {tool === "timeline" && <Timeline playback={playback} onPlay={() => {
           timelineReturn.current = null;
           if (matchMedia("(max-width:767px), (max-height:500px)").matches) close();

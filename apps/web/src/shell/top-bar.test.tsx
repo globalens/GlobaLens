@@ -5,6 +5,8 @@ import { expect, test, vi } from "vitest";
 import { parseNow } from "../data/now";
 import { TopBar } from "./top-bar";
 
+// A visitor nine hours ahead of UTC, set before any time is formatted.
+vi.stubEnv("TZ", "Asia/Tokyo");
 const stage = vi.hoisted(() => ({ atLimit: false }));
 vi.mock("../globe/provider", () => ({
   useGlobeStage: () => ({ language: null, coverage: { selection: { at: null, span: 24 }, hours: [], atLimit: stage.atLimit } }),
@@ -22,8 +24,12 @@ test("a saved day never speaks of the latest news or of how late it runs", () =>
   const saved = text("2026-11-10");
   expect(saved).toContain("Saved day, not live 10 Nov 2026 UTC");
   expect(saved).toContain("It does not update.");
-  expect(saved).toMatch(/News up to 1[01] Nov \d\d:\d\d , your time/);
+  expect(saved).toMatch(/News up to 10 Nov 23:\d\d , UTC/);
   expect(saved).not.toMatch(/latest|shows up here/i);
+});
+
+test("a live day keeps the visitor's own clock", () => {
+  expect(text(null)).toMatch(/News up to 11 Nov 08:\d\d , your time/);
 });
 
 test("the live site still says both", () => {

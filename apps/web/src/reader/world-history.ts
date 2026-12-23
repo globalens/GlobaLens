@@ -1,4 +1,4 @@
-import {PICKED_PLACE, type PickedPlace} from "../globe/picked-place";
+import {PICKED_PLACE, withRegion, type PickedPlace} from "../globe/picked-place";
 
 // Only the return address for a worldwide result belongs to its history entry.
 // The URL remains a shareable lens, and publisher text stays out of browser history.
@@ -8,6 +8,8 @@ export interface WorldSearchReturn {
   story:string;
   top:number;
   open?:string[];
+  /** The result stood in the headline list, not in the search box. */
+  inList?:boolean;
 }
 
 const storyId = /^\d{1,10}\.\d{1,10}$/;
@@ -33,6 +35,57 @@ export function without(state:unknown, field:string) {
   return next;
 }
 
+/** The centre and the radius of the Lens in an address. */
+export function areaOf(search: string): string {
+  const address = new URLSearchParams(search);
+  return (address.get("ll") ?? "") + "/" + (address.get("r") ?? "");
+}
+/** An address without a radius gets one when the layout changes, so a missing one says nothing. The
+ * map itself is exact to a few metres. */
+export function sameArea(a: string, b: string): boolean {
+  const [center, radius] = a.split("/"), [otherCenter, otherRadius] = b.split("/");
+  return center === otherCenter && (!radius || !otherRadius || Math.abs(Number(radius) - Number(otherRadius)) <= 0.01);
+}
+
+/** On a phone an open pin is an entry of its own, so that the phone's Back closes it. */
+export interface PinStep {
+  story:string;
+  /** Where the Lens was in the entry before. */
+  area:string;
+  /** A light was pressed, which may have moved the globe. Otherwise it is a headline of the newspaper. */
+  light:boolean;
+}
+const PIN = "glPin", PINNED_FROM = "glPinnedFrom";
+
+export function pinStep(state:unknown):PinStep | null {
+  if (!state || typeof state !== "object" || !(PIN in state)) return null;
+  const pin = state[PIN] as Partial<PinStep> | null;
+  return pin && typeof pin.story === "string" && storyId.test(pin.story) &&
+    typeof pin.area === "string" && typeof pin.light === "boolean" ? pin as PinStep : null;
+}
+
+/** The newspaper's headline whose pin is the entry after this one. */
+export function pinnedFrom(state:unknown):string | null {
+  return state && typeof state === "object" && PINNED_FROM in state && typeof state[PINNED_FROM] === "string" ? state[PINNED_FROM] : null;
+}
+
+/** Goes on to a pin. One light after another is still one step away from where the reader was. */
+export function enterPin(next:URL, pin:PinStep) {
+  const state = without(without(history.state,PIN),PINNED_FROM);
+  const open = pin.light ? pinStep(history.state) : null;
+  const pinned = {...without(without(state,"glWorldSearch"),LIST_PLACE) as object | null,[PIN]:{...pin,area:open?.area ?? pin.area}};
+  if (open) { history.replaceState(pinned,"",next); return; }
+  history.replaceState(pin.light ? state : {...state as object | null,[PINNED_FROM]:pin.story},"");
+  history.pushState(pinned,"",next);
+}
+
+/** The pin was put away without going back. A reload must not bring it again. */
+export function leavePin() {
+  const url = new URL(location.href);
+  url.searchParams.delete("story");
+  history.replaceState(without(history.state,PIN),"",url);
+}
+
 export function dismissWorldSearch() {
   const current = history.state;
   const next = without(current,"glWorldSearch");
@@ -50,7 +103,14 @@ export function dismissListPlace() {
 export function dismissPickedPlace() {
   const current = history.state;
   const next = without(current,PICKED_PLACE);
-  if (next !== current) history.replaceState(next,"");
+  const url = new URL(location.href);
+  withRegion(url,undefined);
+  if (next !== current || url.href !== location.href) history.replaceState(next,"",url);
+}
+
+/** The state that a shared link names. From here on it is a place like one chosen in the search. */
+export function keepPickedPlace(place:PickedPlace) {
+  history.replaceState({...history.state as object | null,[PICKED_PLACE]:place},"");
 }
 
 /** Without `picked` the view stays where it is, and so does the name of a chosen place. */
@@ -62,7 +122,7 @@ export function pushPlace(next:URL, source?:WorldSearchReturn, picked?:PickedPla
     return;
   }
   // The new entry starts at the top of its own list.
-  const destination = named(without(without(history.state,"glWorldSearch"),LIST_PLACE));
+  const destination = named(without(without(without(without(history.state,"glWorldSearch"),LIST_PLACE),PIN),PINNED_FROM));
   if (source) history.replaceState({...history.state,glWorldSearch:source},"");
   history.pushState(destination,"",next);
 }

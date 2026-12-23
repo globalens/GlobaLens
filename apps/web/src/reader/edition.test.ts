@@ -1,5 +1,11 @@
-import {expect,test} from "vitest";
+import {expect,test,vi} from "vitest";
 import {countCollectionRange,editionEnd,formatCollectionRange,readEdition,writeEdition} from "./edition";
+
+const site = vi.hoisted(() => ({savedDay:null as string | null}));
+vi.mock("../data/hosts", () => ({get SAVED_DAY() { return site.savedDay; }}));
+// A visitor nine hours ahead of UTC, set before any time is formatted.
+vi.stubEnv("TZ","Asia/Tokyo");
+const nov = (day:number, hour:number, minute=0) => Date.UTC(2026,10,day,hour,minute);
 
 test("hour links round trip with the search, camera and language intact", () => {
   const url = new URL("https://example.test/?ll=1,2&lang=fr");
@@ -36,4 +42,14 @@ test("a range names both days and whose clock it is, and one day only once", () 
   expect(formatCollectionRange(at(10,0),at(10,0),"UTC")).toBe("10 Nov 00:00, your time");
   expect(formatCollectionRange(at(10,0),at(10,23,45),"UTC")).toBe("10 Nov 00:00 to 23:45, your time");
   expect(formatCollectionRange(at(10,0),at(10,23,45),"Europe/Kyiv")).toBe("10 Nov 02:00 to 11 Nov 01:45, your time");
+});
+
+test("a saved day says 10 Nov on a Tokyo clock, and that the time is UTC", () => {
+  site.savedDay = "2026-11-10";
+  expect(formatCollectionRange(nov(10,0),nov(10,23,45))).toBe("10 Nov 00:00 to 23:45, UTC");
+  site.savedDay = null;
+});
+
+test("a live day keeps the visitor's own clock", () => {
+  expect(formatCollectionRange(nov(10,0),nov(10,23,45))).toBe("10 Nov 09:00 to 11 Nov 08:45, your time");
 });

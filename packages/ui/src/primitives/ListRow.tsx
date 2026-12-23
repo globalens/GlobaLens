@@ -83,7 +83,7 @@ export function ListRow({ title, lang, href, outlet, at, now, timeZone, copies, 
           {copies && (copies.byOutlet ? <button type="button" className={styles.copies} aria-expanded={open} aria-controls={breakdown}
             onClick={() => { setOpen(!open); if (!open) onCopiesOpen?.(); }}>{label}</button> : <span>{label}</span>)}
         </p>
-        {(onMap || mapPending) && <button id={pin} aria-labelledby={`${pin} ${name}`} className={styles.locate} type="button" disabled={!onMap} data-pending={!onMap || undefined}
+        {(onMap || mapPending) && <button id={pin} aria-labelledby={`${pin} ${name}`} className={styles.locate} type="button" disabled={!onMap} data-pending={!onMap || undefined} data-show-on-map
           onClick={event => onMap?.(event.currentTarget)} title={readerStrings.onMap} aria-label={readerStrings.onMap}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 17.5s5.5-5.2 5.5-9.3a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9.3 5.5 9.3Z" /><circle cx="10" cy="8.2" r="1.9" /></svg>
         </button>}

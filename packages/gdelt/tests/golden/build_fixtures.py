@@ -401,7 +401,7 @@ def locations_primary() -> bytes:
         r(2, f"1#United States#US#US##39.828175#-98.5795#US#5;{ohio}"),  # US state beats country
         r(3, f"{japan};{brazil}"),  # earliest country
         r(4, ""),  # no location
-        r(5, f"{AUSTIN};{dallas}"),  # same offset: the first in the column
+        r(5, f"{AUSTIN};{dallas}"),  # same offset, names of one length: the first by name
         r(6, f"{TEXAS};5#Ontario, Canada#CA#CA08##50#-85#-570406#90"),  # earliest ADM1-level area
         r(7, f"{bavaria};{germany};{LYON}"),  # a city beats every area, wherever it is listed
     )
@@ -412,7 +412,7 @@ def centroid_blocklist() -> bytes:
     planted = "3#Somewhere, Kansas, United States#US#USKS#KS000#39.828175#-98.5795#999999#10"
     planted_world = "4#Somewhere, United States#US#US00##39.828175#-98.5795#-999999#10"
     wichita = "3#Wichita, Kansas, United States#US#USKS#KS173#37.6922#-97.3375#473862#500"
-    kansas = "2#Kansas, United States#US#USKS##38.5111#-96.8005#KS#700"
+    kansas = "2#Kansas, United States#US#USKS##38.5111#-96.8005#KS#200"
 
     def r(seq: int, locs: str) -> bytes:
         return row(
@@ -428,6 +428,46 @@ def centroid_blocklist() -> bytes:
         r(1, planted),  # a city-level type on the centroid: counted as country-level
         r(2, f"{planted};{wichita}"),  # the real city later in the text is the primary location
         r(3, f"{planted_world};{kansas}"),  # an ADM1-level area is more specific than the centroid
+    )
+
+
+def place_rule() -> bytes:
+    """One row for each step of the place rule (ADR-0048). The misread names are GDELT's own, from
+    `town_names.tsv`."""
+    gazette = "harbor-gazette.example"
+    a_person = "4#Orhan, Yozgat, Turkey#TU#TU66#28367#39.8531#34.3896#-766756#40"
+    ankara = "4#Ankara, Ankara, Turkey#TU#TU68#27516#39.9272#32.8644#-735338#90"
+    turkey = "1#Turkey#TU#TU##39#35#TU#20"
+    a_state = "4#Bihar, Bihar, India#IN#IN34#17615#25.1833#85.5167#-2091797#30"
+    wrong_spot = "4#Shenzhen, Guangdong, China#CH#CH30#13036#22.2#111.117#-1925267#77"
+    delhi = "4#Delhi, Delhi, India#IN#IN07#17911#28.6667#77.2167#-2094230#77"
+    new_delhi = "4#New Delhi, Delhi, India#IN#IN07#17911#28.6#77.2#-2106102#77"
+    brussels = "4#Brussels, Bruxelles-Capitale, Belgium#BE#BE11#5850#50.8333#4.33333#-1955538#900"
+    late_lyon = LYON.replace("#58", "#900")
+    suede = "1#Suede#SW#SW##62#15#SW#12"
+
+    def r(seq: int, locs: str) -> bytes:
+        return row(
+            seq,
+            gazette,
+            f"https://www.{gazette}/place/{seq}",
+            extras(f"Synthetic place case {seq}"),
+            locations=locs,
+        )
+
+    return lines(
+        r(0, f"{a_person};{ankara}"),  # a name that is no place: the next town
+        r(1, f"{turkey};{a_person}"),  # no other town: the country, because it is named early
+        r(2, a_state),  # a state's name is an area, not a point
+        r(3, wrong_spot),  # the right town at the wrong spot: the right spot
+        r(4, late_lyon),  # nothing else speaks for this town: no place
+        r(5, f"{late_lyon};{FRANCE}"),  # the text names its country too
+        r(6, LYON),  # named early
+        r(7, f"{delhi};{new_delhi}"),  # two names at one character: the longer one
+        r(8, brussels),  # a seat of government
+        r(9, f"{late_lyon};{TEXAS}"),  # nothing speaks for the town, but the state is named early
+        r(10, FRANCE),  # nothing speaks for this country either: no place
+        r(11, f"{suede};{late_lyon}"),  # a leather that GDELT takes for Sweden: no place
     )
 
 
@@ -583,6 +623,7 @@ FIXTURES = {
     "10_urls": urls,
     "11_languages": languages,
     "12_long_title_and_whitespace": long_title_and_whitespace,
+    "13_place_rule": place_rule,
 }
 
 

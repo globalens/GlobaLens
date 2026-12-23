@@ -46,11 +46,14 @@ export function finishRows(list: HTMLElement | null, before: Before, signal: Abo
   // Read layout before starting animations. Positions are relative to the list so scrolling the
   // panel or expanding its drawer does not masquerade as a change in headline rank.
   const positions = [...list.children].map(node => ({node, after:node.getBoundingClientRect().top - top}));
+  // Older headlines only go below. A shown row can have grown by a line, and the browser then keeps
+  // the view where it is. A slide would shake every row in it.
+  const longer = [...before.keys()].every((node, i) => node === positions[i]?.node);
   for (const {node, after} of positions) {
     const was = before.get(node);
     if (was === undefined) {
       play(node, [{opacity:hold ? READABLE : 0}, {opacity:1}], MOVE_MS, signal);
-    } else if (Math.abs(was - after) > 0.5) {
+    } else if (!longer && Math.abs(was - after) > 0.5) {
       play(node, [{transform:`translateY(${was - after}px)`}, {transform:"translateY(0)"}], MOVE_MS, signal);
     }
   }

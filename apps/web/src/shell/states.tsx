@@ -1,5 +1,6 @@
 // The plain P1 states (design note Q7; frame 2, column C), with the plan's own copy.
 import { Badge, formatMoment, formatUtc, interpolate, staleCopy, strings, Time } from "@globalens/ui";
+import { pageZone } from "../data/zone";
 
 import type { PanelBlock } from "./state";
 import styles from "./shell.module.css";
@@ -39,7 +40,7 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
             {block.lastDataAt !== null && (
               <>
                 {" "}
-                {interpolate(strings.states.failedShowing, { time: <Time key="time" at={block.lastDataAt} /> })}
+                {interpolate(strings.states.failedShowing, { time: <Time key="time" at={block.lastDataAt} timeZone={pageZone()} /> })}
               </>
             )}
           </p>
@@ -55,7 +56,7 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
         <>
           <p className={styles.copy}>
             <b>{interpolate(strings.states.saved, { time:
-              <time key="time" dateTime={new Date(block.at).toISOString()} title={formatUtc(block.at)}>{formatMoment(block.at)}</time> })}</b>
+              <time key="time" dateTime={new Date(block.at).toISOString()} title={formatUtc(block.at)}>{formatMoment(block.at, pageZone())}</time> })}</b>
             {" "}{strings.states.savedHelp}
           </p>
           {latest}
@@ -77,7 +78,7 @@ function Block({ block, onRetry, onLatest }: { block: PanelBlock; onRetry: () =>
     case "stale":
       return (
         <Badge tone="warning" size="block">
-          {interpolate(staleCopy(block.streams), { since: <Time key="since" at={block.since} /> })}
+          {interpolate(staleCopy(block.streams), { since: <Time key="since" at={block.since} timeZone={pageZone()} /> })}
         </Badge>
       );
     case "paused":

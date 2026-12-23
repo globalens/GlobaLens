@@ -28,6 +28,7 @@ Two mechanisms carry it:
 | `publish.py` | The publisher: its lock, its pass number, the ready rule, `run_pass`, the commit that names the pass, and `set_aside` |
 | `aside.py` | `mend`: one lease rebuilding the lake files of one file that was set aside |
 | `journal.py` | `entry`: what a pass writes about itself outside the database. `replay`: a lost ledger, rebuilt from those entries |
+| `spec/` | A small model of the protocol in TLA+, and the runs that check it. "The model", below |
 
 Outside this folder, and not part of the kernel: `worker/poller.py` (enqueues files),
 `worker/feed.py` (GDELT's listings, HTTP), `worker/lake.py` (the Parquet bytes),
@@ -562,6 +563,97 @@ under a second name (`aside.py`) comes back under the first, damaged one: the jo
 before the repair. The next publisher sets it aside once more, and the repair finds the good copy in
 the store.
 
+## The model
+
+[`spec/lease.tla`](spec/lease.tla) describes the protocol in TLA+: the rows, the tokens, the pass
+number and `now.json`, and nothing else. A checker called TLC then tries every order of events for
+a few files, two workers and two publishers, with a fixed number of troubles that can come at any
+moment. The property tests below run the real code through histories picked at random. The model
+is not the code, but it leaves no order out, up to its bounds. ADR-0047 says why TLC.
+
+**What it shows**, each under its name in the model:
+
+| Property | In plain words |
+|---|---|
+| `NoIntervalIsCommittedTwice` | Within one ledger, a file becomes `published` at most once. A promotion (Phase 2) can lose the last moments of the old ledger, and what was published in them is published again by the new one |
+| `NoIntervalIsLost` | Once things stop going wrong, every file GDELT lists ends `published`, or in `gap` or `dead`, which say why there is no file. A file that is set aside has not ended: it comes back |
+| `StaleTokenNeverChangesARow` | A worker whose lease has passed to another changes nothing |
+| `TheHolderFindsTheRowAsItLeftIt` | What that is for: a worker that holds the row's current token finds the row as it left it, because nobody else can have changed it |
+| `StaleEpochNeverChangesARow` | After a promotion, nobody who began before it changes a row (Phase 2) |
+| `OlderPassNeverWritesAfterANewer` | Once a newer pass has begun, an older one changes nothing in the ledger |
+| `ThePointerNeverGoesBack` | An older pass never replaces the `now.json` of a newer one |
+| `EveryPublishedFileIsShown` | A published file stays on the page. If its data turns out to be damaged it leaves, and it is back with the first page whose pass read the ledger after the repair |
+| `ListingNeverChangesUnderALease` | The size and MD5 that a worker checks against stay as its lease returned them |
+
+**What it cannot show.** A mistake in the SQL or the Python; anything beyond its bounds; and what
+it leaves out: the objects in the store, the lengths of the waits, which ready file is first, the
+limit of eight files set aside, the hourly files, the day after which a file leaves the page, and a
+lost database with its journal.
+
+**What it takes for granted.**
+
+- `SERIAL`. A pass asks whether it is the newest and writes to the ledger in one step of the model.
+  In the code, that lock is what makes it one step.
+- That things stop going wrong. "Every file ends" is only true from then on. A file that goes wrong
+  every time never ends: if the parser raises an error that the code does not expect, the row stays
+  `verified`, and a worker tries it again every five minutes.
+- That GDELT lists the file, and that a process that stops for ever is at some point killed. A
+  publisher that hangs and is never killed keeps the publisher's lock, and then nobody publishes.
+
+**A repaired file can come back, leave and come back again.** One pass reads the ledger before a file
+is set aside, the next one while it is aside, and then the file is repaired. The first pass writes a
+`now.json` with the file, the second one without it. That takes two publishers at once, which `LOCK`
+prevents. The next pass shows the file again, and `DataPlane.due` asks for one, because the last page
+did not show a file that is published.
+
+**What rests on the publisher's lock, `LOCK`.** The model leaves it out on purpose and lets two
+publishers overlap. Nothing bad happens then: no other property needs the lock. But that every file
+ends does. An overlap counts as a trouble in the model, so it stops at some point. Without the lock,
+two publishers could overtake each other for ever, and a loaded file would never be published.
+
+**The runs that must fail.** Each file in `spec/` named after a missing rule takes that rule away,
+and has to break the one property it is for: `no-token-check`, `no-pass-check`,
+`no-pointer-check`, `read-before-number`, `list-again-resets`, `listing-under-a-lease`,
+`lease-never-ends`, and the two about the epoch. `no-epoch-check` and `no-epoch-in-pointer` are today's rules with a promotion
+added. They show what "The fence lives in one database" means: Phase 2 has to put the epoch into
+every commit and into the comparison of `now.json` before a standby is ever promoted. Comparing
+epochs when a process starts, which `worker/guard.py` does today, does not stop one that already
+runs.
+
+**Which function each action is.** `tests/unit/test_lease_model.py` fails when the model has an
+action that is not here, when a function named here is gone, and when `fence.py`, `publish.py` or
+`aside.py` gets a public function that is neither here nor on the test's list of what is left out.
+
+| Action | Function | What happens |
+|---|---|---|
+| `List` | `fence.enlist` | The poller lists a file, again and again; a late size and MD5 go only into a free row |
+| `Lease` | `fence.lease` | A worker takes a waiting file under a new token |
+| `LeaseRepair` | `aside.lease` | The same for a file that is set aside |
+| `LeaseRunsOut` | `fence.lease`, `aside.lease` | Their `where` lets others take the row once `lease_until` has passed. The holder does not notice |
+| `ToFetched` | `fence.to_fetched` | The zip is stored |
+| `ToVerified` | `fence.to_verified` | It is what GDELT listed |
+| `ToLoaded` | `fence.to_loaded` | Its lake files are stored |
+| `ToAside` | `fence.to_aside` | They cannot be made now: loaded, and set aside |
+| `ToDead` | `fence.to_dead` | The file cannot be used |
+| `Release` | `fence.release` | A failure: back to `listed`, for later |
+| `ToGap` | `fence.to_gap` | A failure after seven days: given up |
+| `Restore` | `aside.restore` | A repair worked |
+| `PutOff` | `aside.put_off` | A repair failed: try again later |
+| `WriteIsRefused` | `tier1.walk`, `aside.mend` | A commit changed 0 rows, so the worker stops |
+| `WorkerDies` | none: the process ends | Its row keeps its token until the lease runs out |
+| `TakeNumber` | `publish.take_seq` | A pass begins |
+| `ReadLedger` | `publish.ready`, `publish.published` | It reads what its `now.json` will show: the files that are ready, and all that are published by now |
+| `SetAside` | `publish.set_aside` | It finds damaged lake files and marks the row |
+| `CheckPointer` | `publish.is_newest`, `publish._expose` | It reads `now.json`, and asks whether it is still the newest. If it finds the one it wrote itself, it goes on to the commit |
+| `PutPointer` | `publish._expose` | `now.json` is replaced, if it is still the one that was read |
+| `AnswerIsLost` | `publish._expose` | `now.json` is replaced, but the store's answer is lost, so the pass reads it again |
+| `Publish` | `publish.commit` | All files of the pass become `published`, or none |
+| `PassIsRefused` | `publish.run_pass` | The pass is no longer the newest, or a row has changed, so it stops |
+| `PublisherDies` | none: the process ends | Its number is burned |
+| `StartOnPromoted` | not built (Phase 2) | After a promotion, the publisher is started beside the new database. `guard.main` compares epochs then, and only then |
+| `Replicate` | not built (Phase 2) | The standby receives what the ledger has |
+| `Promote` | not built (Phase 2) | The standby becomes the ledger, under the next epoch |
+
 ## The questions of §7.8
 
 **Why is a time-out not a fence?** `lease_until` tells *other* workers when they may take the
@@ -625,7 +717,7 @@ the next pass.
   threads, not by a thousand histories.
 - The database's own failures: a restart in the middle of a commit, or its clock stepping back.
 - Two databases. A promoted standby and a revived old primary are Phase 2's problem, and the
-  ledger epoch is its answer.
+  ledger epoch is its answer. Only the model has them.
 - Size. A history has three workers, two streams and three stamps.
 - Whether amd64 and arm64 write the same Parquet bytes (ADR-0010), or the same Arrow bytes:
   the shards round a sine and a cosine, and a last-bit difference between two machines' maths
@@ -646,6 +738,7 @@ the next pass.
 | `tests/pg/test_aside.py` | A damaged file, new or already published: left out, rebuilt from the stored zip or from GDELT, and shown again under the same objects; the limit; a repair that fails, that outlives its lease, or whose store loses the result; a file damaged again and again, with no object replaced |
 | `tests/pg/test_recovery.py` | A database that was lost, through the role guard as a process: an older backup and the journal, a backup made just before a commit, a damaged newest backup, no backup, an older copy, another history, a broken chain |
 | `tests/pg/test_publish_histories.py` | The publisher's property test, below |
+| `spec/check.py`, on GitHub's machines | The model, above: the job `lease-model` of every pull request |
 
 The tests under `tests/pg/` need Docker and run with `mise run test` or `mise run test:ledger`.
 They use the container harness of the SQL tests (`db/tests/pg`), loaded by path.

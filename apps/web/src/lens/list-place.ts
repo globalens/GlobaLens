@@ -3,14 +3,15 @@
 import {useEffect, useLayoutEffect, useRef, type RefObject} from "react";
 import {useGlobeStage, type Detent} from "../globe/provider";
 import {pressedGround} from "../globe/first-paint";
-import {dismissListPlace, LIST_PLACE, without} from "../reader/world-history";
+import {areaOf, dismissListPlace, LIST_PLACE, sameArea, without} from "../reader/world-history";
 
 interface Row { iv: number; key: number }
 export interface ListPlace {
-  /** The first headline in view, and how far its top is below the top of the list's window. */
+  /** The first headline in view, and how far its top is below the top of the list's window.
+   * A list at its top names none, so that new headlines show there. */
   story: string; top: number;
-  /** How many headlines had been loaded, because the reader may have asked for older ones. */
-  rows: number;
+  /** How many pages the list had, because the reader may have asked for older headlines. */
+  pages: number;
   /** The language, topic and hours the place belongs to. */
   view: string;
   /** The part of the world it belongs to, as the address gave it. */
@@ -19,25 +20,18 @@ export interface ListPlace {
 }
 const DRAWERS = ["peek","half","full"];
 
-/** The centre and the radius of the Lens in an address. */
-export function areaOf(search: string): string {
-  const address = new URLSearchParams(search);
-  return (address.get("ll") ?? "") + "/" + (address.get("r") ?? "");
-}
-/** An address without a radius gets one when the layout changes, so a missing one says nothing. The
- * map itself is exact to a few metres. */
-function sameArea(a: string, b: string): boolean {
-  const [center, radius] = a.split("/"), [otherCenter, otherRadius] = b.split("/");
-  return center === otherCenter && (!radius || !otherRadius || Math.abs(Number(radius) - Number(otherRadius)) <= 0.01);
-}
-
 export function savedPlace(state: unknown, view: string, area: string): ListPlace | null {
   if (!state || typeof state !== "object" || !(LIST_PLACE in state)) return null;
   const place = state[LIST_PLACE] as Partial<ListPlace> | null;
-  return place && typeof place.story === "string" && /^\d{1,10}\.\d{1,10}$/.test(place.story) &&
-    typeof place.top === "number" && Number.isFinite(place.top) && typeof place.rows === "number" && place.view === view &&
+  return place && typeof place.story === "string" && /^(?:\d{1,10}\.\d{1,10})?$/.test(place.story) &&
+    typeof place.top === "number" && Number.isFinite(place.top) && typeof place.pages === "number" && place.view === view &&
     typeof place.area === "string" && sameArea(place.area, area) &&
     typeof place.drawer === "string" && DRAWERS.includes(place.drawer) ? place as ListPlace : null;
+}
+
+/** How many pages this list had when the reader left it. The same pages of the same data are the same list. */
+export function savedPages(view: string | null): number {
+  return (view !== null && savedPlace(history.state, view, areaOf(location.search))?.pages) || 1;
 }
 
 /** The first row that reaches below `line`. When every row is above it, the last one. */
@@ -56,15 +50,14 @@ function scrollerOf(list: Element): Element | null {
 const SAVE_MS = 150; // Chrome allows about seven history writes a second.
 const RETURN_MS = 10_000;
 
-/** Keeps the reader's place in `list`, whose items are `rows` in order. A list that has no saved place
- * starts at its top. `more` loads the next page, or is null when there is none to ask for now.
- * A list without a `view`, inside an opened area, keeps no place. */
+/** Keeps the reader's place in `list`, whose items are `rows` in order, from this many `pages`. A list
+ * that has no saved place starts at its top. A list without a `view`, inside an opened area, keeps no place. */
 export function useListPlace(section: RefObject<HTMLElement | null>, list: RefObject<HTMLUListElement | null>, rows: readonly Row[], view: string | null,
-  more: (() => void) | null) {
+  pages: number) {
   const {detent, setDetent} = useGlobeStage();
   const returning = useRef<ListPlace | null>(null);
-  const latest = useRef({rows, view, detent, more});
-  latest.current = {rows, view, detent, more};
+  const latest = useRef({rows, view, detent, pages});
+  latest.current = {rows, view, detent, pages};
   const save = useRef<{now(): void; soon(): void} | null>(null);
 
   useLayoutEffect(() => {
@@ -77,11 +70,10 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
       returning.current = null;
       list.current?.style.removeProperty("overflow-anchor");
     };
-    const limit = place ? window.setTimeout(end, RETURN_MS) : undefined;
-    if (place) {
-      returning.current = place;
-      if (place.drawer !== latest.current.detent) setDetent(place.drawer);
-    } else {
+    const limit = place?.story ? window.setTimeout(end, RETURN_MS) : undefined;
+    if (place && place.drawer !== latest.current.detent) setDetent(place.drawer);
+    if (place?.story) returning.current = place;
+    else {
       const own = section.current, box = own && scrollerOf(own);
       const past = own && box ? own.getBoundingClientRect().top - box.getBoundingClientRect().top : 0;
       if (past < 0) box?.scrollBy({top:past, behavior:"instant"});
@@ -96,13 +88,14 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
       const bounds = [...items].map(item => item.getBoundingClientRect());
       const at = firstInView(bounds, line), row = latest.current.rows[at], top = bounds[at]?.top;
       const start = box.scrollTop <= 0;
-      if (start || !row || top === undefined) {
+      // At its top, a list as it opened needs no place. A longer one comes back as long as it was.
+      if (!row || top === undefined || (start && latest.current.pages < 2)) {
         const cleared = without(history.state, LIST_PLACE);
         if (cleared !== history.state) history.replaceState(cleared, "");
         return;
       }
-      const next: ListPlace = {story:row.iv + "." + row.key, top:Math.round(top - line), rows:items.length,
-        view, area:areaOf(location.search), drawer:latest.current.detent};
+      const next: ListPlace = {story:start ? "" : row.iv + "." + row.key, top:Math.round(top - line),
+        pages:latest.current.pages, view, area:areaOf(location.search), drawer:latest.current.detent};
       history.replaceState({...history.state as object | null, [LIST_PLACE]:next}, "");
     };
     const soon = () => {
@@ -117,7 +110,8 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
     // A link may leave this page before the timer runs.
     const leaving = () => { if (timer !== undefined) write(); };
     const forget = () => { window.clearTimeout(timer); timer = undefined; };
-    const own = ["wheel","touchmove","pointerdown","keydown"] as const;
+    // Assistive technology can press a button with a click alone.
+    const own = ["wheel","touchmove","pointerdown","keydown","click"] as const;
     for (const type of own) window.addEventListener(type, end, {capture:true, passive:true});
     document.addEventListener("scroll", scrolled, {capture:true, passive:true});
     document.addEventListener("click", leaving, true);
@@ -140,7 +134,7 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
   // Other headlines under the same scroll position, as after a click on the globe, are another place.
   useEffect(() => { save.current?.soon(); }, [rows]);
 
-  // The list can arrive in parts, and its rows can change height as fonts and the map load.
+  // The rows can change height as fonts and the map load.
   // The place is found again after each change, until the reader moves the list.
   // Chrome also corrects the scroll, by where the text is: a late font moved a returned list by 3 px.
   // Its correction waits until this one is done.
@@ -157,7 +151,6 @@ export function useListPlace(section: RefObject<HTMLElement | null>, list: RefOb
       if (Math.abs(off) >= 1) box?.scrollBy({top:off, behavior:"instant"});
     };
     find();
-    if (at < 0 && rows.length < (returning.current?.rows ?? 0)) latest.current.more?.();
     const observer = new ResizeObserver(find);
     observer.observe(ul);
     if (ul.parentElement) observer.observe(ul.parentElement);

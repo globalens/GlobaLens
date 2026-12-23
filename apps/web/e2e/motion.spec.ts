@@ -267,12 +267,18 @@ test.describe("with motion", () => {
     const box = await ring.boundingBox();
     await expect.poll(answers).toHaveLength(1);
     expect((await answers())[0]).toContain("Synthetic city dispatch");
-    await page.getByRole("button", {name:"Zoom in", exact:true}).click();
-    await expect.poll(line, {intervals:[20]}).toBeGreaterThan(1);
-    await still(page);
-    await expect.poll(line).toBe(1);
+    // Hold the globe, and the ring stays open until this machine has looked. A zoom is over in a moment,
+    // which a slow machine draws in a few frames or in none.
+    const {x, y} = await ringCentre(page);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 40, y);
+    await expect.poll(line).toBeGreaterThan(1);
     // The measured circle never changes, only its line.
     expect(await ring.boundingBox()).toEqual(box);
+    await page.mouse.up();
+    await still(page);
+    await expect.poll(line).toBe(1);
     await expect.poll(answers).toHaveLength(2);
     await page.waitForTimeout(1800);
     expect(await answers()).toHaveLength(2);

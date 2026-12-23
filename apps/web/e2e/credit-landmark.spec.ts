@@ -39,15 +39,29 @@ test("the credits and the other pages are one named list each, in the sheet and 
 });
 
 test("the map says whose it is from the moment it shows, and folds that into the i button after five seconds", async ({page}) => {
+  // The page itself notes when the line unfolds and folds. A slow machine's test would look too late.
+  await page.addInitScript(() => {
+    const times: {unfolded?: number; folded?: number} = {};
+    Object.assign(window, {creditTimes:times});
+    new MutationObserver(() => {
+      const line = document.querySelector('p:has(> span > a[href="https://www.openstreetmap.org/copyright"])');
+      if (!line) return;
+      if (!line.hasAttribute("data-folded")) times.unfolded ??= performance.now();
+      else if (times.unfolded !== undefined) times.folded ??= performance.now();
+    }).observe(document, {childList:true, subtree:true, attributes:true, attributeFilter:["data-folded"]});
+  });
   await page.goto("/?ll=20,30&z=2");
   const app = page.locator("[data-webgl]");
   const credit = page.getByRole("link", {name: "© OpenStreetMap", exact: true});
   await expect(app).toHaveAttribute("data-webgl", "ready", {timeout: 20_000});
   await expect(credit).toBeVisible();
   await expect(credit).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
-  await page.waitForTimeout(5_000);
-  await expect(credit).toBeVisible();
-  await expect(credit).toBeHidden({timeout: 10_000});
+  await expect(credit).toBeHidden({timeout: 15_000});
+  const stood = await page.evaluate(() => {
+    const {unfolded, folded} = (window as unknown as {creditTimes: {unfolded: number; folded: number}}).creditTimes;
+    return folded - unfolded;
+  });
+  expect(stood).toBeGreaterThanOrEqual(5_000);
   await expect((await openAbout(page)).getByRole("link", {name: "© OpenStreetMap contributors"})).toBeVisible();
 });
 

@@ -52,7 +52,7 @@ function useClock(data: { phase: string }): number {
 }
 
 export function Shell({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
-  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
+  const { webgl, detent, reading, setDetent, feed, coverage, view, settled, moving, areaCodes, place, picked, naming, language, shared, sharedRadiusKm, peeking } = useGlobeStage();
   const drawerHandle = useRef<HTMLButtonElement>(null);
   const gripStart = useRef<{x:number; y:number} | null>(null);
   const wasSwipe = useRef(false);
@@ -123,7 +123,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
     }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
   }, [mapPlace, nameLon, nameLat]);
-  const placeName = (picked && headingName(picked)) || mapPlace || (fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
+  const placeName = (picked && headingName(picked.name)) || (naming ? null : mapPlace) || (!naming && fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
     ? fallbackPlace.name : null);
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
@@ -180,7 +180,7 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const water = picked ? null : fromWater(placeName);
   // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
   const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
-    : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : strings.panel.reach.replace("{radius}", readableKm(reachKm));
+    : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : picked?.region ? strings.panel.around : strings.panel.reach.replace("{radius}", readableKm(reachKm));
 
   return (
     <>

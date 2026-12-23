@@ -69,7 +69,8 @@ test("per-outlet counts and earliest times follow distinct matching identities a
     ]);
     const next = await query.next(new AbortController().signal);
     expect(next.more).toBe(false);
-    expect(next.rows[0]).toMatchObject({key:4,copies:5,outlets:2,byOutlet:[
+    // The row is on the page, so it keeps the report it was shown with, although a newer copy came.
+    expect(next.rows.find(r => r.hash === "same")).toMatchObject({key:1,copies:5,outlets:2,byOutlet:[
       {outlet:"",count:2,firstAt:40*60_000},
       {outlet:"a.example",count:2,firstAt:60*60_000}, {outlet:"b.example",count:2,firstAt:90*60_000},
     ]});
@@ -77,6 +78,76 @@ test("per-outlet counts and earliest times follow distinct matching identities a
     expect(fetcher).toHaveBeenCalledTimes(2);
   } finally {
     decoder.mockRestore();
+  }
+});
+
+/** Five title objects of thirty reports, one of them larger than a step. Each is newer than the last. */
+function fiveObjects() {
+  const sizes = [150_000, 120_000, 400_000, 60_000, 90_000], count = 30;
+  const entries = sizes.map((bytes, n) => ({
+    data:{points:{iv:new Uint32Array(count).fill(123456),key:Uint32Array.from({length:count}, (_,i) => n * 100 + i),
+      lang:new Uint8Array(count),cell:new Uint8Array(count).fill(15)}},
+    titles:{kind:"unit" as const,index:{cells:{15:{key:key.replace("c".repeat(32),String(n).repeat(32)),bytes,rows:count}},country:null}},
+  }));
+  const decoder = vi.spyOn(titleTables,"decodeCityTitles").mockImplementation(bytes => {
+    const n = bytes[0] ?? 0;
+    if (n >= sizes.length || bytes.some(byte => byte !== n)) throw new Error("Corrupt titles");
+    return Array.from({length:count}, (_,i) => ({key:n * 100 + i, iv:123456, t:n * 100 + i, outlet:`desk-${n * 100 + i}.example`,
+      hash:`${n}/${i}`, title:`Synthetic dispatch number ${n * 100 + i}`, url:null, lang:0}));
+  });
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const n = Number(/([0-9])[.]arrow$/.exec(String(input))?.[1]), size = sizes[n] ?? 0;
+    const range = /^bytes=([0-9]+)-([0-9]+)$/.exec(new Headers(init?.headers).get("range") ?? "");
+    const [from, to] = range ? [Number(range[1]), Number(range[2])] : [0, size - 1];
+    return new Response(new Uint8Array(to - from + 1).fill(n), range ? {status:206, headers:{"Content-Range":`bytes ${from}-${to}/${size}`}} : {});
+  });
+  const cache = new TitleCache(base);
+  /** Every page of a new list, by its rows. A step that fails is tried again. */
+  const pages = async () => {
+    const query = new LensQuery(base,entries,cap,entry => Float32Array.from({length:entry.data.points.key.length * 3}, (_,i) => i % 3 ? 0 : 1),
+      fetcher,undefined,null,cache);
+    const signal = new AbortController().signal, seen: string[][] = [];
+    for (let more = true; more;) {
+      const page = await query.next(signal).catch(() => query.next(signal));
+      seen.push(page.rows.map(row => row.hash));
+      more = page.more;
+    }
+    return seen;
+  };
+  return {fetcher, pages, restore:() => decoder.mockRestore()};
+}
+
+test("every page starts with the rows of the page before, and shows no story twice", async () => {
+  const {pages, restore} = fiveObjects();
+  try {
+    const seen = await pages();
+    expect(seen.length).toBeGreaterThan(3);
+    for (const [i,page] of seen.entries()) {
+      expect(page.slice(0,seen[i - 1]?.length ?? 0)).toEqual(seen[i - 1] ?? []);
+      expect(new Set(page).size).toBe(page.length);
+    }
+    expect(seen.at(-1)).toHaveLength(150);
+  } finally { restore(); }
+});
+
+test("the same presses give the same pages from an empty cache, from a full one and after a failure", async () => {
+  const {fetcher, pages, restore} = fiveObjects();
+  try {
+    const seen = await pages(), requests = fetcher.mock.calls.length;
+    expect(await pages()).toEqual(seen);
+    expect(fetcher).toHaveBeenCalledTimes(requests);
+  } finally { restore(); }
+  for (const [nth, answer] of [[2, () => { throw new TypeError("offline"); }], [1, () => new Response(new Uint8Array(150_000).fill(9))]] as const) {
+    const {fetcher, pages, restore} = fiveObjects();
+    try {
+      const seen = await pages();
+      const again = fiveObjects();
+      const good = again.fetcher.getMockImplementation() as typeof fetch;
+      let request = 0;
+      again.fetcher.mockImplementation(async (input, init) => ++request === nth ? answer() : good(input, init));
+      expect(await again.pages()).toEqual(seen);
+      expect(again.fetcher).toHaveBeenCalledTimes(fetcher.mock.calls.length + 1);
+    } finally { restore(); }
   }
 });
 

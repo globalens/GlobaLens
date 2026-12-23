@@ -32,7 +32,7 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
   timing: boolean;
   onToggleTiming(): void;
 }) {
-  const { webgl, mapMode } = useGlobeStage();
+  const { webgl, mapMode, coverage } = useGlobeStage();
   const live = webgl === "ready";
   // Closer views draw another map, whose makers are named in their turn.
   const detail = live && (mapMode === "openfreemap-only" || (mapMode === "full" && (zoom ?? 0) >= 7));
@@ -43,7 +43,8 @@ export function AboutMap({ zoom, position, touched, topicNote, unlocated, wider,
     const timer = window.setTimeout(() => setShown(null), CREDIT_MS);
     return () => window.clearTimeout(timer);
   }, [live, detail]);
-  const folded = live && (!shown || (touched && !shown.detail));
+  // Not at the day's read limit: the credits under the list are gone then, and this is the one left on screen.
+  const folded = live && !coverage.atLimit && (!shown || (touched && !shown.detail));
   return <div className={styles.about}>
     <button type="button" className={styles.open} popoverTarget={PANEL} aria-haspopup="dialog" aria-label={copy.title} title={copy.title}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 8.7v5.6M10 5.3v.6" /></svg>

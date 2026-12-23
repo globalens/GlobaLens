@@ -26,7 +26,7 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 const HASH = "[a-f0-9]{32}";
 const DATA_FILE = new RegExp(
-  `^(?:now\\.json|live/dt=\\d{4}-\\d{2}-\\d{2}/(?:shards|titles|hour|manifest)/${HASH}\\.(?:arrow|json)|reader-search/v1/${HASH}/(?:now|rows-\\d+|terms-\\d+)\\.json)$`,
+  `^(?:now\\.json|live/dt=\\d{4}-\\d{2}-\\d{2}/(?:shards|titles|hour|manifest)/${HASH}\\.(?:arrow|json)|reader-search/v3/${HASH}/(?:now|places|rows-\\d+|terms-\\d+)\\.json)$`,
 );
 
 /** The site's headers, plus the preview's: out of search engines, and hashed data kept for good. */
