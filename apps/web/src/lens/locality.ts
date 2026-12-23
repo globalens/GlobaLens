@@ -105,11 +105,11 @@ export const placeNames = (place: string, country: string) => [...spellings(plac
 const ambiguousCountries = new Set(["Georgia", ""]);
 
 export async function localityForCap(cap: LensCap) {
-  const {nearbyCity} = await import("../globe/places");
+  const {placeInRing} = await import("../reader/place-names");
   const [x,y,z] = cap.center;
   const degrees = 180 / Math.PI;
   const radius = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(cap.chordSquared) / 2));
-  const place = nearbyCity(Math.atan2(y,x) * degrees, Math.atan2(z,Math.hypot(x,y)) * degrees, Math.min(radius,28));
+  const place = await placeInRing(Math.atan2(y,x) * degrees, Math.atan2(z,Math.hypot(x,y)) * degrees, radius);
   return place ? {names:placeNames(place.city, place.country),
     city:localityMatcher(place.city, place.country),
     country:ambiguousCountries.has(place.country) ? undefined : localityMatcher(place.country, place.country)} : undefined;

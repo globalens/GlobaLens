@@ -370,6 +370,8 @@ test("no outlet's time lies after the moment GDELT collected its report", () => 
   // Collected in minute 1500, so the stated 1589 can't be.
   expect(row).toMatchObject({key:1,t:1500});
   expect(row?.byOutlet?.map(copy => [copy.outlet,copy.firstAt])).toEqual([["early.example",1480 * 60_000],["ahead.example",1500 * 60_000]]);
+  // The second time is GDELT's own, and says so.
+  expect(row?.byOutlet?.map(copy => copy.collected)).toEqual([undefined,true]);
 });
 
 const theft = [

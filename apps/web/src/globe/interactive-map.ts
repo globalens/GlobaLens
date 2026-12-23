@@ -12,7 +12,7 @@ import { COMPACT_QUERY, EARTH_RADIUS_KM, MAX_APERTURE_KM } from "./geometry";
 import { vectorsFor, type CoverageEntry } from "./coverage";
 import { addGlobeLabels, labelCentreCity } from "./country-labels";
 import { createPinLabel } from "./pin-label";
-import { nearbyCity, zoneAnchor, type Place } from "./places";
+import { nearbyCity, reachOf, SMALL_RING_KM, zoneAnchor, type Place } from "./places";
 import { takePress } from "./first-paint";
 import { dismissListPlace } from "../reader/world-history";
 import { coordinatesAt, type Coordinates } from "./news-point";
@@ -145,7 +145,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
   let lastLanguage: number | null | undefined;
   let moved = false;
   let lastMovingSample = -Infinity;
-  let lastCity: {longitude:number; latitude:number; place:Place | null} | null = null;
+  let lastCity: {longitude:number; latitude:number; reach:number; place:Place | null} | null = null;
   let labelledPlace: Place | null = null;
   let lastRing = 0;
   let lastCamera: CameraSample | undefined;
@@ -326,7 +326,7 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       lastSettled = camera;
       onDestination(camera);
       onAreas([]);
-      onPlace(nearbyCity(camera.longitude, camera.latitude)?.name ?? null);
+      onPlace(nearbyCity(camera.longitude, camera.latitude, reachOf(camera.radiusKm))?.name ?? null);
       if (record) { saveCamera(camera); flushCamera(); }
     }
     if (wait) return;
@@ -408,10 +408,12 @@ export function mountMap({ container, placeholder, viewport, ring, rim, base, ce
       const {cx, cy, radius} = ringPixels();
       const view = washes.view([cx, cy], radius);
       if (view.place !== null || !sameAperture) onAreas(view.codes);
-      if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude) {
-        lastCity = {longitude:camera.longitude, latitude:camera.latitude, place:nearbyCity(camera.longitude, camera.latitude)};
+      const reach = reachOf(camera.radiusKm), small = camera.radiusKm < SMALL_RING_KM;
+      if (!lastCity || lastCity.longitude !== camera.longitude || lastCity.latitude !== camera.latitude || lastCity.reach !== reach) {
+        lastCity = {longitude:camera.longitude, latitude:camera.latitude, reach, place:nearbyCity(camera.longitude, camera.latitude, reach)};
       }
-      if (lastCity.place || view.place !== null || !sameCenter) onPlace(lastCity.place?.name ?? view.place);
+      // A small ring stands in a country without being around it. The page looks for a town in it (viewName).
+      if (lastCity.place || small || view.place !== null || !sameCenter) onPlace(lastCity.place?.name ?? (small ? null : view.place));
       // At planetary scales, the nearest city's tile label is usually absent. Point
       // the reader at its actual coordinates, even in a dense cluster of stories.
       const place = camera.zoom < 3.5 ? lastCity.place : null;

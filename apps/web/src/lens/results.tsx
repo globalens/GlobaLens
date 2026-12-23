@@ -9,14 +9,14 @@ import {pageZone} from "../data/zone";
 import { dayFetch, DayLimit } from "../data/day-limit";
 import {lastDataTime} from "../data/now";
 import { openSearch, selectTopic, useTopic } from "../reader/use-topic";
-import { reportedAt, useWorld, worldCopies } from "../reader/use-world";
+import { isCollected, reportedAt, useWorld, worldCopies } from "../reader/use-world";
 import type { Listed } from "../reader/world-search";
 import { useSuggestion } from "../reader/use-suggestion";
 import { destinationOf } from "../globe/picked-place";
 import { dismissWorldSearch, worldSearchReturn } from "../reader/world-history";
 import { coordinatesAt, nearestNewsPoint } from "../globe/news-point";
-import { readableKm } from "../globe/geometry";
-import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity } from "../globe/places";
+import { EARTH_RADIUS_KM, readableKm } from "../globe/geometry";
+import { distanceKm, NEAR_KM, NEARBY_KM, nearbyCity, nearestCity, reachOf } from "../globe/places";
 import { findStoryPoint } from "../globe/story-point";
 import { useSettleMoment } from "../globe/settle-moment";
 import { useGlobeStage } from "../globe/provider";
@@ -56,6 +56,12 @@ interface Selection {
   /** How many pages have been read, and how many the reader had before. */
   pages: number;
   before: number;
+}
+
+/** The middle of the ring and its size on the ground. */
+function groundOf({center:[x,y,z], chordSquared}: LensCap) {
+  return {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI,
+    radiusKm:2*EARTH_RADIUS_KM*Math.asin(Math.min(1, Math.sqrt(chordSquared)/2))};
 }
 
 function focusHeadline(event: KeyboardEvent<HTMLUListElement>) {
@@ -239,13 +245,12 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   }, [returnedTo, display]);
   const nearby = useMemo(() => {
     if (!empty || !cap || area) return null;
-    const [x,y,z] = cap.center;
-    const anchor = {longitude:Math.atan2(y,x)*180/Math.PI, latitude:Math.atan2(z,Math.hypot(x,y))*180/Math.PI};
+    const anchor = groundOf(cap);
     // The ring can hold news without holding the topic. Then the topic goes, and the view stays.
     if (topic && entries.some(entry => {
       const vectors = vectorsFor(entry), languages = entry.data.points.lang;
       return languages.some((lang, row) => (language == null || lang === language) && containsRow(cap, vectors, row));
-    })) return {here:picked?.name.split(", ")[0] ?? nearbyCity(anchor.longitude, anchor.latitude)?.city ?? null};
+    })) return {here:picked?.name.split(", ")[0] ?? nearbyCity(anchor.longitude, anchor.latitude, reachOf(anchor.radiusKm))?.city ?? null};
     const point = nearestNewsPoint(entries.map(entry => ({vectors:vectorsFor(entry), languages:entry.data.points.lang})),
       anchor, language ?? null, cap);
     if (!point) return null;
@@ -261,14 +266,16 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
   // A row names its place only where the heading does not already.
   const places = useMemo(() => {
     if (area || !cap) return [];
-    const [x,y,z] = cap.center;
-    const here = nearbyCity(Math.atan2(y,x)*180/Math.PI, Math.atan2(z,Math.hypot(x,y))*180/Math.PI)?.name;
+    const middle = groundOf(cap);
+    const here = nearbyCity(middle.longitude, middle.latitude, reachOf(middle.radiusKm))?.name;
     return display.map(row => {
       const point = findStoryPoint(entries, row);
       const found = point ? coordinatesAt(vectorsFor(point.entry), point.row) : row.place;
       if (!found) return undefined;
       const {longitude, latitude} = found;
       const city = nearestCity(longitude, latitude);
+      // A city outside a small ring is not where its headlines are.
+      if (city.km <= NEARBY_KM && distanceKm(middle.longitude, middle.latitude, city.longitude, city.latitude) > middle.radiusKm) return undefined;
       if (city.km <= NEARBY_KM) return city.name === here ? undefined : city.city;
       // Too small for the list of cities. Next to the heading's own place it needs no words.
       if (row.distanceKm === undefined || row.distanceKm <= NEARBY_KM) return undefined;
@@ -302,7 +309,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
         <ul ref={list} className={styles.rows} onKeyDown={focusHeadline}>
           {display.map((row,index) => (
             <ListRow key={row.hash} title={row.title} href={row.url ?? ""} outlet={row.outlet}
-              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={row.t * 60_000} now={clock} timeZone={pageZone()}
+              lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={reportedAt(row)} collected={isCollected(row)} now={clock} timeZone={pageZone()}
               lead={!area && index === 0 && !!row.namesPlace} place={places[index]} readerLanguages={spoken}
               mentionLabel={!area && index === firstMention} selected={pickedStory?.iv === row.iv && pickedStory.key === row.key}
               gloss={row.gloss} languages={row.languages.map(n => langByIndex(n)?.endonym ?? "—")}
@@ -364,7 +371,7 @@ function ResultsPage<T extends TitleEntry>({base, entries, cap, vectorsFor, movi
           if (!row) return null;
           const {place} = row, city = place && nearestCity(place.longitude, place.latitude);
           return <ListRow key={row.iv + "." + row.key} title={row.title} href={row.url ?? ""} outlet={row.outlet} gloss={row.gloss}
-            lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={reportedAt(row)} now={clock} timeZone={pageZone()}
+            lang={headlineLanguage(row.title, langByIndex(row.lang)?.tag ?? "und")} at={reportedAt(row)} collected={isCollected(row)} now={clock} timeZone={pageZone()}
             place={!city ? row.area : city.km <= NEARBY_KM ? city.name : city.km <= NEAR_KM ? readerStrings.placeNear.replace("{city}", city.name) : undefined}
             readerLanguages={spoken} copies={worldCopies(group)} onCopiesOpen={onCopiesOpen}
             onMap={place && (() => replayListed({iv:row.iv, key:row.key, place}))} />;

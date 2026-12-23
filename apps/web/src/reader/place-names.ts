@@ -3,7 +3,7 @@
 // Country names come from the browser, which already knows them in every language.
 // The towns, the states and their spellings are in files of their own, so that a city is found without
 // waiting for them.
-import {countryCodes, foldPlace, prepareNames, readRegions, readTowns, type PlaceNames, type RegionFile, type Regions, type TownFile, type Towns} from "../globe/places";
+import {countryCodes, foldPlace, nearbyCity, nearbyTown, prepareNames, reachOf, readRegions, readTowns, SMALL_RING_KM, type PlaceNames, type RegionFile, type Regions, type TownFile, type Towns} from "../globe/places";
 
 interface Script { letters: RegExp; file?: string; languages: string }
 const scripts: readonly Script[] = [
@@ -96,3 +96,14 @@ export function allPlaceNames(text: string): Promise<PlaceNames> | null {
 export const placeTowns = (): Promise<Towns> => towns("towns");
 /** The states and provinces, read at the same time. */
 export const placeRegions = (): Promise<Regions> => regions("regions");
+
+/** Nobody waits longer than this for a heading or for a list. */
+const PATIENCE_MS = 3000;
+/** The place that a ring is named after, and whose headlines lead its list: the nearest city in it, or,
+ * in a small ring without one, the nearest town. A city goes first because more people know it. */
+export async function placeInRing(longitude: number, latitude: number, radiusKm: number): Promise<ReturnType<typeof nearbyCity>> {
+  const reach = reachOf(radiusKm), city = nearbyCity(longitude, latitude, reach);
+  if (city || radiusKm >= SMALL_RING_KM) return city;
+  const known = await Promise.race([placeTowns().catch(() => null), new Promise<null>(done => setTimeout(done, PATIENCE_MS, null))]);
+  return known && nearbyTown(known, longitude, latitude, reach);
+}

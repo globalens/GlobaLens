@@ -26,8 +26,11 @@ export function useWorld(root: string | null, topic: string, attempt: number, li
   return known ?? (found?.root === root && found.topic === topic && found.listed === listed && found.attempt === attempt ? found.result : null);
 }
 
+type Reported = Pick<WorldHit, "t" | "iv">;
 /** When a report was published. Some outlets state a time that lies ahead of GDELT's collecting it. */
-export const reportedAt = (row: WorldHit) => Math.min(row.t, row.iv * 15) * 60_000;
+export const reportedAt = (row: Reported) => Math.min(row.t, row.iv * 15) * 60_000;
+/** Whether that is GDELT's own time, because the outlet gave none before it. */
+export const isCollected = (row: Reported) => row.t >= row.iv * 15;
 
 /** The same report from other outlets, as the list shows it for the place itself. */
 export function worldCopies(group: readonly WorldHit[]) {
@@ -36,7 +39,7 @@ export function worldCopies(group: readonly WorldHit[]) {
   for (const row of group) {
     const old = byOutlet.get(row.outlet), at = reportedAt(row);
     if (old && old.firstAt <= at) {byOutlet.set(row.outlet,{...old,count:old.count + 1}); continue;}
-    byOutlet.set(row.outlet,{outlet:row.outlet,count:(old?.count ?? 0) + 1,firstAt:at,
+    byOutlet.set(row.outlet,{outlet:row.outlet,count:(old?.count ?? 0) + 1,firstAt:at,...(isCollected(row) && {collected:true}),
       ...(row.url && {original:{href:row.url,title:row.title,gloss:row.gloss,
         lang:headlineLanguage(row.title,langByIndex(row.lang)?.tag ?? "und")}})});
   }

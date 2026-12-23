@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 
 import { createLensCap } from "@globalens/lens/cap";
 import { type CoverageEntry, vectorsFor } from "../globe/coverage";
-import { fromWater, viewName } from "../globe/geographic-name";
+import { fromWater, viewName, type ViewName } from "../globe/geographic-name";
 import { headingName } from "../globe/picked-place";
 import { EARTH_RADIUS_KM, MAX_APERTURE_KM, readableKm } from "../globe/geometry";
 import type { LensResultsProps } from "../lens/results";
@@ -114,17 +114,20 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const mapPlace = !staticLens && settled ? place : null;
   const nameLon = staticLens ? longitude : settled?.longitude;
   const nameLat = staticLens ? latitude : settled?.latitude;
-  const [fallbackPlace, setFallbackPlace] = useState<{latitude:number; longitude:number; name:string} | null>(null);
+  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
+  const [fallbackPlace, setFallbackPlace] = useState<ViewName & {latitude:number; longitude:number} | null>(null);
   useEffect(() => {
-    if (mapPlace || nameLon === undefined || nameLat === undefined) return;
+    if (mapPlace || nameLon === undefined || nameLat === undefined || reachKm === undefined) return;
     let active = true;
-    void viewName(nameLon, nameLat).then(name => {
-      if (active) setFallbackPlace({latitude:nameLat, longitude:nameLon, name});
+    void viewName(nameLon, nameLat, reachKm).then(name => {
+      if (active) setFallbackPlace({...name, latitude:nameLat, longitude:nameLon});
     }).catch(() => { /* A missing application chunk leaves the worldwide heading. */ });
     return () => { active = false; };
-  }, [mapPlace, nameLon, nameLat]);
-  const placeName = (picked && headingName(picked.name)) || (naming ? null : mapPlace) || (!naming && fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon
-    ? fallbackPlace.name : null);
+  }, [mapPlace, nameLon, nameLat, reachKm]);
+  // After a zoom the last name stays until the next one is known, unless its place is no longer in the ring.
+  const fallback = !naming && !mapPlace && fallbackPlace && fallbackPlace.latitude === nameLat && fallbackPlace.longitude === nameLon &&
+    reachKm !== undefined && fallbackPlace.km <= reachKm ? fallbackPlace : null;
+  const placeName = (picked && headingName(picked.name)) || (naming ? null : mapPlace) || (fallback && headingName(fallback.name));
   const projectedCap = useMemo(() => {
     if (staticLens) return createLensCap(longitude, latitude, staticRadiusKm / EARTH_RADIUS_KM);
     // A settled ring already has projected coordinates and radius while its tiles load.
@@ -176,10 +179,9 @@ export function Shell({ children, tools }: { children?: ReactNode; tools?: React
   const drawerAction = detent === "full" ? strings.panel.moreMap : strings.panel.moreNews;
   // The city large, its country beside or below it. The heading still reads as one name.
   const [town = "", ...country] = placeName?.split(", ") ?? [];
-  const reachKm = staticLens ? staticRadiusKm : settled?.radiusKm ?? (picked ? sharedRadiusKm ?? undefined : undefined);
   const water = picked ? null : fromWater(placeName);
-  // "120 km from Nuuk" is a point, and nothing lies within some distance of an ocean.
-  const reach = !placeName || reachKm === undefined ? "\u00a0" : /^[\d,]+ km from /.test(placeName) ? strings.panel.fromPoint
+  // "120 km north of Nuuk" is a point, and nothing lies within some distance of an ocean.
+  const reach = !placeName || reachKm === undefined ? "\u00a0" : !picked && fallback?.point ? strings.panel.reachPoint.replace("{radius}", readableKm(reachKm))
     : water ? (water.article ? strings.panel.fromThe : strings.panel.from) : picked?.region ? strings.panel.around : strings.panel.reach.replace("{radius}", readableKm(reachKm));
 
   return (

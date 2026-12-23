@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type ReactNode,type Ref} from "react";
 import {useGlobeStage} from "../globe/provider";
 import {readableKm} from "../globe/geometry";
 import {NEAR_KM,nearestCity} from "../globe/places";
-import {storyCollectionHour} from "./edition";
+import {isCollected,reportedAt} from "./use-world";
 import type {WorldSearchReturn} from "./world-history";
 import {searchIndex} from "./search-index";
 import {searchWorld,type World,type WorldHit} from "./world-search";
@@ -23,8 +23,8 @@ function WorldResult({row, focus, replay}: {
   const destination = !city ? null : city.km <= NEAR_KM ? copy.nearbyReplay + " " + city.name
     : strings.globe.farPlace.replace("{distance}",readableKm(city.km)).replace("{place}",city.name);
   const title = dir === "auto" || lang.startsWith("und-") ? <bdi>{row.title}</bdi> : row.title;
-  const hour = storyCollectionHour(row.iv), utc = formatUtc(hour);
-  const time = <time dateTime={new Date(hour).toISOString()} title={utc}>{formatMoment(hour,pageZone())}<span className="visually-hidden"> · {utc}</span></time>;
+  const at = reportedAt(row), utc = formatUtc(at);
+  const time = <time dateTime={new Date(at).toISOString()} title={utc}>{isCollected(row) && strings.headlines.collected + " "}{formatMoment(at,pageZone())}<span className="visually-hidden"> · {utc}</span></time>;
   return <>
     {row.url ? <a href={row.url} lang={lang} dir={dir} target="_blank" rel="noopener noreferrer">{title}</a> :
       <span lang={lang} dir={dir}>{title}</span>}

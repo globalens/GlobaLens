@@ -72,7 +72,7 @@ function display([city, country, longitude, latitude, , , area]: City): Place {
 const cityNames = foldAll(cities.map(([name]) => name)), cityCountries = foldAll(cities.map(([, country]) => country));
 const cityKeys = cities.map((_, i) => ({name:cityNames[i] ?? "", country:cityCountries[i] ?? "", area:""}));
 
-/** The towns that only the search knows (gen-places.py). The cities above still name every area. */
+/** The towns of the search (gen-places.py). The cities above name every area that holds one of them. */
 export interface TownFile {
   countries: readonly string[]; areas: readonly string[]; words: readonly string[]; cityAreas: readonly number[];
   name: readonly string[]; country: readonly number[]; area: readonly number[]; longitude: readonly number[]; latitude: readonly number[];
@@ -307,6 +307,10 @@ const cityVectors = cities.map(([, , lon, lat]) => [Math.cos(lat*radians)*Math.c
 
 /** A place this close to a city goes by its name. */
 export const NEARBY_KM = 28;
+/** A smaller ring than this is around a town and not in a country. */
+export const SMALL_RING_KM = 100;
+/** A name for the ring has to lie in it. */
+export const reachOf = (radiusKm: number) => Math.min(radiusKm, NEARBY_KM);
 /** Only name a city when a settled point is actually near its published coordinates.
  * Small coastal cities can disappear from the low-zoom polygon tiles. */
 export function nearbyCity(longitude: number, latitude: number, radiusKm = NEARBY_KM): (Place & {city: string; country: string}) | null {
@@ -321,6 +325,17 @@ export function nearbyCity(longitude: number, latitude: number, radiusKm = NEARB
   return winner ? {...display(winner), city:winner[0], country:winner[1]} : null;
 }
 
+/** The same among the towns that only the search knew. They name a small ring that holds no city. */
+export function nearbyTown({rows}: Towns, longitude: number, latitude: number, radiusKm: number): ReturnType<typeof nearbyCity> {
+  let best = radiusKm, winner: City | undefined;
+  for (const town of rows.slice(cities.length)) {
+    if (Math.abs(town[3] - latitude) > 1) continue;
+    const km = distanceKm(longitude, latitude, town[2], town[3]);
+    if (km < best) { best = km; winner = town; }
+  }
+  return winner ? {...display(winner), city:winner[0], country:winner[1]} : null;
+}
+
 /** How to say where something is, by the nearest city this site knows and the distance to it. */
 export function nearestCity(longitude: number, latitude: number): Place & {city: string; country: string; km: number} {
   const city = nearbyCity(longitude, latitude, Math.PI * 6371);
@@ -331,6 +346,13 @@ export function distanceKm(lonA: number, latA: number, lonB: number, latB: numbe
   const h = Math.sin((latA - latB) * radians / 2) ** 2 +
     Math.cos(latA * radians) * Math.cos(latB * radians) * Math.sin((lonA - lonB) * radians / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+/** The way from the second place to the first, in eighths of a turn from north. */
+export function eighthFrom(longitude: number, latitude: number, lon: number, lat: number): number {
+  const turn = (longitude - lon) * radians;
+  const angle = Math.atan2(Math.sin(turn) * Math.cos(latitude * radians),
+    Math.cos(lat * radians) * Math.sin(latitude * radians) - Math.sin(lat * radians) * Math.cos(latitude * radians) * Math.cos(turn));
+  return (Math.round(angle / (Math.PI / 4)) + 8) % 8;
 }
 /** Farther than this from every city it knows, a place is described by its distance. */
 export const NEAR_KM = 100;

@@ -1,4 +1,5 @@
-import {expect, test} from "vitest";
+import {readFileSync} from "node:fs";
+import {expect, test, vi} from "vitest";
 import {createLensCap} from "@globalens/lens/cap";
 import {localityForCap, localityMatcher} from "./locality";
 
@@ -41,6 +42,15 @@ test("requires the catalogued centre to be inside the ring and within the named-
   expect((await localityForCap(createLensCap(139.749,35.687,25/6371)))?.names).toEqual(["Tokyo","Tokio","東京","东京","Japan"]);
   expect(await localityForCap(createLensCap(139.6,35.687,1/6371))).toBeUndefined();
   expect(await localityForCap(createLensCap(-144,0,3000/6371))).toBeUndefined();
+});
+
+test("the town that names a small ring leads its list too", async () => {
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async path => new Response(readFileSync(new URL("../../public" + String(path), import.meta.url)))));
+  const locality = await localityForCap(createLensCap(-122.3,37.57,13/6371));
+  expect(locality?.names[0]).toBe("San Mateo");
+  expect(locality?.city("Library reopens in San Mateo")).toBe(true);
+  expect(locality?.city("Library reopens in San Francisco")).toBe(false);
+  vi.unstubAllGlobals();
 });
 
 test("the states of a city's country are names of places too, but not their abbreviations", async () => {
