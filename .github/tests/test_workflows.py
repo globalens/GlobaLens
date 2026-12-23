@@ -31,6 +31,8 @@ WORKFLOW_DIR = ROOT / ".github" / "workflows"
 EXPECTED_WORKFLOWS = {
     "basemap-publish.yml",
     "basemap.yml",
+    "chaos-nightly.yml",
+    "chaos.yml",
     "ci.yml",
     "claude-review.yml",
     "codeql.yml",
